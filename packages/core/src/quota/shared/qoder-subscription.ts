@@ -1,3 +1,4 @@
+import { nonNegativeNumber, subscriptionAmounts, type SubscriptionAmounts } from './subscription-amounts.js';
 import { canonicalSubscriptionPlanLabel } from './subscription-plan.js';
 
 export type QoderSubscriptionStatus =
@@ -9,7 +10,8 @@ export type QoderSubscriptionStatus =
   | 'temporarily-unavailable';
 
 export interface QoderRateLimitWindow {
-  id: 'plan' | 'add-on';
+  id: 'plan' | 'add-on' | 'shared' | `dedicated-${number}`;
+  amounts?: SubscriptionAmounts;
   label: string;
   usedPercent: number;
   resetsAt: number | null;
@@ -32,28 +34,39 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function usedPercent(value: unknown): number | null {
   const row = asRecord(value);
-  const percentage = Number(row?.percentage ?? row?.used_percentage ?? row?.usedPercentage);
-  if (Number.isFinite(percentage)) {
+  const total = nonNegativeNumber(row?.total ?? row?.cap);
+  const remaining = nonNegativeNumber(row?.remaining);
+  const used = nonNegativeNumber(row?.used) ?? (total !== null && remaining !== null && remaining <= total ? total - remaining : null);
+  if (total === 0) return 0;
+  if (total !== null && used !== null) return Math.min(100, Math.max(0, used / total * 100));
+  const percentage = nonNegativeNumber(row?.percentage ?? row?.used_percentage ?? row?.usedPercentage);
+  if (percentage !== null) {
     const normalized = percentage >= 0 && percentage <= 1 ? percentage * 100 : percentage;
     return Math.min(100, Math.max(0, normalized));
   }
-  const total = Number(row?.total);
-  const used = Number(row?.used);
-  return Number.isFinite(total) && total > 0 && Number.isFinite(used)
-    ? Math.min(100, Math.max(0, used / total * 100))
-    : null;
+  return null;
 }
 
 function timestamp(value: unknown): number | null {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0
-    ? Math.floor(number > 10_000_000_000 ? number / 1_000 : number)
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
+  let milliseconds: number;
+  if (typeof value === 'string' && !/^\d+(?:\.\d+)?$/.test(value.trim())) {
+    milliseconds = Date.parse(value);
+  } else {
+    const number = Number(value);
+    // Qoder uses year 9999 for no expiry. Check seconds before inferring units.
+    if (number >= Date.UTC(9999, 0, 1) / 1000 && number < Date.UTC(10000, 0, 1) / 1000) return null;
+    milliseconds = number > 10_000_000_000 ? number : number * 1000;
+  }
+  return Number.isFinite(milliseconds) && milliseconds > 0 && milliseconds < Date.UTC(9999, 0, 1)
+    ? Math.floor(milliseconds / 1000)
     : null;
 }
 
 function planLabel(value: unknown): string | null {
   const root = asRecord(value);
-  const data = asRecord(root?.data) ?? root;
+  const payload = asRecord(root?.data) ?? root;
+  const data = asRecord(payload?.qoderUsage) ?? payload;
   const label = data?.plan_tier_name ?? data?.planTierName ?? data?.plan_name ?? data?.planName;
   if (typeof label === 'string' && label.trim()) return canonicalSubscriptionPlanLabel(label);
 
@@ -64,19 +77,25 @@ function planLabel(value: unknown): string | null {
   return canonicalSubscriptionPlanLabel(membershipType);
 }
 
-/** Normalizes Qoder's official account quota endpoint; organization credits stay out of the tray. */
+/** Normalizes Qoder's official account quota endpoint, retaining each reported pool. */
 export function mapQoderQuota(value: unknown, plan: unknown): Pick<QoderSubscriptionSnapshot, 'planLabel' | 'limits'> {
   const root = asRecord(value);
-  const data = asRecord(root?.data) ?? root;
+  const payload = asRecord(root?.data) ?? root;
+  const data = asRecord(payload?.qoderUsage) ?? payload;
   if (!data) return { planLabel: planLabel(plan), limits: [] };
   const resetsAt = timestamp(data.expires_at ?? data.expiresAt);
   const rows: Array<[QoderRateLimitWindow['id'], string, unknown]> = [
     ['plan', '套餐', data.user_quota ?? data.userQuota],
     ['add-on', '加购', data.add_on_quota ?? data.addOnQuota],
+    ['shared', '共享额度', data.org_resource_package ?? data.orgResourcePackage],
   ];
+  const dedicated = data.dedicated_resource_packages ?? data.dedicatedResourcePackages;
+  if (Array.isArray(dedicated)) dedicated.forEach((item, index) => rows.push([`dedicated-${index}`, '专属额度', item]));
   const limits = rows.flatMap(([id, label, quota]) => {
     const usage = usedPercent(quota);
-    return usage === null ? [] : [{ id, label, usedPercent: usage, resetsAt }];
+    const row = asRecord(quota);
+    const amounts = subscriptionAmounts(row?.total ?? row?.cap, row?.used, row?.remaining, typeof row?.unit === 'string' ? row.unit : 'Credits');
+    return usage === null ? [] : [{ id, label: typeof row?.name === 'string' && row.name.trim() ? row.name.trim() : label, usedPercent: usage, resetsAt, ...(amounts ? { amounts } : {}) }];
   });
   // Prefer the dedicated plan endpoint, then fall back to the quota response
   // persisted by the official CLI.
@@ -85,4 +104,9 @@ export function mapQoderQuota(value: unknown, plan: unknown): Pick<QoderSubscrip
 
 export function qoderRemainingPercent(usedPercent: number): number {
   return Number.isFinite(usedPercent) ? Math.min(100, Math.max(0, 100 - usedPercent)) : 0;
+}
+
+/** Keeps confirmed Qoder accounts visible when their current quota lookup fails. */
+export function qoderSubscriptionHasAccount(snapshot: QoderSubscriptionSnapshot): boolean {
+  return snapshot.status !== 'not-installed' && snapshot.status !== 'not-signed-in';
 }

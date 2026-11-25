@@ -1,8 +1,9 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, writeFile, appendFile, mkdir, unlink } from 'node:fs/promises';
+import { readdir, readFile, writeFile, appendFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { withDataTransaction } from '../data-transaction.js';
+import { matchesCursorJson } from './cursor-json.js';
 
 import type { ManifestFile, QueueBucket } from '../types.js';
 import { bucketKey, monthFromHourStart } from './keys.js';
@@ -110,7 +111,7 @@ export async function clearCursors(dataDir: string): Promise<void> {
   return withDataTransaction(dataDir, () => clearCursorsUnlocked(dataDir));
 }
 async function clearCursorsUnlocked(dataDir: string): Promise<void> {
-  await writeFile(join(dataDir, 'cursors.json'), '{}\n', 'utf8');
+  await writeFileAtomic(join(dataDir, 'cursors.json'), '{}\n');
   cursorsCache.set(dataDir, { value: {}, serialized: '{}' });
 }
 
@@ -264,16 +265,29 @@ export async function loadCursors(dataDir: string): Promise<import('../types.js'
 export async function saveCursors(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
   return withDataTransaction(dataDir, () => saveCursorsUnlocked(dataDir, cursors));
 }
+async function writeFileAtomic(filePath: string, data: string): Promise<void> {
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  try {
+    await writeFile(tmp, data, 'utf8');
+    await rename(tmp, filePath);
+  } catch {
+    // Windows can refuse the rename while another process holds the target
+    // open; fall back to the old in-place write rather than lose the round.
+    await unlink(tmp).catch(() => {});
+    await writeFile(filePath, data, 'utf8');
+  }
+}
+
 async function saveCursorsUnlocked(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
-  // Compact form: this file is rewritten after every sync and can be large
-  // (dedup hashes); pretty-printing roughly doubles the serialize/write cost.
-  const json = JSON.stringify(cursors);
   const hit = cursorsCache.get(dataDir);
-  if (hit && hit.serialized === json) {
+  if (hit && matchesCursorJson(cursors, hit.serialized)) {
     hit.value = cursors;
     return;
   }
-  await writeFile(join(dataDir, 'cursors.json'), `${json}\n`, 'utf8');
+  // Compact form: this file is rewritten after every sync and can be large
+  // (dedup hashes); pretty-printing roughly doubles the serialize/write cost.
+  const json = JSON.stringify(cursors);
+  await writeFileAtomic(join(dataDir, 'cursors.json'), `${json}\n`);
   cursorsCache.set(dataDir, { value: cursors, serialized: json });
 }
 

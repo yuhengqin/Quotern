@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
@@ -60,7 +60,7 @@ function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
   useEffect(() => {
     if (dataRange === range) return;
     return scheduleAfterPaint(() => {
-      setDataRange(range);
+      startTransition(() => setDataRange(range));
     });
   }, [range, dataRange]);
 

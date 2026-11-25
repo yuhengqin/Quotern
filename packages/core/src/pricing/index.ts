@@ -4,7 +4,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { getManualPricing, applyManualPricing, loadManualPricing, manualPricingPath, type ManualPricingDocument } from './manual-pricing.js';
 export * from './manual-pricing.js';
 import { isDeepStrictEqual } from 'node:util';
-import { EnvHttpProxyAgent } from 'undici';
+import { resolveProxyDispatcher } from '../quota/readers/system-proxy.js';
 import { MODELS_DEV_URL } from './models-dev.mjs';
 import { loadPricingSources, pricingComputationData, pricingPublicationData } from './pricing-sources.mjs';
 import type { QueueBucket } from '../types.js';
@@ -412,32 +412,32 @@ async function fetchAndApplyOverlay(
   signal?: AbortSignal,
   useProxy = false,
 ): Promise<{ changed: boolean; ratesChanged: boolean }> {
-  const dispatcher = useProxy ? new EnvHttpProxyAgent() : undefined;
-  try {
-    const requested = new URL(url), upstream = new URL(MODELS_DEV_URL);
-    const isModelsDev = requested.origin === upstream.origin && requested.pathname === upstream.pathname;
-    const fetchSource: typeof fetch = (input, options) => fetchImpl(input, { ...options, ...(dispatcher ? { dispatcher } : {}) } as RequestInit);
-    let converted: unknown;
-    if (isModelsDev) converted = await loadPricingSources(getReferencePricingData(), fetchSource, signal);
-    else {
-      const res = await fetchSource(url, { headers: { Accept: 'application/json' }, signal });
-      if (!res.ok) { await res.body?.cancel(); throw new Error(`pricing fetch HTTP ${res.status}`); }
-      converted = await res.json();
-    }
-    const validated = validatePricingData(converted);
-    if (!validated.ok) throw new Error(validated.error);
-    signal?.throwIfAborted();
-    const changed = !isDeepStrictEqual(pricingPublicationData(validated.data), pricingPublicationData(remoteOverlay));
-    const before = getPricingFingerprint();
-    validated.data._meta = { ...validated.data._meta, checked_at: new Date().toISOString() };
-    applyRemotePricingOverlay(validated.data);
-    const ratesChanged = before !== getPricingFingerprint();
-    if (dataDir) {
-      try { await saveCachedPricingOverlay(dataDir, validated.data, () => !signal?.aborted); }
-      catch { /* A disk write failure must not drop valid in-memory prices. */ }
-    }
-    return { changed, ratesChanged };
-  } finally { await dispatcher?.close(); }
+  const requested = new URL(url), upstream = new URL(MODELS_DEV_URL);
+  const isModelsDev = requested.origin === upstream.origin && requested.pathname === upstream.pathname;
+  const fetchSource: typeof fetch = async (input, options) => {
+    const dispatcher = useProxy ? await resolveProxyDispatcher(input) : undefined;
+    return fetchImpl(input, { ...options, ...(dispatcher ? { dispatcher } : {}) } as RequestInit);
+  };
+  let converted: unknown;
+  if (isModelsDev) converted = await loadPricingSources(getReferencePricingData(), fetchSource, signal);
+  else {
+    const res = await fetchSource(url, { headers: { Accept: 'application/json' }, signal });
+    if (!res.ok) { await res.body?.cancel(); throw new Error(`pricing fetch HTTP ${res.status}`); }
+    converted = await res.json();
+  }
+  const validated = validatePricingData(converted);
+  if (!validated.ok) throw new Error(validated.error);
+  signal?.throwIfAborted();
+  const changed = !isDeepStrictEqual(pricingPublicationData(validated.data), pricingPublicationData(remoteOverlay));
+  const before = getPricingFingerprint();
+  validated.data._meta = { ...validated.data._meta, checked_at: new Date().toISOString() };
+  applyRemotePricingOverlay(validated.data);
+  const ratesChanged = before !== getPricingFingerprint();
+  if (dataDir) {
+    try { await saveCachedPricingOverlay(dataDir, validated.data, () => !signal?.aborted); }
+    catch { /* A disk write failure must not drop valid in-memory prices. */ }
+  }
+  return { changed, ratesChanged };
 }
 
 /**

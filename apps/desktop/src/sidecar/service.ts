@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 import { MAX_LOCAL_ADMIN_BYTES } from 'quotern-core';
 import { bindRuntimeQuota } from '../main/runtime-quota';
+import { configureCursorKeychainPasswordStore } from 'quotern-core/quota/readers/cursor-safe-storage';
+import { createSecurityCliCursorKeychainPasswordStore } from 'quotern-core/quota/readers/cursor-keychain-cli-store';
 import { onLocalRuntimeSynced, localApiRequest, pokeSyncOnForeground, refreshLocalPricingIfStale,
   resumeLocalRuntimeWatchdog, setLocalRuntimeQuitting, startLocalRuntime, stopLocalRuntime } from '../main/local-runtime';
 import { readDesktopLegacyBackgrounds } from '../main/share-background-store';
@@ -29,6 +31,9 @@ export type NativeCall = (channel:string,...args:unknown[])=>Promise<unknown>;
 type RunBackup = <T>(operation: () => Promise<T>) => Promise<T>;
 export async function createDesktopService(profile: string, emit: (channel: string, ...args: unknown[]) => void,
   native: NativeCall, runBackup: RunBackup): Promise<DesktopService> {
+  if (process.platform === 'darwin') {
+    configureCursorKeychainPasswordStore(createSecurityCliCursorKeychainPasswordStore());
+  }
   let pets: Awaited<ReturnType<typeof desktopPets>> | null = null;
   const prefs = await desktopPreferences(profile,(channel,...args)=>{
     emit(channel,...args);

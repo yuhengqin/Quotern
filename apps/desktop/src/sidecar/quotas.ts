@@ -13,6 +13,7 @@ import { createQuotaSnapshotPublisher } from 'quotern-core/quota/snapshot';
 import { projectQuotaReport } from 'quotern-core/quota/report';
 import { QUOTA_CHANGED, type QuotaState } from '../shared/quota';
 import type { QuotaProfile } from 'quotern-core/quota/shared/quota';
+import { invalidateSystemProxyCache, proxyAwareFetch } from 'quotern-core/quota/readers/quota-fetch-state';
 import { officialProviders, readOfficialProvider } from './official-providers';
 
 type Emit = (channel: string, ...args: unknown[]) => void;
@@ -44,8 +45,8 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
   function makeReader(provider: typeof QUOTA_PROVIDER_DESCRIPTORS[number], profile?:QuotaProfile): QuotaReader {
     const key=profile ? provider.id+'@'+profile.id : provider.id;
     return { id: provider.id, key, profileId:profile?.id, profileLabel:profile?.label, label: provider.label, interval: provider.refreshIntervalSeconds, statusUrl: provider.statusPage?.url,
-      async read() {
-        if (officialProviders[provider.id].method === 'official-cli') return read(provider.id, undefined, profile?.directory);
+      async read(options) {
+        if (officialProviders[provider.id].method === 'official-cli') return read(provider.id, undefined, profile?.directory, options);
         const connection = connections.get(provider.id);
         if (!connection) return { status: 'not-signed-in' };
         if (connection.first !== undefined) {
@@ -53,7 +54,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
           delete connection.first;
           return first;
         }
-        return read(provider.id, connection.secret);
+        return read(provider.id, connection.secret, undefined, options);
       },
     };
   }
@@ -91,7 +92,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
     notify: value => emit('runtime:quota-notification', value),
     notifyService: value => emit('runtime:service-notification', value),
     fetchStatus: async url => {
-      const response = await fetch(new URL('api/v2/summary.json',url), {signal:AbortSignal.timeout(8000),credentials:'omit',redirect:'error'});
+      const response = await proxyAwareFetch(new URL('api/v2/summary.json',url), {signal:AbortSignal.timeout(8000),credentials:'omit',redirect:'error'});
       if (!response.ok) throw Error('Status service unavailable');
       const text = await response.text();
       if (text.length > 256*1024) throw Error('Invalid status response');
@@ -164,6 +165,6 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
       flush();
       await publication;
     },
-    wake() { manager.resumed(); },
+    wake() { invalidateSystemProxyCache(); manager.resumed(); },
   };
 }

@@ -398,6 +398,54 @@ test('parseOpencodeIncremental reads v2 messages without session_v2', async () =
   }
 });
 
+test('parseOpencodeIncremental does not poison messageIndex on invalid timestamp row', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-opencode-invalid-ts-'));
+  const prev = process.env.OPENCODE_HOME;
+  process.env.OPENCODE_HOME = home;
+  try {
+    const dbPath = join(home, 'opencode.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec(`CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT, name TEXT);
+      CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, directory TEXT, time_updated INTEGER);
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);`);
+    db.prepare('INSERT INTO session VALUES (?, ?, ?, ?)').run('ses_1', 'p1', '/tmp/oc', 1);
+    // First row has tokens but missing valid timestamp -> should be skipped cleanly without poisoning messageIndex.
+    db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)').run(
+      'msg_1',
+      'ses_1',
+      0,
+      JSON.stringify({
+        role: 'assistant',
+        modelID: 'gpt-5',
+        tokens: { input: 20, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+      }),
+    );
+    db.close();
+
+    const first = await parseOpencodeIncremental({}, SINCE);
+    assert.equal(first.result.eventsParsed, 0);
+
+    const db2 = new DatabaseSync(dbPath);
+    db2.prepare('UPDATE message SET data = ? WHERE id = ?').run(
+      JSON.stringify({
+        role: 'assistant',
+        time: { created: Date.parse('2026-07-22T12:05:00.000Z') },
+        modelID: 'gpt-5',
+        tokens: { input: 20, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+      }),
+      'msg_1',
+    );
+    db2.close();
+
+    const second = await parseOpencodeIncremental(first.cursors, SINCE);
+    assert.equal(second.result.eventsParsed, 1);
+    assert.equal(second.result.buckets[0]!.input_tokens, 20);
+  } finally {
+    if (prev === undefined) delete process.env.OPENCODE_HOME;
+    else process.env.OPENCODE_HOME = prev;
+  }
+});
+
 test('parseCopilotIncremental reads session.shutdown modelMetrics', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-copilot-'));
   const prev = process.env.COPILOT_HOME;

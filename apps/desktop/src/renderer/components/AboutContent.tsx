@@ -24,7 +24,7 @@ export function AboutContent() {
           <span className="font-mono text-foreground/90">v{version}</span>
         </p>
         <Link
-          className="w-fit text-sm text-accent"
+          className="w-fit text-sm text-accent no-underline hover:no-underline"
           href={GITHUB_REPO_URL}
           rel="noopener noreferrer"
           target="_blank"
@@ -37,10 +37,14 @@ export function AboutContent() {
           <Link.Icon />
         </Link>
         <Link
-          className="w-fit text-sm text-accent"
+          className="w-fit text-sm text-accent no-underline hover:no-underline"
           href={FEEDBACK_URL}
           rel="noopener noreferrer"
           target="_blank"
+          onClick={(event) => {
+            event.preventDefault();
+            void window.tud.openExternal(FEEDBACK_URL);
+          }}
         >
           {t('about.submitFeedback')}
           <Link.Icon />

@@ -62,16 +62,16 @@ export async function createQuotaRuntime(options: {
   const reads = {
     codex: () => codex(force), claude: () => claude(force), gemini: () => gemini(force),
     muse: () => muse(),
-    cursor: () => readCursorSubscription(force), copilot: () => readCopilotSubscription(force),
+    cursor: (readOptions?: { forceRefresh?: boolean }) => readCursorSubscription(readOptions), copilot: () => readCopilotSubscription(force),
     grok: () => readGrokSubscription(force), zcode: () => readZcodeSubscription(force),
     kimi: async () => selectKimiSubscription(await readKimiSubscriptions(force)),
-    antigravity: () => readAntigravitySubscription(force), qoder: () => readQoderSubscription(force),
+    antigravity: () => readAntigravitySubscription(force), qoder: (readOptions?: { forceRefresh?: boolean }) => readQoderSubscription(readOptions),
     minimax: () => readMiniMaxSubscription(force), deepseek: () => readDeepSeekSubscription(force),
     opencode: () => readOpenCodeSubscription(force),
-  } satisfies Record<QuotaProviderId, () => Promise<unknown>>;
+  } satisfies Record<QuotaProviderId, (options?: { forceRefresh?: boolean }) => Promise<unknown>>;
   const readers: QuotaReader[] = SUBSCRIPTION_CHANNELS.map(channel => ({ ...channel,
     interval: getQuotaProviderDescriptor(channel.id).refreshIntervalSeconds,
-    read: () => captureQuotaRead(withObservations(channel.id, reads[channel.id])), statusUrl: STATUS_URLS[channel.id] }));
+    read: (readOptions) => captureQuotaRead(withObservations(channel.id, () => reads[channel.id](readOptions))), statusUrl: STATUS_URLS[channel.id] }));
   const profiles = new Map<string, QuotaReader>();
   const observers = new Map<string, QuotaReader>();
   const profileReaders = (configured: readonly QuotaProfile[]) => {

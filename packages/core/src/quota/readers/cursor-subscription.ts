@@ -9,25 +9,49 @@ import {
   mapCursorUsageSummary,
   type CursorSubscriptionSnapshot,
 } from '../shared/cursor-subscription.js';
+import {
+  CursorSafeStorageError,
+  unwrapCursorAccessToken,
+  type CursorSafeStorageOptions,
+} from './cursor-safe-storage.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 60_000;
-const CURSOR_USAGE_URL = 'https://cursor.com/api/usage-summary';
 const ACCESS_TOKEN_KEY = 'cursorAuth/accessToken';
+
+function cursorBaseUrl(): string {
+  return (process.env.CURSOR_WEB_BASE_URL?.trim() || 'https://cursor.com').replace(/\/+$/, '');
+}
 
 interface CursorCredentials {
   token: string;
   userId: string;
 }
 
+export type CursorSubscriptionReadOptions = {
+  forceRefresh?: boolean;
+} & Pick<
+  CursorSafeStorageOptions,
+  | 'decryptString'
+  | 'readKeychainPassword'
+  | 'readWindowsOsCryptKey'
+  | 'readLinuxPassword'
+  | 'localStatePath'
+  | 'platform'
+>;
+
 class CursorCredentialError extends Error {
-  constructor(readonly kind: 'not-installed' | 'not-signed-in' | 'unavailable') {
-    super(kind);
+  constructor(
+    readonly kind: 'not-installed' | 'not-signed-in' | 'unavailable',
+    readonly detail?: string,
+  ) {
+    super(detail ?? kind);
   }
 }
 
 let lastSuccess: CursorSubscriptionSnapshot | null = null;
 let requestInFlight: Promise<CursorSubscriptionSnapshot> | null = null;
+let credentialOptions: CursorSubscriptionReadOptions = {};
 
 function expandHome(value: string): string {
   if (value === '~') return homedir();
@@ -110,18 +134,48 @@ export function buildCursorSessionCookie(userId: string, token: string): string 
   return `WorkosCursorSessionToken=${userId}%3A%3A${token}`;
 }
 
-async function readCursorCredentials(): Promise<CursorCredentials> {
+async function readCursorCredentials(
+  options: CursorSubscriptionReadOptions = {},
+): Promise<CursorCredentials> {
   const dbPath = cursorStateDatabasePath();
   if (!existsSync(dbPath)) throw new CursorCredentialError('not-installed');
 
-  let token: string | null = null;
+  let rawToken: string | null = null;
   try {
-    const row = queryDbJson(dbPath, `SELECT value FROM ItemTable WHERE key = '${ACCESS_TOKEN_KEY}' LIMIT 1`, { readOnly: true })[0];
-    token = typeof row?.value === 'string' && row.value.trim() ? row.value.trim() : null;
+    const row = queryDbJson(dbPath, `SELECT value FROM ItemTable WHERE key = '${ACCESS_TOKEN_KEY}' LIMIT 1`, { readOnly: true, timeout: 5000, maxBuffer: 1024 * 1024 })[0];
+    rawToken = typeof row?.value === 'string' && row.value.trim() ? row.value.trim() : null;
   } catch {
     throw new CursorCredentialError('unavailable');
   }
-  if (!token) throw new CursorCredentialError('not-signed-in');
+  if (!rawToken) throw new CursorCredentialError('not-signed-in');
+
+  let token: string;
+  try {
+    const allowKeychainPrompt = options.forceRefresh === true;
+    token = await unwrapCursorAccessToken(rawToken, {
+      platform: options.platform,
+      decryptString: options.decryptString,
+      readKeychainPassword: options.readKeychainPassword,
+      readWindowsOsCryptKey: options.readWindowsOsCryptKey,
+      readLinuxPassword: options.readLinuxPassword,
+      localStatePath: options.localStatePath,
+      allowKeychainPrompt,
+      forceKeychainRefresh: options.forceRefresh === true,
+    });
+  } catch (error) {
+    if (error instanceof CursorSafeStorageError) {
+      if (
+        error.kind === 'keychain-required'
+        || error.kind === 'keychain-denied'
+        || error.kind === 'decrypt-failed'
+        || error.kind === 'unsupported-platform'
+      ) {
+        throw new CursorCredentialError('unavailable', error.message);
+      }
+      throw new CursorCredentialError('not-signed-in', error.message);
+    }
+    throw new CursorCredentialError('unavailable', '暂时无法读取 Cursor 登录信息');
+  }
 
   // JWT subject first. cli-config.json can hold a different Cursor CLI account;
   // pairing that id with the desktop access token is a persistent 401.
@@ -134,13 +188,14 @@ export async function fetchCursorSubscription(
   credentials: CursorCredentials,
   fetchImpl: typeof fetch = quotaNodeFetch,
 ): Promise<CursorSubscriptionSnapshot> {
-  const response = await fetchImpl(CURSOR_USAGE_URL, {
+  const baseUrl = cursorBaseUrl();
+  const response = await fetchImpl(`${baseUrl}/api/usage-summary`, {
     method: 'GET',
     headers: {
       Accept: '*/*',
       Cookie: buildCursorSessionCookie(credentials.userId, credentials.token),
-      Origin: 'https://cursor.com',
-      Referer: 'https://cursor.com/dashboard?tab=usage',
+      Origin: baseUrl,
+      Referer: `${baseUrl}/dashboard?tab=usage`,
       'User-Agent':
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     },
@@ -163,17 +218,22 @@ export async function fetchCursorSubscription(
   };
 }
 
-async function fetchFreshCursorSubscription(): Promise<CursorSubscriptionSnapshot> {
+async function fetchFreshCursorSubscription(
+  options: CursorSubscriptionReadOptions,
+): Promise<CursorSubscriptionSnapshot> {
   let credentials: CursorCredentials;
   try {
-    credentials = await readCursorCredentials();
+    credentials = await readCursorCredentials(options);
   } catch (error) {
     if (error instanceof CursorCredentialError) {
       if (error.kind === 'not-installed') {
         return unavailable('not-installed', '未检测到本机 Cursor');
       }
       if (error.kind === 'not-signed-in') {
-        return unavailable('not-signed-in', '请先登录 Cursor');
+        return unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
+      }
+      if (error.kind === 'unavailable' && error.detail) {
+        return staleFallback(error.detail);
       }
     }
     return staleFallback('暂时无法读取 Cursor 登录信息');
@@ -191,15 +251,23 @@ async function fetchFreshCursorSubscription(): Promise<CursorSubscriptionSnapsho
   }
 }
 
+export function configureCursorSubscriptionReader(
+  options: CursorSubscriptionReadOptions = {},
+): void {
+  credentialOptions = options;
+}
+
 export async function readCursorSubscription(
-  options: { forceRefresh?: boolean } = {},
+  options: CursorSubscriptionReadOptions = {},
 ): Promise<CursorSubscriptionSnapshot> {
+  const merged = { ...credentialOptions, ...options };
   const cacheAge = lastSuccess?.fetchedAt
     ? Date.now() - lastSuccess.fetchedAt * 1_000
     : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight) return requestInFlight;
-  requestInFlight = fetchFreshCursorSubscription();
+  if (!merged.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
+  if (requestInFlight && !merged.forceRefresh) return requestInFlight;
+  if (requestInFlight && merged.forceRefresh) await requestInFlight.catch(() => {});
+  requestInFlight = fetchFreshCursorSubscription(merged);
   try {
     return await requestInFlight;
   } finally {

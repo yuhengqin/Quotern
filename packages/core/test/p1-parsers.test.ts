@@ -488,6 +488,46 @@ test('parseZcodeIncremental reads model_usage table and dedupes', async () => {
   }
 });
 
+test('parseZcodeIncremental does not poison messageIndex when timestamp is invalid', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-zcode-invalid-ts-'));
+  const prev = process.env.ZCODE_HOME;
+  process.env.ZCODE_HOME = home;
+  try {
+    const dbDir = join(home, 'cli', 'db');
+    await mkdir(dbDir, { recursive: true });
+    const dbPath = join(dbDir, 'db.sqlite');
+    const db = new DatabaseSync(dbPath);
+    db.exec(`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
+      CREATE TABLE model_usage (id TEXT PRIMARY KEY, session_id TEXT, assistant_message_id TEXT, model_id TEXT, started_at INTEGER, completed_at INTEGER, input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cache_creation_input_tokens INTEGER, cache_read_input_tokens INTEGER, computed_total_tokens INTEGER);`);
+    db.prepare('INSERT INTO message VALUES (?, ?, ?)').run(
+      'm1',
+      'ses1',
+      JSON.stringify({ role: 'assistant', path: { root: '/tmp/z' } }),
+    );
+    db.prepare('INSERT INTO model_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      'u1', 'ses1', 'm1', 'GLM-5', 0, 0, 50, 10, 0, 0, 0, 60,
+    );
+    db.close();
+
+    const first = await parseZcodeIncremental({}, SINCE);
+    assert.equal(first.result.eventsParsed, 0);
+
+    const db2 = new DatabaseSync(dbPath);
+    db2.prepare('UPDATE model_usage SET completed_at = ? WHERE id = ?').run(
+      Date.parse('2026-09-18T08:00:10.000Z'),
+      'u1',
+    );
+    db2.close();
+
+    const second = await parseZcodeIncremental(first.cursors, SINCE);
+    assert.equal(second.result.eventsParsed, 1);
+    assert.equal(second.result.buckets[0]!.input_tokens, 50);
+  } finally {
+    if (prev === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = prev;
+  }
+});
+
 test('parseZcodeIncremental adds reasoning to the provider total (issue #181)', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-zcode-usage-reasoning-'));
   const prev = process.env.ZCODE_HOME;

@@ -1,3 +1,8 @@
+import {
+  CursorSafeStorageError,
+  unwrapCursorAccessToken,
+} from '../quota/readers/cursor-safe-storage.js';
+import { proxyAwareFetch } from '../quota/readers/quota-fetch-state.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -147,7 +152,7 @@ async function fetchUsageCsv(cookie: string): Promise<string> {
 
   let resp: Response;
   try {
-    resp = await fetch(url, {
+    resp = await proxyAwareFetch(url, {
       headers: {
         Accept: 'text/csv,*/*;q=0.8',
         Cookie: cookie,
@@ -415,10 +420,10 @@ export async function parseCursorIncremental(
   const cachedCookie =
     cookieCache && Date.now() - cookieCache.cachedAt < COOKIE_CACHE_TTL_MS ? cookieCache.cookie : null;
 
-  const loadCookies = (): { cookies: string[] } | { skip: string } => {
-    let jwt: string | null;
+  const loadCookies = async (): Promise<{ cookies: string[] } | { skip: string }> => {
+    let rawToken: string | null;
     try {
-      jwt = readAccessToken(dbPath);
+      rawToken = readAccessToken(dbPath);
     } catch (err) {
       if (err instanceof Error && err.message.includes('ENOENT')) {
         return { skip: '需要 sqlite3 CLI 或 Node >= 22.5 以读取 Cursor 数据库' };
@@ -428,7 +433,17 @@ export async function parseCursorIncremental(
       }
       throw err;
     }
-    if (!jwt) return { skip: 'Cursor 未登录' };
+    if (!rawToken) return { skip: 'Cursor 未登录' };
+    let jwt: string;
+    try {
+      // Background sync never triggers a system Keychain/keyring prompt.
+      jwt = await unwrapCursorAccessToken(rawToken, { allowKeychainPrompt: false });
+    } catch (err) {
+      if (err instanceof CursorSafeStorageError) {
+        return { skip: err.message };
+      }
+      return { skip: '无法解密 Cursor 登录信息' };
+    }
     const cookies = sessionCookiesFromJwt(jwt);
     if (cookies.length === 0) return { skip: '无法解析 Cursor 会话凭证' };
     return { cookies };
@@ -437,7 +452,7 @@ export async function parseCursorIncremental(
   try {
     const cookies: string[] = [];
     if (cachedCookie) {
-      const loaded = loadCookies();
+      const loaded = await loadCookies();
       if ('skip' in loaded) {
         cookieCache = null;
         cursors.cursor.lastError = loaded.skip;
@@ -448,7 +463,7 @@ export async function parseCursorIncremental(
       }
       cookies.push(cachedCookie);
     } else {
-      const loaded = loadCookies();
+      const loaded = await loadCookies();
       if ('skip' in loaded) {
         cursors.cursor.lastError = loaded.skip;
         return {
@@ -465,7 +480,7 @@ export async function parseCursorIncremental(
     } catch (err) {
       if (!(cachedCookie && err instanceof CursorNotLoggedInError)) throw err;
       cookieCache = null;
-      const loaded = loadCookies();
+      const loaded = await loadCookies();
       if ('skip' in loaded) {
         cursors.cursor.lastError = loaded.skip;
         return {

@@ -10,12 +10,30 @@ const desktop = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const pkgBin = (name, bin) => join(dirname(require.resolve(name+'/package.json')), require(name+'/package.json').bin[bin]);
 let child;
-const stop = () => child?.kill('SIGTERM');
+let stopping = false;
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  const current = child;
+  if (!current?.pid) return;
+  current.stdin?.end();
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(current.pid), '/T'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  } else {
+    current.kill('SIGTERM');
+  }
+}
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
+if (!process.stdin.isTTY) {
+  process.stdin.resume();
+  process.stdin.once('end', stop);
+}
 async function run(exe, args, env = process.env) {
-  child = spawn(exe, args, {cwd:desktop, env, stdio:'inherit', windowsHide:true});
-  const [code, signal] = await once(child,'exit');
+  stopping = false;
+  child = spawn(exe, args, { cwd: desktop, env, stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
+  child.stdin?.on('error', () => {});
+  const [code, signal] = await once(child, 'exit');
   child = undefined;
   if (code !== 0) throw Error(`${exe} exited with ${signal ?? code}`);
 }

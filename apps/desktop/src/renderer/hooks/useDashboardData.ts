@@ -76,6 +76,7 @@ export function useDashboardData(
   const cachedHourlyDaysRef = useRef(0);
   const rangeFetchInFlightRef = useRef(false);
   const lastFingerprintRef = useRef<string | null>(null);
+  const completedViewRef = useRef<{ scopeKey: string; rangeKey: string; state: DashboardDataState } | null>(null);
   const dataRef = useRef<DashboardMockData>(emptyDashboardData);
   const rangeCacheRef = useRef(new Map<string, RangeCacheEntry>());
   /** `lastSyncAt` seen on the most recent full fetch — poll freshness probe. */
@@ -95,6 +96,8 @@ export function useDashboardData(
 
   useEffect(() => {
     let cancelled = false;
+    // Cleanup runs before the next effect, so only the active view owns this flag.
+    rangeFetchInFlightRef.current = false;
     const fetchDays = resolveDashboardFetchDays(rangeDays, selectedDate, new Date(), dateRange);
     const needsEnsure = collectDays > ensuredMaxDaysRef.current;
     const isEmpty = (data: DashboardMockData) => data === emptyDashboardData;
@@ -108,9 +111,14 @@ export function useDashboardData(
     const hourlyAlreadyCovered =
       datasetCacheRef.current != null &&
       lastFetchedRangeKeyRef.current === rangeKey &&
+      completedViewRef.current?.scopeKey === scopeKey &&
       cachedHourlyDaysRef.current >= fetchDays.hourlyDays &&
       !needsEnsure;
-    if (!revisionChanged && hourlyAlreadyCovered && !scopeChanged) {
+    if (!revisionChanged && hourlyAlreadyCovered) {
+      // A pending revalidation may already have shown another range's cache.
+      const completed = completedViewRef.current!.state;
+      dataRef.current = completed.data;
+      setState(completed);
       return () => {
         cancelled = true;
       };
@@ -168,6 +176,7 @@ export function useDashboardData(
         lastFetchedRangeKeyRef.current = rangeKey;
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
+        completedViewRef.current = { scopeKey, rangeKey, state: next };
         setState(next);
       });
     };
@@ -202,7 +211,8 @@ export function useDashboardData(
               fetchDays.hourlyDays,
             )
           : await fetchUsageDataset(fetchDays);
-        if (cancelled || !dataset) return;
+        if (cancelled) return;
+        if (!dataset) throw new Error('数据加载失败');
 
         datasetCacheRef.current = dataset;
         cachedHourlyDaysRef.current = fetchDays.hourlyDays;
@@ -230,6 +240,15 @@ export function useDashboardData(
               if (cancelled) return;
               lastFetchedRangeKeyRef.current = rangeKey;
               rangeFetchInFlightRef.current = false;
+              const next: DashboardDataState = {
+                data: prior,
+                source: 'api',
+                loading: false,
+                refreshing: false,
+                syncingRange: false,
+                error: null,
+              };
+              completedViewRef.current = { scopeKey, rangeKey, state: next };
               setState((current) => {
                 if (
                   !current.loading &&
@@ -240,14 +259,7 @@ export function useDashboardData(
                 ) {
                   return current;
                 }
-                return {
-                  data: prior,
-                  source: 'api',
-                  loading: false,
-                  refreshing: false,
-                  syncingRange: false,
-                  error: null,
-                };
+                return next;
               });
             });
             return;
@@ -321,10 +333,12 @@ export function useDashboardData(
       }
     };
 
-    void run();
+    // Coalesce fast tab clicks before starting another aggregate request.
+    const timer = setTimeout(() => void run(), isRangeDrivenRefresh ? 80 : 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       rangeFetchInFlightRef.current = false;
     };
   }, [rangeKey, cacheKey, scopeKey, rangeDays, selectedDate, dateRange, collectDays, revision]);

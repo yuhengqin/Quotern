@@ -1258,6 +1258,47 @@ test('parseEveryCodeIncremental persists lastModel across tail scans without inf
   }
 });
 
+test('parseEveryCodeIncremental does not advance prevTotalMap when timestamp is invalid', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'tud-ec-invalid-ts-'));
+  const prev = process.env.AI_USAGE_EVERY_CODE_HOME;
+  process.env.AI_USAGE_EVERY_CODE_HOME = home;
+  try {
+    const sessions = join(home, 'sessions');
+    await mkdir(sessions, { recursive: true });
+    const rolloutPath = join(sessions, '2026_invalid_ts.jsonl');
+    await writeFile(
+      rolloutPath,
+      [
+        JSON.stringify({ type: 'session_meta', payload: { id: 'sess-ec-ts', cwd: '/tmp/ec' } }),
+        JSON.stringify({
+          timestamp: 'bad-ts',
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: { total_token_usage: { input_tokens: 90, cache_read_input_tokens: 10, output_tokens: 15 }, model: 'gpt-5' },
+          },
+        }),
+        JSON.stringify({
+          timestamp: '2026-07-24T14:00:00.000Z',
+          type: 'event_msg',
+          payload: {
+            type: 'token_count',
+            info: { total_token_usage: { input_tokens: 90, cache_read_input_tokens: 10, output_tokens: 15 }, model: 'gpt-5' },
+          },
+        }),
+      ].join('\n'),
+    );
+    const { result } = await parseEveryCodeIncremental({}, SINCE);
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]!.input_tokens, 80);
+    assert.equal(result.buckets[0]!.cached_input_tokens, 10);
+    assert.equal(result.buckets[0]!.output_tokens, 15);
+  } finally {
+    if (prev === undefined) delete process.env.AI_USAGE_EVERY_CODE_HOME;
+    else process.env.AI_USAGE_EVERY_CODE_HOME = prev;
+  }
+});
+
 test('parseGrokBuildIncremental diffs updates.jsonl high-water marks', async () => {
   const home = await mkdtemp(join(tmpdir(), 'tud-grok-'));
   const prev = process.env.AI_USAGE_GROK_HOME;

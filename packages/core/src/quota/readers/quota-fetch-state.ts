@@ -1,26 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Agent, EnvHttpProxyAgent, type Dispatcher } from 'undici';
 import type { QuotaDiagnosticAttempt, QuotaDiagnosticCode } from '../shared/quota-diagnostic.js';
+import { invalidateSystemProxyCache, proxyAwareFetch } from './system-proxy.js';
+
+export { invalidateSystemProxyCache, proxyAwareFetch };
 
 interface Capture { retryAfter: number | null; attempts: QuotaDiagnosticAttempt[]; responses: WeakSet<Response> }
 const context = new AsyncLocalStorage<Capture>();
 const metadata = new WeakMap<object, Capture>();
-let proxyAgent: EnvHttpProxyAgent | undefined;
-let directAgent: Agent | undefined;
-
-function quotaDispatcher(input: RequestInfo | URL): Dispatcher | undefined {
-  if (!(process.env.http_proxy || process.env.HTTP_PROXY || process.env.https_proxy || process.env.HTTPS_PROXY)) return;
-  const hostname = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).hostname;
-  // Local readers carry process-specific credentials and must stay on loopback.
-  if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || hostname.startsWith('127.')) return directAgent ??= new Agent();
-  // Reuse connections; closing here would race readers consuming response bodies.
-  return proxyAgent ??= new EnvHttpProxyAgent();
-}
 
 export const quotaNodeFetch: typeof fetch = async (input, init) => {
-  const dispatcher = quotaDispatcher(input);
   try {
-    const response = await globalThis.fetch(input, dispatcher ? { ...init, dispatcher } as RequestInit : init);
+    const response = await proxyAwareFetch(input, init);
     observeQuotaResponse(response);
     return response;
   } catch (error) { observeQuotaError(error); throw error; }

@@ -125,6 +125,7 @@ function pickDelta(
     for (const k of [
       'input_tokens',
       'cached_input_tokens',
+      'cache_read_input_tokens',
       'cache_creation_input_tokens',
       'output_tokens',
       'reasoning_output_tokens',
@@ -398,7 +399,6 @@ export async function parseCodexIncremental(
       const modelKey = readModel(info.model) ?? turnContextModel;
       const prevTotals = normalizeCacheWriteAlias(prevTotalMap.get(modelKey));
       const rawUsage = pickDelta(lastUsage, totalUsage, prevTotals);
-      if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
       const cumulative = Number(totalUsage?.total_tokens);
       if (Number.isFinite(cumulative) && cumulative > 0) {
         scan.lifetime = scan.lifetime == null ? cumulative : Math.max(scan.lifetime, cumulative);
@@ -424,11 +424,12 @@ export async function parseCodexIncremental(
           modelKey
         : undefined;
       const repeated = snapshot !== undefined && snapshot === lastUsageSnapshot;
-      lastUsageSnapshot = snapshot;
       if (isReplayedHistory || !rawUsage || repeated) {
         // Fork replay is the parent's usage. Count it as seen so the ledger
         // does not report it again, but do not emit it.
         if (isReplayedHistory && rawUsage) {
+          if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
+          lastUsageSnapshot = snapshot;
           const skipped = normalizeCodexUsage(rawUsage);
           if (skipped) scan.observed += skipped.total_tokens;
         }
@@ -437,6 +438,16 @@ export async function parseCodexIncremental(
 
       let delta = normalizeCodexUsage(rawUsage);
       if (!delta) continue;
+
+      const ts = tokenEvent.timestamp;
+      if (!ts) continue;
+      const hourStart = toUtcHalfHourStart(ts);
+      if (!hourStart) continue;
+
+      // Defer cursor snapshots until a valid timestamp exists so incomplete
+      // cumulative records do not swallow future deltas.
+      if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
+      lastUsageSnapshot = snapshot;
       scan.observed += delta.total_tokens;
       if (upgrading && prev && reader.nextOffset <= prev.offset) legacyOrdinaryObserved += delta.total_tokens;
 
@@ -448,10 +459,7 @@ export async function parseCodexIncremental(
         if (!delta) continue;
       }
 
-      const ts = tokenEvent.timestamp;
-      if (!ts) continue;
-      const hourStart = toUtcHalfHourStart(ts);
-      if (!hourStart || new Date(hourStart).getTime() < sinceMs) continue;
+      if (new Date(hourStart).getTime() < sinceMs) continue;
 
       const dedupKey =
         sessionUuid && ts ? `${sessionUuid}:event:${tokenCountSeen}` : null;
@@ -545,7 +553,8 @@ export async function parseCodexIncremental(
     filesProcessed += 1;
   }
 
-  codexCursor.seenHashes = Array.from(seenHashes);
+  const MAX_SEEN_HASHES = 50_000;
+  codexCursor.seenHashes = Array.from(seenHashes).slice(-MAX_SEEN_HASHES);
   codexCursor.meteringVersion = 2;
   if (Object.keys(compactions.pending).length || compactions.markers.length || Object.keys(compactions.settled).length) codexCursor.compactions = compactions;
 

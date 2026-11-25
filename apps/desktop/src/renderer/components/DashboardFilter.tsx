@@ -53,7 +53,7 @@ export function DashboardFilter({
   );
 
   return (
-    <div className="mb-5 flex min-w-0 flex-wrap items-center gap-2" aria-label={t('usage.filter.conditions')}>
+    <div className="mb-5 flex min-w-0 select-none flex-wrap items-center gap-2" aria-label={t('usage.filter.conditions')}>
       <DashboardTimeRangeControl value={value} customRange={customRange} onChange={onChange} onCustomRangeChange={onCustomRangeChange} disabled={disabled} />
 
       {/* Reserve the Agent slot so time controls stay stable as data changes. */}

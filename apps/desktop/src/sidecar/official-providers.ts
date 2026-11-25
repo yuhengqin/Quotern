@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { QuotaProviderId } from 'quotern-core/quota/shared/provider-descriptors';
 import { mapOpenCodeUsage } from 'quotern-core/quota/shared/opencode-subscription';
-import { quotaNodeFetch, recordQuotaAttempt } from 'quotern-core/quota/readers/quota-fetch-state';
+import { proxyAwareFetch, quotaNodeFetch, recordQuotaAttempt } from 'quotern-core/quota/readers/quota-fetch-state';
 import { markQuotaIdentity } from 'quotern-core/quota/readers/quota-identity';
 import { homedir, tmpdir } from 'node:os';
 
@@ -63,7 +63,7 @@ async function readOpenCodeGo(secret?: string) {
 async function readDeepSeek(secret?: string): Promise<unknown> {
   if (!secret?.trim()) return unavailable('not-signed-in', '请先授权 DeepSeek API key');
   try {
-    const response = await fetch('https://api.deepseek.com/user/balance', { headers: { Authorization: `Bearer ${secret}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+    const response = await proxyAwareFetch('https://api.deepseek.com/user/balance', { headers: { Authorization: `Bearer ${secret}` }, redirect: 'error', signal: AbortSignal.timeout(10_000) });
     if (!response.ok) return unavailable(response.status === 401 || response.status === 403 ? 'expired' : 'temporarily-unavailable', 'DeepSeek 余额查询失败');
     const root = record(await response.json());
     if (typeof root?.is_available !== 'boolean' || !Array.isArray(root.balance_infos) || !root.balance_infos.length) throw new Error('Invalid response');
@@ -118,7 +118,7 @@ async function readMiniMax(): Promise<unknown> {
   } catch { return unavailable('temporarily-unavailable', 'MiniMax CLI 查询失败'); }
 }
 
-export async function readOfficialProvider(provider: QuotaProviderId, secret?: string, directory?:string): Promise<unknown> {
+export async function readOfficialProvider(provider: QuotaProviderId, secret?: string, directory?: string, _options?: { forceRefresh?: boolean }): Promise<unknown> {
   if (provider === 'codex') return (await import('./codex-official.js')).readCodexOfficial(directory);
   if (provider === 'deepseek') return readDeepSeek(secret);
   if (provider === 'opencode') return readOpenCodeGo(secret);

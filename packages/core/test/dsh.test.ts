@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import * as zlib from 'node:zlib';
 import test from 'node:test';
 
-import { parseDshIncremental, listDshSessionFiles, dshHome } from '../src/parsers/dsh.js';
+import { parseDshIncremental, listDshSessionFiles, dshHome, dshHomes } from '../src/parsers/dsh.js';
 import type { CursorsFile } from '../src/types.js';
 
 const SINCE = '2020-01-01T00:00:00.000Z';
@@ -437,5 +437,34 @@ test('parseDshIncremental keeps completed frames when the trailing frame is trun
     if (prev === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = prev;
   }
+});
+
+test('dshHomes discovers .dsh, .dsh-beta, and Desktop state.json activeHome without duplicates', () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'tud-dsh-homes-'));
+  const appData = join(fakeHome, 'AppData', 'Roaming');
+  const betaLocatorDir = join(appData, 'DSH Desktop Beta', 'data-directory');
+  const customHome = join(fakeHome, 'custom-dsh-home');
+  mkdirSync(betaLocatorDir, { recursive: true });
+  mkdirSync(customHome, { recursive: true });
+  writeFileSync(
+    join(betaLocatorDir, 'state.json'),
+    JSON.stringify({ version: 1, activeHome: customHome }),
+    'utf8',
+  );
+  const stableLocatorDir = join(appData, 'DSH Desktop', 'data-directory');
+  mkdirSync(stableLocatorDir, { recursive: true });
+  writeFileSync(
+    join(stableLocatorDir, 'state.json'),
+    JSON.stringify({ version: 1, activeHome: customHome }),
+    'utf8',
+  );
+
+  // Import lazily or test via dshHomes exported from dsh.ts? We'll verify through dynamic import to avoid editing top imports if needed, or assert dshHomes directly.
+  const discovered = dshHomes({ APPDATA: appData }, fakeHome, 'win32');
+  assert.deepEqual(discovered, [
+    join(fakeHome, '.dsh'),
+    join(fakeHome, '.dsh-beta'),
+    customHome,
+  ]);
 });
 

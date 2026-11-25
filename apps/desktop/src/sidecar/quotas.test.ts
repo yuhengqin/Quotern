@@ -213,7 +213,11 @@ test('enabled Codex profiles automatically read their own directories and follow
     ] });
     await new Promise<void>(resolve => setImmediate(resolve));
     const codexCalls = () => calls.filter(([id]) => id === 'codex');
-    assert.deepEqual(codexCalls(), [['codex', undefined, undefined], ['codex', undefined, first], ['codex', undefined, second]]);
+    assert.deepEqual(codexCalls(), [
+      ['codex', undefined, undefined, { forceRefresh: false }],
+      ['codex', undefined, first, { forceRefresh: false }],
+      ['codex', undefined, second, { forceRefresh: false }],
+    ]);
     const state = manager.getState();
     for (const id of ['codex', 'codex@first', 'codex@second']) {
       assert.equal(state.providers.find(row => row.id === id)?.status, 'ready');
@@ -222,7 +226,7 @@ test('enabled Codex profiles automatically read their own directories and follow
     const moved = join(root, 'codex-moved');
     await manager.set({ profiles: [{ ...profile, directory: moved }] });
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(codexCalls().at(-1), ['codex', undefined, moved]);
+    assert.deepEqual(codexCalls().at(-1), ['codex', undefined, moved, { forceRefresh: false }]);
     assert.equal(manager.getState().providers.find(row => row.id === 'codex@first')?.status, 'ready');
     assert.equal(manager.getState().providers.find(row => row.id === 'codex@second'), undefined);
   });

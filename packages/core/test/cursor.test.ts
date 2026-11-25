@@ -165,3 +165,32 @@ test('parseCursorIncremental skips cursor.com when Cursor is not logged in', asy
   }
 });
 
+test('parseCursorIncremental surfaces decryption hint instead of skipping silently on sealed macOS token without prompt', async () => {
+  const { resetCursorSafeStorageCache, sealCursorAccessTokenForTests } = await import('../src/quota/readers/cursor-safe-storage.js');
+  resetCursorSafeStorageCache();
+  const appDir = mkdtempSync(join(tmpdir(), 'quotern-cursor-sealed-'));
+  const stateDbPath = join(appDir, 'User', 'globalStorage', 'state.vscdb');
+  mkdirSync(join(appDir, 'User', 'globalStorage'), { recursive: true });
+  const stateDb = new DatabaseSync(stateDbPath);
+  stateDb.exec('CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)');
+  stateDb.prepare('INSERT INTO ItemTable (key, value) VALUES (?, ?)').run(
+    'cursorAuth/accessToken',
+    sealCursorAccessTokenForTests('header.eyJzdWIiOiJhdXRoMHx1c2VyXzEifQ.sig', 'pw'),
+  );
+  stateDb.close();
+  const originalState = process.env.CURSOR_STATE_DB_PATH;
+  try {
+    process.env.CURSOR_STATE_DB_PATH = stateDbPath;
+    if (process.platform === 'darwin') {
+      const { result } = await parseCursorIncremental({}, '2026-01-01T00:00:00.000Z');
+      assert.equal(result.skipped, true);
+      assert.ok(result.error);
+    }
+  } finally {
+    resetCursorSafeStorageCache();
+    if (originalState === undefined) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = originalState;
+    rmSync(appDir, { recursive: true, force: true });
+  }
+});
+

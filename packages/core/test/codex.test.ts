@@ -447,3 +447,26 @@ test('parseCodexIncremental does not lose a record written across two scans', as
     assert.equal(third.result.eventsParsed, 0);
   });
 });
+
+test('parseCodexIncremental ignores malformed-timestamp total_token_usage without poisoning prevTotalMap', async () => {
+  const tempHome = await mkdtemp(join(tmpdir(), 'quotern-codex-invalid-ts-'));
+  const sessionsDir = join(tempHome, '.codex', 'sessions', '2026', '08', '22');
+  await mkdir(sessionsDir, { recursive: true });
+  await writeFile(
+    join(sessionsDir, 'rollout-invalid-ts.jsonl'),
+    [
+      '{"type":"session_meta","payload":{"id":"invalid-ts-session","cwd":"/Users/dev/app"}}',
+      '{"timestamp":"not-a-timestamp","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cache_read_input_tokens":20,"output_tokens":30}}}}',
+      '{"timestamp":"2026-08-22T01:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cache_read_input_tokens":20,"output_tokens":30}}}}',
+    ].join('\n'),
+    'utf8',
+  );
+
+  await withIsolatedCodexHome(tempHome, async () => {
+    const { result } = await parseCodexIncremental({}, '2026-01-01T00:00:00.000Z');
+    assert.equal(result.eventsParsed, 1);
+    assert.equal(result.buckets[0]?.input_tokens, 80);
+    assert.equal(result.buckets[0]?.cached_input_tokens, 20);
+    assert.equal(result.buckets[0]?.output_tokens, 30);
+  });
+});

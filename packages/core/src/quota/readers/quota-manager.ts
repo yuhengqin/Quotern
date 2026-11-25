@@ -3,14 +3,14 @@ import { analyzeQuota, evaluateQuotaAlerts, normalizeQuotaSnapshot, type QuotaAl
 import { quotaWindowPeriodSeconds, type QuotaPreferences, type QuotaPreferencePatch, type QuotaProfile, type QuotaProviderState, type QuotaServiceStatus, type QuotaState } from '../shared/quota.js';
 import type { SubscriptionChannelId } from '../shared/subscription-channels.js';
 import { quotaIdentity, quotaEvidence } from './quota-identity.js';
-import { captureQuotaRead, quotaReadAttempts, quotaReadRetryAfter } from './quota-fetch-state.js';
+import { captureQuotaRead, invalidateSystemProxyCache, quotaReadAttempts, quotaReadRetryAfter } from './quota-fetch-state.js';
 import type { QuotaDiagnosticCode } from '../shared/quota-diagnostic.js';
 import { validQuotaPatch, pruneQuotaHistory, assertQuotaProfileDirectories, type QuotaStore } from './quota-store.js';
 import { selectQuotaServiceStatus } from '../shared/quota-service.js';
 import type { QuotaServiceNotification } from '../shared/quota.js';
 
 export interface QuotaReader {
-  id: SubscriptionChannelId; label: string; interval: number; read(): Promise<unknown>; statusUrl?: string;
+  id: SubscriptionChannelId; label: string; interval: number; read(options?: { forceRefresh?: boolean }): Promise<unknown>; statusUrl?: string;
   key?: string; profileLabel?: string; profileId?: string; observationOnly?: boolean;
 }
 export interface QuotaNotification {
@@ -132,6 +132,7 @@ export class QuotaManager {
   }
   resumed(): void {
     if (this.disposed) return;
+    invalidateSystemProxyCache();
     if (this.wakeTimer) clearTimeout(this.wakeTimer);
     this.wakeTimer = setTimeout(() => { this.wakeTimer = null; void this.refresh('resume'); void this.refreshStatus(); }, 5000);
     this.wakeTimer.unref?.();
@@ -169,7 +170,7 @@ export class QuotaManager {
     const pending = (async () => {
       let raw: unknown;
       raw = await captureQuotaRead(async () => {
-        try { return await slot.reader.read(); }
+        try { return await slot.reader.read({ forceRefresh: reason === 'manual' }); }
         catch { return { status: 'temporarily-unavailable', message: '暂时无法读取额度，请稍后重试' }; }
       });
       if (this.disposed || this.paused || generation !== this.generation || slotGeneration !== slot.generation || !this.enabled(slot)) return;

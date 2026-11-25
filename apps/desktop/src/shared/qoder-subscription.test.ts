@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mapQoderQuota, qoderRemainingPercent } from './qoder-subscription';
 
-test('maps Qoder official personal and add-on credit pools only', () => {
+test('maps Qoder official personal, add-on, and shared credit pools', () => {
   const mapped = mapQoderQuota({
     data: {
       userQuota: { total: 1_000, used: 250 },
@@ -15,6 +15,7 @@ test('maps Qoder official personal and add-on credit pools only', () => {
   assert.deepEqual(mapped.limits.map((limit) => [limit.id, limit.label, limit.usedPercent]), [
     ['plan', '套餐', 25],
     ['add-on', '加购', 19.5],
+    ['shared', '共享额度', 3],
   ]);
   assert.equal(mapped.limits[0].resetsAt, 1_900_000_000);
 });

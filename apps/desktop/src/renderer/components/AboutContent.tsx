@@ -10,6 +10,11 @@ import {
 
 const FEEDBACK_URL = 'https://github.com/yuhengqin/Quotern/issues/new';
 const GITHUB_REPO_URL = 'https://github.com/yuhengqin/Quotern';
+const BRAND_GLYPH_COLOR: Record<string, string> = {
+  dsh: '#4D6BFE',
+  mimo: '#FF6900',
+  zed: '#1348DC',
+};
 
 /** About body — version, repository, feedback, and supported tools. */
 export function AboutContent() {
@@ -59,7 +64,7 @@ export function AboutContent() {
               key={tool.source}
               className="flex items-center gap-2 rounded-lg bg-black/3 px-2.5 py-1.5 text-sm text-foreground/80 dark:bg-white/5"
             >
-              <ProviderIcon provider={tool.source} size={16} />
+              <ProviderIcon color={BRAND_GLYPH_COLOR[tool.source]} provider={tool.source} size={18} />
               <span className="min-w-0 leading-snug">
                 {formatSupportedTool(tool)}
               </span>

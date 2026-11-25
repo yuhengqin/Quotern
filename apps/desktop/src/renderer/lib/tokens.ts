@@ -10,6 +10,8 @@ export const SOURCE_COLORS: Record<string, string> = {
   trae: 'var(--source-trae)',
   gemini: 'var(--source-gemini)',
   opencode: 'var(--source-opencode)',
+  deveco: 'var(--source-deveco)',
+  'codearts-agent': 'var(--source-codearts-agent)',
   copilot: 'var(--source-copilot)',
   antigravity: 'var(--source-antigravity)',
   openclaw: 'var(--source-openclaw)',
@@ -19,6 +21,7 @@ export const SOURCE_COLORS: Record<string, string> = {
   dsh: 'var(--source-dsh)',
   kinetaios: 'var(--source-kinetaios)',
   pi: 'var(--source-pi)',
+  'pi-desktop': 'var(--source-pi)',
   kimi: 'var(--source-kimi)',
   roocode: 'var(--source-roocode)',
   droid: 'var(--source-droid)',
@@ -52,6 +55,8 @@ const SOURCE_LABELS: Record<string, string> = {
   trae: 'Trae',
   gemini: 'Gemini',
   opencode: 'OpenCode',
+  deveco: 'DevEco Code',
+  'codearts-agent': 'CodeArts Agent',
   copilot: 'Copilot',
   antigravity: 'Antigravity',
   openclaw: 'OpenClaw',
@@ -61,6 +66,7 @@ const SOURCE_LABELS: Record<string, string> = {
   dsh: 'DeepSeek Harness',
   kinetaios: 'KinetAios',
   pi: 'pi',
+  'pi-desktop': 'PI-Desktop',
   kimi: 'Kimi',
   roocode: 'Roo Code',
   droid: 'Droid',
@@ -95,6 +101,8 @@ function canonicalSource(source: string): string {
   if (key === 'qoder' || key.startsWith('qoder')) return 'qoder';
   if (key === 'trae' || key.startsWith('trae')) return 'trae';
   if (key === 'gemini-cli' || key.startsWith('gemini')) return 'gemini';
+  if (key === 'deveco' || key.startsWith('deveco-')) return 'deveco';
+  if (key === 'codearts-agent' || key.startsWith('codearts')) return 'codearts-agent';
   if (key === 'open-code' || key.startsWith('opencode')) return 'opencode';
   if (key === 'github-copilot' || key === 'copilot-cli' || key.startsWith('copilot')) {
     return 'copilot';
@@ -116,6 +124,7 @@ function canonicalSource(source: string): string {
   if (key === 'kinetaios' || key.startsWith('kinetaios-')) {
     return 'kinetaios';
   }
+  if (key === 'pi-desktop' || key.startsWith('pi-desktop-') || key === 'pidesktop') return 'pi-desktop';
   if (key === 'pi-coding-agent' || key.startsWith('pi')) return 'pi';
   if (key.startsWith('kimi')) return 'kimi';
   if (key === 'roo-code' || key.startsWith('roocode') || key.startsWith('roo')) return 'roocode';

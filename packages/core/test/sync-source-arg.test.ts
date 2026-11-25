@@ -35,6 +35,9 @@ test('normalizeSyncSource trims, lowercases and resolves aliases', () => {
   assert.equal(normalizeSyncSource('everycode'), 'every-code');
   assert.equal(normalizeSyncSource('kilo'), 'kilo-cli');
   assert.equal(normalizeSyncSource('kilo-code'), 'kilocode');
+  assert.equal(normalizeSyncSource('deveco-code'), 'deveco');
+  assert.equal(normalizeSyncSource('codearts'), 'codearts-agent');
+  assert.equal(normalizeSyncSource('pidesktop'), 'pi-desktop');
 });
 
 test('normalizeSyncSource rejects unknown values with null', () => {

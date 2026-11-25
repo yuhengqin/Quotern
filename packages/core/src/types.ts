@@ -347,6 +347,23 @@ export interface CursorsFile {
     files?: Record<string, ClaudeFileCursor>;
     seenIds?: string[];
   };
+  piDesktop?: {
+    /** Per `turnId|model` last token snapshot (`at` = turn timestamp). */
+    operations?: Record<
+      string,
+      {
+        at: number;
+        lastTotals: {
+          input_tokens: number;
+          output_tokens: number;
+          cached_input_tokens: number;
+          cache_creation_input_tokens: number;
+          reasoning_output_tokens: number;
+          total_tokens: number;
+        };
+      }
+    >;
+  };
   omp?: {
     files?: Record<string, ClaudeFileCursor>;
     seenIds?: string[];
@@ -512,6 +529,36 @@ export interface CursorsFile {
     >;
     /** Assistant entry ids already counted (`<fileName>:<entryId>`). */
     seenIds?: string[];
+  };
+  deveco?: {
+    messages?: Record<
+      string,
+      {
+        lastTotals: {
+          input_tokens: number;
+          output_tokens: number;
+          cached_input_tokens: number;
+          cache_creation_input_tokens: number;
+          reasoning_output_tokens: number;
+          total_tokens: number;
+        };
+      }
+    >;
+  };
+  codeartsAgent?: {
+    messages?: Record<
+      string,
+      {
+        lastTotals: {
+          input_tokens: number;
+          output_tokens: number;
+          cached_input_tokens: number;
+          cache_creation_input_tokens: number;
+          reasoning_output_tokens: number;
+          total_tokens: number;
+        };
+      }
+    >;
   };
 }
 

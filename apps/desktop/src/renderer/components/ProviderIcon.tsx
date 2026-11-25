@@ -5,6 +5,7 @@ import autoClawIcon from '@/assets/brand-logos/autoclaw.svg';
 import claudeIcon from '@lobehub/icons-static-svg/icons/claude-color.svg';
 import clineIcon from '@lobehub/icons-static-svg/icons/cline.svg';
 import codeBuddyIcon from '@lobehub/icons-static-svg/icons/codebuddy-color.svg';
+import codeartsAgentIcon from '@/assets/brand-logos/codearts-agent.png';
 import commandCodeIcon from '@/assets/brand-logos/command-code.svg';
 import kinetaiosIcon from '@/assets/brand-logos/kinetaios.svg';
 import codexColorIcon from '@lobehub/icons-static-svg/icons/codex-color.svg';
@@ -12,16 +13,19 @@ import codexIcon from '@lobehub/icons-static-svg/icons/codex.svg';
 import copilotIcon from '@lobehub/icons-static-svg/icons/copilot-color.svg';
 import cursorIcon from '@lobehub/icons-static-svg/icons/cursor.svg';
 import devinIcon from '@lobehub/icons-static-svg/icons/devin-color.svg';
+import devecoIcon from '@/assets/brand-logos/deveco.svg';
 import geminiIcon from '@lobehub/icons-static-svg/icons/gemini-color.svg';
 import geminiCliIcon from '@lobehub/icons-static-svg/icons/geminicli-color.svg';
 import gooseIcon from '@lobehub/icons-static-svg/icons/goose.svg';
 import grokIcon from '@lobehub/icons-static-svg/icons/grok.svg';
+import hermesDarkIcon from '@/assets/brand-logos/hermes-dark.png';
 import hermesIcon from '@lobehub/icons-static-svg/icons/hermesagent.svg';
+import kiloIcon from '@/assets/brand-logos/kilo.svg';
 import kimiIcon from '@lobehub/icons-static-svg/icons/kimi.svg';
 import minimaxIcon from '@lobehub/icons-static-svg/icons/minimax-color.svg';
-import kilocodeIcon from '@lobehub/icons-static-svg/icons/kilocode.svg';
 import kiroIcon from '@lobehub/icons-static-svg/icons/kiro-color.svg';
 import museIcon from '@/assets/brand-logos/muse.svg';
+import ompIcon from '@/assets/brand-logos/omp.svg';
 import openClawIcon from '@lobehub/icons-static-svg/icons/openclaw-color.svg';
 import openCodeIcon from '@lobehub/icons-static-svg/icons/opencode.svg';
 import piIcon from '@lobehub/icons-static-svg/icons/pi.svg';
@@ -39,6 +43,11 @@ import zaiIcon from '@lobehub/icons-static-svg/icons/zai.svg';
 interface ProviderIconAsset {
   monochrome?: boolean;
   src: string;
+  /**
+   * Separate dark-theme artwork. Used instead of `dark:invert`, which only
+   * flips the light SVG and does not match brands that ship their own mark.
+   */
+  darkSrc?: string;
 }
 
 const PROVIDER_ICON_MAP: Record<string, ProviderIconAsset> = {
@@ -48,6 +57,7 @@ const PROVIDER_ICON_MAP: Record<string, ProviderIconAsset> = {
   'claude-code': { src: claudeIcon },
   cline: { monochrome: true, src: clineIcon },
   codebuddy: { src: codeBuddyIcon },
+  'codearts-agent': { src: codeartsAgentIcon },
   'command-code': { monochrome: true, src: commandCodeIcon },
   kinetaios: { src: kinetaiosIcon },
   codex: { src: codexColorIcon },
@@ -55,21 +65,24 @@ const PROVIDER_ICON_MAP: Record<string, ProviderIconAsset> = {
   copilot: { src: copilotIcon },
   cursor: { monochrome: true, src: cursorIcon },
   devin: { src: devinIcon },
+  deveco: { src: devecoIcon },
   gemini: { src: geminiIcon },
   'gemini-cli': { src: geminiCliIcon },
   grok: { monochrome: true, src: grokIcon },
   goose: { monochrome: true, src: gooseIcon },
-  hermes: { monochrome: true, src: hermesIcon },
+  hermes: { darkSrc: hermesDarkIcon, monochrome: true, src: hermesIcon },
   kimi: { monochrome: true, src: kimiIcon },
   'minimax-code': { src: minimaxIcon },
-  'kilo-cli': { monochrome: true, src: kilocodeIcon },
-  kilocode: { monochrome: true, src: kilocodeIcon },
+  'kilo-cli': { src: kiloIcon },
+  kilocode: { src: kiloIcon },
   kiro: { src: kiroIcon },
   muse: { monochrome: true, src: museIcon },
   mimo: { monochrome: true, src: xiaomiMimoIcon },
+  omp: { src: ompIcon },
   openclaw: { src: openClawIcon },
   opencode: { monochrome: true, src: openCodeIcon },
   pi: { monochrome: true, src: piIcon },
+  'pi-desktop': { monochrome: true, src: piIcon },
   qoder: { src: qoderIcon },
   qwen: { src: qwenIcon },
   'qwen-code': { src: qwenIcon },
@@ -119,6 +132,8 @@ function normalizeProviderKey(provider: string): string {
     return 'copilot';
   }
   if (key === 'opencode' || key.startsWith('opencode-')) return 'opencode';
+  if (key === 'deveco' || key.startsWith('deveco-')) return 'deveco';
+  if (key === 'codearts-agent' || key.startsWith('codearts')) return 'codearts-agent';
   if (key.startsWith('antigravity')) return 'antigravity';
   if (key === 'auto-claw' || key.startsWith('autoclaw')) return 'autoclaw';
   if (key.startsWith('openclaw')) return 'openclaw';
@@ -142,6 +157,7 @@ function normalizeProviderKey(provider: string): string {
   if (key === 'kinetaios' || key.startsWith('kinetaios-')) {
     return 'kinetaios';
   }
+  if (key === 'pi-desktop' || key.startsWith('pi-desktop-') || key === 'pidesktop') return 'pi-desktop';
   if (key === 'pi-coding-agent' || key.startsWith('pi-') || key === 'pi') return 'pi';
   if (key.startsWith('droid') || key.startsWith('factory')) return 'droid';
   if (key.startsWith('qoder')) return 'qoder';
@@ -195,19 +211,68 @@ export function ProviderIcon({
   const svgColor = color ?? (onLightBackground ? '#111827' : undefined);
 
   if (asset) {
+    if (asset.monochrome && color) {
+      return (
+        <span
+          aria-hidden
+          className={`inline-block shrink-0 ${className}`}
+          style={{
+            backgroundColor: color,
+            height: size,
+            maskImage: `url("${asset.src}")`,
+            maskPosition: 'center',
+            maskRepeat: 'no-repeat',
+            maskSize: 'contain',
+            WebkitMaskImage: `url("${asset.src}")`,
+            WebkitMaskPosition: 'center',
+            WebkitMaskRepeat: 'no-repeat',
+            WebkitMaskSize: 'contain',
+            width: size,
+          }}
+        />
+      );
+    }
+
+    const monoClass = asset.monochrome
+      ? isSelected
+        ? 'invert'
+        : !onLightBackground && !asset.darkSrc
+          ? 'dark:invert'
+          : ''
+      : '';
+
+    if (asset.darkSrc) {
+      return (
+        <span
+          aria-hidden
+          className={`inline-grid shrink-0 ${className}`}
+          style={{ height: size, width: size }}
+        >
+          <img
+            alt=""
+            className={`col-start-1 row-start-1 object-contain dark:hidden ${monoClass}`}
+            height={size}
+            src={asset.src}
+            style={{ height: size, width: size }}
+            width={size}
+          />
+          <img
+            alt=""
+            className="col-start-1 row-start-1 hidden object-contain dark:block"
+            height={size}
+            src={asset.darkSrc}
+            style={{ height: size, width: size }}
+            width={size}
+          />
+        </span>
+      );
+    }
+
     return (
       <img
         alt=""
         aria-hidden
-        className={`shrink-0 object-contain ${
-          asset.monochrome
-            ? isSelected
-              ? 'invert'
-              : !onLightBackground
-                ? 'dark:invert'
-                : ''
-            : ''
-        } ${className}`}
+        className={`shrink-0 object-contain ${monoClass} ${className}`}
         height={size}
         src={asset.src}
         style={{ height: size, width: size }}
@@ -219,16 +284,6 @@ export function ProviderIcon({
   if (key === 'droid') {
     return (
       <DroidIcon
-        className={className}
-        size={size}
-        style={{ color: svgColor }}
-      />
-    );
-  }
-
-  if (key === 'omp') {
-    return (
-      <OmpIcon
         className={className}
         size={size}
         style={{ color: svgColor }}
@@ -267,35 +322,6 @@ export function ProviderIcon({
   }
 
   return <PlaceholderIcon className={className} size={size} style={{ color: svgColor }} />;
-}
-
-function OmpIcon({
-  className,
-  size,
-  style,
-}: {
-  className: string;
-  size: number;
-  style?: CSSProperties;
-}): ReactNode {
-  return (
-    <svg
-      aria-hidden
-      className={`shrink-0 ${className}`}
-      fill="currentColor"
-      height={size}
-      style={style}
-      viewBox="0 0 120 90"
-      width={size}
-    >
-      <rect height="12" rx="2" width="100" x="10" y="8" />
-      <rect height="62" rx="2" width="12" x="25" y="20" />
-      <rect height="45" rx="2" width="12" x="75" y="20" />
-      <rect height="16" rx="3" width="20" x="71" y="55" />
-      <rect height="8" rx="1" width="3" x="76" y="71" />
-      <rect height="8" rx="1" width="3" x="82" y="71" />
-    </svg>
-  );
 }
 
 function ZedIcon({

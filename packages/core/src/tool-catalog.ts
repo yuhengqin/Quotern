@@ -38,9 +38,9 @@ export const TOOL_CATALOG: readonly ToolMetadata[] = [
     key: 'trae',
     displayName: 'Trae',
     sortOrder: 30,
-    costStrategy: 'estimated',
+    costStrategy: 'reported-first',
     costSupported: true,
-    enabled: false,
+    enabled: true,
   },
   {
     key: 'qoder',
@@ -112,6 +112,9 @@ export const TOOL_CATALOG: readonly ToolMetadata[] = [
   // KinetAios 上报真实 USD(amount 按 profile 单价折算)→ reported-first。
   { key: 'kinetaios', displayName: 'KinetAios', sortOrder: 340, costStrategy: 'reported-first', costSupported: true, enabled: true },
   { key: 'muse', displayName: 'Muse Code', sortOrder: 350, costStrategy: 'estimated', costSupported: true, enabled: true },
+  { key: 'deveco', displayName: 'DevEco Code', sortOrder: 360, costStrategy: 'estimated', costSupported: true, enabled: true },
+  { key: 'codearts-agent', displayName: 'CodeArts Agent', sortOrder: 370, costStrategy: 'estimated', costSupported: true, enabled: true },
+  { key: 'pi-desktop', displayName: 'PI-Desktop', sortOrder: 380, costStrategy: 'estimated', costSupported: true, enabled: true },
 ] as const;
 
 export function getEnabledTools(

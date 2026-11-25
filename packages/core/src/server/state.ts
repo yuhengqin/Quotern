@@ -56,6 +56,9 @@ import {
   countZedRows,
   countWarpRows,
   countWpsComateRows,
+  countDevecoRows,
+  countCodeartsAgentRows,
+  countPiDesktopRows,
   syncAll,
   collectWrittenBuckets,
   type SyncResult,
@@ -212,9 +215,11 @@ export function buildSyncStatus(
       qoder: poll('qoder', 'Qoder / Qoder CN 使用本地 SQLite / transcript，定时轮询同步', countQoderRows(rows)),
       trae: poll(
         'trae',
-        'Trae / Trae CN 需 SQLCipher 密钥（~/.quotern/trae-keys/）；无密钥时 sync 会 skipped',
+        'Trae 国际版通过本机登录态拉取官网用量，Trae CN / 本地 SQLite 需 SQLCipher 密钥（~/.quotern/trae-keys/），定时轮询同步',
         countTraeRows(rows),
       ),
+      deveco: poll('deveco', 'DevEco Code 读取 deveco.db 的 session_message / message，定时轮询同步', countDevecoRows(rows)),
+      'codearts-agent': poll('codearts-agent', 'CodeArts Agent 读取 ~/.codeartsdoer/codearts-data/opencode.db，定时轮询同步', countCodeartsAgentRows(rows)),
       gemini: poll('gemini', 'Gemini CLI 读取 ~/.gemini/tmp 会话，定时轮询同步', countGeminiRows(rows)),
       muse: poll('muse', 'Muse Code 读取本地 session.jsonl，定时轮询同步', rows.filter(row => row.source === 'muse').length),
       opencode: poll(
@@ -247,6 +252,11 @@ export function buildSyncStatus(
       dsh: poll('dsh', 'DeepSeek Harness 读取 ~/.dsh/sessions/**/session.jsonl.zstd，定时轮询同步', countDshRows(rows)),
       kinetaios: poll('kinetaios', 'KinetAios 读取其数据目录 history.db 的 cost_log（真实 USD），定时轮询同步', countKinetaiosRows(rows)),
       pi: poll('pi', 'pi 读取 ~/.pi/agent/sessions，定时轮询同步', countPiRows(rows)),
+      'pi-desktop': poll(
+        'pi-desktop',
+        'PI-Desktop 读取 ~/.pi-desktop/pi.sqlite 的 turns 用量，定时轮询同步',
+        countPiDesktopRows(rows),
+      ),
       kimi: poll('kimi', 'Kimi / Kimi Code 读取 wire.jsonl，定时轮询同步', countKimiRows(rows)),
       roocode: poll(
         'roocode',

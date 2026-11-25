@@ -598,10 +598,10 @@ export function roundCostUsd(n: number): number {
 
 export function computeRowCost(row: QueueBucket): number {
   if (
-    row.source === 'cursor' &&
+    (row.source === 'cursor' || row.collector === 'trae-global-api') &&
     row.reported_cost_usd != null &&
     Number.isFinite(row.reported_cost_usd) &&
-    row.reported_cost_usd > 0
+    (row.collector === 'trae-global-api' ? row.reported_cost_usd >= 0 : row.reported_cost_usd > 0)
   ) {
     return row.reported_cost_usd;
   }
@@ -647,11 +647,16 @@ export interface RowCostExplanation {
 /** Explain the same calculation as computeRowCost without turning missing rates into free usage. */
 export function explainRowCost(row: QueueBucket): RowCostExplanation {
   const tokens = computeTokens(row);
-  if (row.source === 'cursor' && Number.isFinite(row.reported_cost_usd) && (row.reported_cost_usd ?? 0) > 0) {
+  if (
+    (row.source === 'cursor' || row.collector === 'trae-global-api') &&
+    row.reported_cost_usd != null &&
+    Number.isFinite(row.reported_cost_usd) &&
+    (row.collector === 'trae-global-api' ? row.reported_cost_usd >= 0 : row.reported_cost_usd > 0)
+  ) {
     return {
       source: row.source, model: row.model, matchedModel: null,
       matchMethod: 'reported', priceTable: null, priceUpdatedAt: null,
-      costKind: 'reported', costUsd: row.reported_cost_usd!, tokens, unpricedTokens: 0,
+      costKind: 'reported', costUsd: row.reported_cost_usd, tokens, unpricedTokens: 0,
     };
   }
   const match = currentModelMatch(row.model, row.source);

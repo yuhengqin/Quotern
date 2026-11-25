@@ -12,9 +12,12 @@ import { parseCommandCodeIncremental } from '../parsers/command-code.js';
 import { parseCodexIncremental } from '../parsers/codex.js';
 import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
+import { syncTraeApi } from './trae-api.js';
 import { parseTraeIncremental } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
+import { parseDevecoIncremental } from '../parsers/deveco.js';
+import { parseCodeartsAgentIncremental } from '../parsers/codearts-agent.js';
 import { parseCopilotIncremental } from '../parsers/copilot.js';
 import { parseMuseIncremental } from '../parsers/muse.js';
 import { parseAntigravityIncremental } from '../parsers/antigravity.js';
@@ -25,6 +28,7 @@ import { parseZcodeIncremental } from '../parsers/zcode.js';
 import { parseDshIncremental } from '../parsers/dsh.js';
 import { parseKinetaiosIncremental } from '../parsers/kinetaios.js';
 import { parsePiIncremental } from '../parsers/pi.js';
+import { parsePiDesktopIncremental } from '../parsers/pi-desktop.js';
 import { parseKimiIncremental } from '../parsers/kimi.js';
 import { parseRoocodeIncremental } from '../parsers/roocode.js';
 import { parseDroidIncremental } from '../parsers/droid.js';
@@ -322,17 +326,45 @@ export async function syncQoder(dataDir: string, config: TudConfig, opts?: SyncS
 }
 
 export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(
+  const cursors = opts?.sharedCursors ?? (await loadCursors(dataDir));
+  const remote = await syncTraeApi(
+    dataDir,
+    resolveLocalCollectSince(config),
+    opts?.cursorMinFetchIntervalMs ? 10 * 60_000 : 0,
+  );
+  const local = await syncSourceBuckets(
     dataDir,
     config,
     'trae',
-    (cursors, statsSince) => parseTraeIncremental(cursors, statsSince, { dataDir }),
-    { sharedCursors: opts?.sharedCursors },
+    (c, statsSince) => parseTraeIncremental(c, statsSince, { dataDir, skipGlobal: remote.ownsGlobal }),
+    { sharedCursors: cursors },
   );
+  if (!opts?.sharedCursors) await saveCursors(dataDir, cursors);
+  const errorParts = [local.error, remote.result.error].filter(Boolean);
+  return {
+    source: 'trae',
+    eventsParsed: local.eventsParsed + remote.result.eventsParsed,
+    filesProcessed: local.filesProcessed + remote.result.filesProcessed,
+    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten,
+    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets],
+    ...(errorParts.length > 0 ? { error: errorParts.join('; ') } : {}),
+  };
 }
 
 export async function syncGemini(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
   return syncSourceBuckets(dataDir, config, 'gemini', parseGeminiIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+export async function syncDeveco(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'deveco', parseDevecoIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+export async function syncCodeartsAgent(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'codearts-agent', parseCodeartsAgentIncremental, { sharedCursors: opts?.sharedCursors });
+}
+
+export async function syncPiDesktop(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  return syncSourceBuckets(dataDir, config, 'pi-desktop', parsePiDesktopIncremental, { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncOpencode(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
@@ -842,6 +874,8 @@ export const SYNC_SOURCE_IDS = [
   'trae',
   'gemini',
   'opencode',
+  'deveco',
+  'codearts-agent',
   'copilot',
   'muse',
   'antigravity',
@@ -852,6 +886,7 @@ export const SYNC_SOURCE_IDS = [
   'dsh',
   'kinetaios',
   'pi',
+  'pi-desktop',
   'kimi',
   'roocode',
   'droid',
@@ -880,6 +915,9 @@ export type SyncSourceId = (typeof SYNC_SOURCE_IDS)[number];
 
 /** Accepted spellings that map onto a canonical source id (see syncOneSource). */
 const SYNC_SOURCE_ALIASES: Record<string, SyncSourceId> = {
+  'deveco-code': 'deveco',
+  codearts: 'codearts-agent',
+  pidesktop: 'pi-desktop',
   'roo-code': 'roocode',
   'qwen-code': 'qwen',
   'grok-build': 'grok',
@@ -999,6 +1037,15 @@ async function syncTokenSource(
       return syncWarp(dataDir, config, opts);
     case 'qwenwork':
       return syncQwenwork(dataDir, config, opts);
+    case 'deveco':
+    case 'deveco-code':
+      return syncDeveco(dataDir, config, opts);
+    case 'codearts-agent':
+    case 'codearts':
+      return syncCodeartsAgent(dataDir, config, opts);
+    case 'pi-desktop':
+    case 'pidesktop':
+      return syncPiDesktop(dataDir, config, opts);
     case 'command-code':
     case 'commandcode':
       return syncCommandCode(dataDir, config, opts);
@@ -1306,4 +1353,16 @@ export function countWarpRows(rows: QueueBucket[]): number {
 
 export function countWpsComateRows(rows: QueueBucket[]): number {
   return rows.filter((r) => r.source === 'wps-comate').length;
+}
+
+export function countDevecoRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'deveco').length;
+}
+
+export function countCodeartsAgentRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'codearts-agent').length;
+}
+
+export function countPiDesktopRows(rows: QueueBucket[]): number {
+  return rows.filter((r) => r.source === 'pi-desktop').length;
 }

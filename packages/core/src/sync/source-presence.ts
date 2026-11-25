@@ -31,11 +31,15 @@ import { warpDbPaths } from '../parsers/warp.js';
 import { miniMaxCodeDataPaths } from '../parsers/minimax-code.js';
 import { wpsComateSessionsDir } from '../parsers/wps-comate.js';
 import { museSessionsDir } from '../parsers/muse.js';
+import { codeartsAgentDbPath } from '../parsers/codearts-agent.js';
+import { piDesktopDbPath } from '../parsers/pi-desktop.js';
+import { hasTraeGlobalStorage } from '../parsers/trae-account.js';
 import {
   codexHomeCandidates,
   commandCodeProjectsDirs,
   copilotSessionStateDir,
   cursorStateVscdbPath,
+  devecoDbPath,
   geminiTmpDir,
   kimiDesktopCodeHome,
   opencodeDbPath,
@@ -105,11 +109,22 @@ export function isSyncSourcePresent(source: string): boolean {
         ...qoderWorkProjectsDirs(),
       ]);
     case 'trae':
-      return anyExists(traeAgentDbEntries().map((e) => e.dbPath));
+      return (
+        hasTraeGlobalStorage() ||
+        anyExists(traeAgentDbEntries().map((e) => e.dbPath))
+      );
     case 'gemini':
       return anyExists([geminiTmpDir()]);
     case 'opencode':
       return anyExists([opencodeDbPath(), opencodeMessagesDir()]);
+    case 'deveco':
+      return anyExists([devecoDbPath()]);
+    case 'codearts-agent':
+      return anyExists([codeartsAgentDbPath()]);
+    case 'pi':
+      return anyExists([piSessionsDir()]);
+    case 'pi-desktop':
+      return anyExists([piDesktopDbPath()]);
     case 'copilot':
       return anyExists([copilotSessionStateDir()]);
     case 'muse':
@@ -128,8 +143,6 @@ export function isSyncSourcePresent(source: string): boolean {
       return anyExists(dshHomes().flatMap((home) => [home, join(home, 'sessions')]));
     case 'kinetaios':
       return anyExists([kinetaiosDbPath()]);
-    case 'pi':
-      return anyExists([piSessionsDir()]);
     case 'kimi': {
       const home = homedir();
       return anyExists([

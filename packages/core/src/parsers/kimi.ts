@@ -517,7 +517,7 @@ export async function parseKimiIncremental(
     }
   }
 
-  ext.kimi.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.kimi.seenIds = Array.from(seenIds);
 
   return {
     result: {

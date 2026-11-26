@@ -448,10 +448,7 @@ export async function fetchUsageDataset(
     fetchSummary(),
     fetchSyncStatusIfCli(),
     fetchDaily(dailyDays, dailyRange),
-    fetchHourly(hourlyDays, hourlyRange).catch(() => ({
-      hours: [],
-      timeZone: 'Asia/Shanghai',
-    })),
+    fetchHourly(hourlyDays, hourlyRange),
     fetchModelBreakdown(breakdownDays, breakdownRange),
     breakdownRange?.fromTime ? Promise.all([
       fetchDaily(2, breakdownRange), fetchHourly(2, breakdownRange), fetchHourly(3, previousRollingRange(breakdownRange)),
@@ -484,10 +481,7 @@ export async function fetchUsageDatasetThin(
   const [summary, syncStatus, hourly, models] = await Promise.all([
     fetchSummary(),
     fetchSyncStatusIfCli(),
-    fetchHourly(hourlyDays).catch(() => ({
-      hours: [],
-      timeZone: 'Asia/Shanghai',
-    })),
+    fetchHourly(hourlyDays),
     fetchModelBreakdown(breakdownDays),
   ]);
 

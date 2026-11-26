@@ -444,21 +444,7 @@ export async function parseWorkbuddyIncremental(
   }
 
   ext.workbuddy.cwdProjects = true;
-  ext.workbuddy.seenIds = Array.from(seenIds).slice(-10_000);
-  const sqliteEntries = Object.entries(sqliteSessions);
-  if (sqliteEntries.length > 10_000) {
-    ext.workbuddy.sqliteSessions = Object.fromEntries(
-      sqliteEntries
-        .sort((a, b) => toNonNeg(b[1]?.used) - toNonNeg(a[1]?.used))
-        .slice(0, 10_000),
-    );
-  }
-  const detailedEntries = Object.entries(detailedSessions);
-  if (detailedEntries.length > 10_000) {
-    ext.workbuddy.detailedSessions = Object.fromEntries(
-      detailedEntries.slice(detailedEntries.length - 10_000),
-    );
-  }
+  ext.workbuddy.seenIds = Array.from(seenIds);
 
   return {
     result: {

@@ -286,3 +286,51 @@ test('createTraeSubscriptionReader caches per identity and surfaces expired auth
   assert.equal(expired.status, 'expired');
   assert.equal(calls, 2);
 });
+
+test('Trae pagination overlap rejects incomplete snapshot without zeroing existing history', async (t) => {
+  const { directory } = await fixture(t);
+  const existingRows = traeUsageBuckets([
+    session('session-a', 100),
+    session('session-b', 200),
+    session('session-c', 500),
+  ], 0, now / 1000);
+  await appendBuckets(directory, existingRows);
+
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.page_num === 1) {
+      return Response.json({ total: 3, user_usage_group_by_sessions: [session('session-a', 100), session('session-b', 200)] });
+    }
+    return Response.json({ total: 3, user_usage_group_by_sessions: [session('session-b', 200)] });
+  });
+
+  const failed = await syncTraeApi(directory, since);
+  assert.ok(failed.result.error);
+  assert.equal(failed.result.bucketsWritten, 0);
+
+  const buckets = await loadBucketsForRange(directory, since);
+  assert.equal(buckets.reduce((sum, row) => sum + computeTokens(row), 0), 860);
+});
+
+test('Trae API falls back to local DB on first failure and restores local collection on sign-out', async (t) => {
+  const { directory, login } = await fixture(t);
+
+  // First API failure without prior API snapshot must not own global collection.
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 500 }));
+  const firstFail = await syncTraeApi(directory, since);
+  assert.equal(firstFail.ownsGlobal, false);
+  assert.ok(firstFail.result.error);
+
+  // Once API succeeds, ownsGlobal becomes true and persisted identity is stored.
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ total: 1, user_usage_group_by_sessions: [session('session-a', 100)] }));
+  const ok = await syncTraeApi(directory, since);
+  assert.equal(ok.ownsGlobal, true);
+  assert.equal(JSON.parse(await readFile(join(directory, 'trae-usage-state.json'), 'utf8')).identity, account.identity);
+
+  // Signing out clears API ownership and restores local DB collection.
+  await login(null);
+  const afterLogout = await syncTraeApi(directory, since);
+  assert.equal(afterLogout.ownsGlobal, false);
+  assert.equal(JSON.parse(await readFile(join(directory, 'trae-usage-state.json'), 'utf8')).identity ?? undefined, undefined);
+});

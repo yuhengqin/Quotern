@@ -1,7 +1,8 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, writeFile, appendFile, mkdir, rename, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, appendFile, mkdir, unlink } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { writeFileAtomicReplacing, type AtomicWriteIo } from '../config.js';
 import { withDataTransaction } from '../data-transaction.js';
 import { matchesCursorJson } from './cursor-json.js';
 
@@ -164,7 +165,7 @@ export async function rebuildManifest(dataDir: string): Promise<void> {
   }
   const activeMonth = months.at(-1) ?? monthFromHourStart(new Date().toISOString());
   const manifest: ManifestFile = { activeMonth, files };
-  await writeFile(manifestPath(dataDir), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await writeFileAtomic(manifestPath(dataDir), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 /**
@@ -224,7 +225,7 @@ async function updateManifest(
   const activeMonth =
     months.at(-1) ?? monthFromHourStart(new Date().toISOString());
   const manifest: ManifestFile = { activeMonth, files };
-  await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await writeFileAtomic(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 interface CursorsCacheEntry {
@@ -265,17 +266,13 @@ export async function loadCursors(dataDir: string): Promise<import('../types.js'
 export async function saveCursors(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
   return withDataTransaction(dataDir, () => saveCursorsUnlocked(dataDir, cursors));
 }
-async function writeFileAtomic(filePath: string, data: string): Promise<void> {
-  const tmp = `${filePath}.${process.pid}.tmp`;
-  try {
-    await writeFile(tmp, data, 'utf8');
-    await rename(tmp, filePath);
-  } catch {
-    // Windows can refuse the rename while another process holds the target
-    // open; fall back to the old in-place write rather than lose the round.
-    await unlink(tmp).catch(() => {});
-    await writeFile(filePath, data, 'utf8');
-  }
+export async function writeFileAtomic(
+  filePath: string,
+  data: string,
+  io?: AtomicWriteIo,
+): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFileAtomicReplacing(filePath, data, { io });
 }
 
 async function saveCursorsUnlocked(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {

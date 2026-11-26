@@ -22,7 +22,7 @@
     "release:mac:signed": "corepack pnpm build:mac:signed",
     "release:win": "corepack pnpm build:win",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test scripts/prepare-native-runtime.test.mjs scripts/prepare-dsh-pet.test.mjs scripts/dsh-pet-controls.test.mjs scripts/dsh-pet-interactions.test.mjs scripts/dsh-pet-position-store.test.mjs scripts/prepare-tauri-node.test.mjs && node -e \"require('node:fs').rmSync('dist-test', { recursive: true, force: true })\" && tsc -p tsconfig.test.json && node scripts/prepare-desktop-tests.mjs && node --test \"dist-test/**/*.test.js\""
+    "test": "node --test scripts/prepare-native-runtime.test.mjs scripts/prepare-dsh-pet.test.mjs scripts/dsh-pet-controls.test.mjs scripts/dsh-pet-interactions.test.mjs scripts/dsh-pet-position-store.test.mjs scripts/prepare-tauri-node.test.mjs scripts/run-tauri.test.mjs && node -e \"require('node:fs').rmSync('dist-test', { recursive: true, force: true })\" && tsc -p tsconfig.test.json && node scripts/prepare-desktop-tests.mjs && node --test \"dist-test/**/*.test.js\""
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "5.2.8",

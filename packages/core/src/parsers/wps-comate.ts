@@ -288,7 +288,7 @@ export async function parseWpsComateIncremental(
     filesProcessed += 1;
   }
 
-  ext.wpsComate.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.wpsComate.seenIds = Array.from(seenIds);
 
   return {
     result: {

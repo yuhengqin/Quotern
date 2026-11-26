@@ -193,7 +193,7 @@ async function readLegacyMessages(sessionsDir: string, cursor: MiniMaxCursor, si
     }
     cursor.files[file] = { offset: reader.nextOffset, inode: fileStat.ino };
   }
-  cursor.seenMessageIds = [...seenIds].slice(-50_000);
+  cursor.seenMessageIds = [...seenIds];
   return { events, files: files.length };
 }
 

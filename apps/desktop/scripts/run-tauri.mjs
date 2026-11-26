@@ -27,6 +27,8 @@ process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 if (!process.stdin.isTTY) {
   process.stdin.resume();
+  // Do not keep Node's event loop alive on an open non-interactive stdin pipe after child exit.
+  process.stdin.unref?.();
   process.stdin.once('end', stop);
 }
 async function run(exe, args, env = process.env) {
@@ -66,12 +68,12 @@ try {
         env.QUOTERN_DESKTOP_USER_DATA = preview.userData;
         const config = {build:{devUrl:preview.url}};
         await run(process.execPath,[cli,'dev','--config',JSON.stringify(config),...options],env);
-        process.exit(0);
+      } else {
+        const port = Number(env.QUOTERN_DEV_DESKTOP_PORT || 5195);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid desktop development port');
+        const config = { build:{devUrl:'http://127.0.0.1:'+port, beforeDevCommand:'corepack pnpm exec vite --config vite.config.ts'} };
+        await run(process.execPath,[cli,'dev','--config',JSON.stringify(config),...options],env);
       }
-      const port = Number(env.QUOTERN_DEV_DESKTOP_PORT || 5195);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid desktop development port');
-      const config = { build:{devUrl:'http://127.0.0.1:'+port, beforeDevCommand:'corepack pnpm exec vite --config vite.config.ts'} };
-      await run(process.execPath,[cli,'dev','--config',JSON.stringify(config),...options],env);
     } else {
       await run(process.execPath,[pkgBin('vite','vite'),'build','--config','vite.config.ts'],env);
       const publicKey = env.QUOTERN_UPDATER_PUBLIC_KEY?.trim();
@@ -83,3 +85,12 @@ try {
     }
   }
 } catch (error) { console.error(error.message); process.exitCode=1; }
+finally {
+  process.off('SIGTERM', stop);
+  process.off('SIGINT', stop);
+  process.stdin.off('end', stop);
+  if (!process.stdin.isTTY) {
+    process.stdin.pause();
+    process.stdin.unref?.();
+  }
+}

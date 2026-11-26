@@ -427,7 +427,7 @@ export async function parseKiroIncremental(
     }
   }
 
-  ext.kiro.seenHashes = Array.from(seenHashes).slice(-50_000);
+  ext.kiro.seenHashes = Array.from(seenHashes);
 
   return {
     result: {

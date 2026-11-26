@@ -382,7 +382,8 @@ const RENAME_RETRY_DELAYS_MS = [
  * touching the file we just wrote. The writers are already serialised by the
  * config lock, so the only useful response is to wait out the other handle.
  */
-async function renameReplacing(from: string, to: string): Promise<void> {
+/** Exported for safely replacing persisted JSON/state files without in-place overwrite. */
+export async function renameReplacing(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(from, to);
@@ -403,23 +404,40 @@ async function renameReplacing(from: string, to: string): Promise<void> {
   }
 }
 
-async function writeConfigUnlocked(dir: string, config: TudConfig): Promise<void> {
-  const path = configPath(dir);
-  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  const mode = await stat(path).then((info) => info.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
+export interface AtomicWriteIo {
+  writeTemp?: (path: string, content: string, mode: number) => Promise<void>;
+  renameFile?: (from: string, to: string) => Promise<void>;
+}
+
+/**
+ * Atomically replace `filePath` via a unique temp file (`flag: 'wx'`) + `renameReplacing`.
+ * Never falls back to overwriting `filePath` in place when temp write or rename fails.
+ */
+export async function writeFileAtomicReplacing(
+  filePath: string,
+  content: string,
+  options: { mode?: number; io?: AtomicWriteIo } = {},
+): Promise<void> {
+  const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const mode = options.mode ?? await stat(filePath).then((info) => info.mode & 0o777).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return 0o600;
     throw error;
   });
+  const writeTemp = options.io?.writeTemp ?? ((p: string, data: string, fileMode: number) =>
+    writeFile(p, data, { encoding: 'utf8', flag: 'wx', mode: fileMode }));
+  const replaceFile = options.io?.renameFile ?? renameReplacing;
   try {
-    await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, {
-      encoding: 'utf8', flag: 'wx', mode,
-    });
-    await renameReplacing(temporary, path);
+    await writeTemp(temporary, content, mode);
+    await replaceFile(temporary, filePath);
   } finally {
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
   }
+}
+
+async function writeConfigUnlocked(dir: string, config: TudConfig): Promise<void> {
+  await writeFileAtomicReplacing(configPath(dir), `${JSON.stringify(config, null, 2)}\n`);
 }
 
 function latestTimestamp(

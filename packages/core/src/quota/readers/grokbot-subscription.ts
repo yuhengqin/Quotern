@@ -53,8 +53,20 @@ interface ReaderOptions {
   readWindowsKey?: () => Promise<Buffer>;
 }
 
-function unavailable(status: GrokBotSubscriptionSnapshot['status'], message: string): GrokBotSubscriptionSnapshot {
-  return { status, planLabel: null, weekly: null, fetchedAt: null, stale: false, message };
+function unavailable(
+  status: GrokBotSubscriptionSnapshot['status'],
+  message: string,
+  hasAccount = false,
+): GrokBotSubscriptionSnapshot {
+  return {
+    status,
+    ...(hasAccount ? { hasAccount: true } : {}),
+    planLabel: null,
+    weekly: null,
+    fetchedAt: null,
+    stale: false,
+    message,
+  };
 }
 
 export function createGrokBotSubscriptionReader(options: ReaderOptions = {}) {
@@ -125,7 +137,7 @@ export function createGrokBotSubscriptionReader(options: ReaderOptions = {}) {
         return unavailable('unavailable', platform === 'darwin'
           ? '点击刷新并允许读取 Grok Bot 登录信息'
           : platform === 'win32' ? '无法解密 Grok Bot 登录信息，请以同一系统用户打开客户端后重试'
-            : '当前系统的 Grok Bot 加密登录信息暂不支持读取');
+            : '当前系统的 Grok Bot 加密登录信息暂不支持读取', true);
       }
       try {
         const response = await (options.fetch ?? quotaNodeFetch)(USAGE_URL, {
@@ -136,21 +148,21 @@ export function createGrokBotSubscriptionReader(options: ReaderOptions = {}) {
         });
         if (response.status === 401 || response.status === 403) {
           cache = undefined;
-          return unavailable('not-signed-in', 'Grok Bot 登录已失效或没有访问权限，请在客户端确认');
+          return unavailable('not-signed-in', 'Grok Bot 登录已失效或没有访问权限，请在客户端确认', true);
         }
         if (!response.ok) throw new Error('Usage request failed');
         const mapped = mapGrokBotUsage(await response.json());
-        if (!mapped.weekly) return unavailable('unavailable', 'Grok Bot 暂未返回可用的个人额度');
+        if (!mapped.weekly) return unavailable('unavailable', 'Grok Bot 暂未返回可用的个人额度', true);
         // Do not display another account's result after a switch/sign-out during the request.
-        if (await readFile(file, 'utf8') !== raw) return unavailable('unavailable', 'Grok Bot 账号已变化，请刷新');
+        if (await readFile(file, 'utf8') !== raw) return unavailable('unavailable', 'Grok Bot 账号已变化，请刷新', true);
         const snapshot = markQuotaIdentity<GrokBotSubscriptionSnapshot>({
-          status: 'ready', ...mapped, fetchedAt: Math.floor(Date.now() / 1000), stale: false, message: null,
+          status: 'ready', hasAccount: true, ...mapped, fetchedAt: Math.floor(Date.now() / 1000), stale: false, message: null,
         }, ['grokbot', identity]);
         cache = { identity, snapshot };
         return snapshot;
       } catch {
         // Deliberately omit vendor responses, tokens, and keychain error output.
-        return unavailable('unavailable', '暂时无法读取 Grok Bot 额度，请检查网络后刷新');
+        return unavailable('unavailable', '暂时无法读取 Grok Bot 额度，请检查网络后刷新', true);
       }
     };
     const promise = read();

@@ -19,8 +19,6 @@ import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 
 export const GOOSE_COLLECTOR = 'goose';
 
-const MAX_SESSION_TOTALS = 10_000;
-
 type GooseSessionTotals = {
   input: number;
   output: number;
@@ -123,16 +121,6 @@ function readGooseSessionsFromSqlite(dbPath: string): Record<string, unknown>[] 
       AND TRIM(model_config_json) != ''
   `.trim();
   return queryDbJson(dbPath, sql, { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
-}
-
-function capSessionTotals(sessionTotals: Record<string, GooseSessionTotals>): void {
-  const entries = Object.entries(sessionTotals);
-  if (entries.length <= MAX_SESSION_TOTALS) return;
-  entries.sort((a, b) => b[1].total - a[1].total);
-  for (const k of Object.keys(sessionTotals)) delete sessionTotals[k];
-  for (const [id, totals] of entries.slice(0, MAX_SESSION_TOTALS)) {
-    sessionTotals[id] = totals;
-  }
 }
 
 function parseGooseRows(
@@ -277,7 +265,6 @@ export async function parseGooseIncremental(
     throw err;
   }
 
-  capSessionTotals(sessionTotals);
   cursors.goose.lastDbMtimeMs = currentMtime;
   cursors.goose.updatedAt = new Date().toISOString();
 

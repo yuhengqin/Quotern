@@ -26,6 +26,7 @@ import { useDashboardData } from '@/hooks/useDashboardData';
 import { useRollingDayRange } from '@/hooks/useRollingDayRange';
 import { useCostExplanation } from '@/hooks/useCostExplanation';
 import { useSessionMetrics } from '@/hooks/useSessionMetrics';
+import { useSourceFilteredTrendRows } from '@/hooks/useSourceFilteredTrendRows';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
@@ -95,6 +96,21 @@ export function DashboardPage() {
   );
   const dayScoped = selectedDate != null || Boolean(customRange && rangeDays === 1 && customRange.end !== localDateNow());
   const isHourly = dayScoped || rangeDays === 1;
+  const maxHourlyHour = useMemo(
+    () => (view.todayHourlyUsage.length > 0 ? Math.max(...view.todayHourlyUsage.map((row) => row.hour)) : undefined),
+    [view.todayHourlyUsage],
+  );
+  const filteredTrend = useSourceFilteredTrendRows({
+    days: rangeDays,
+    selectedDate,
+    dateRange: queryRange,
+    sources: selectedTools,
+    enabled: isCliBackend() && !loading && selectedTools.length > 0,
+    availableFromDate: data.availableFromDate,
+    availableFromTime: data.availableFromTime,
+    maxHourlyHour,
+    snapshot: data,
+  });
   const shareRangeLabel = selectedDate
     ? formatFilterDayLabel(selectedDate, locale)
     : customRange ? formatDashboardDateRange(customRange)
@@ -139,7 +155,7 @@ export function DashboardPage() {
     () => buildToolModelDistributions(visibleToolRows),
     [visibleToolRows],
   );
-  const visibleTrendRows = useMemo(
+  const unfilteredTrendRows = useMemo(
     () =>
       filterTrendRowsBySources({
         dailyRows: view.rangeDailyUsage,
@@ -168,6 +184,12 @@ export function DashboardPage() {
       view.toolModelUsage,
     ],
   );
+  const visibleTrendRows = useMemo(
+    () => (selectedTools.length > 0 && filteredTrend.data
+      ? { dailyRows: filteredTrend.data.dailyRows, hourlyRows: filteredTrend.data.hourlyRows }
+      : unfilteredTrendRows),
+    [filteredTrend.data, selectedTools.length, unfilteredTrendRows],
+  );
   const metricTrendRows = isHourly
     ? visibleTrendRows.hourlyRows
     : visibleTrendRows.dailyRows;
@@ -189,7 +211,7 @@ export function DashboardPage() {
       }),
     [isHourly, visibleTrendRows],
   );
-  const visibleMetricTrends = useMemo(
+  const unfilteredMetricTrends = useMemo(
     () =>
       buildVisibleMetricTrends({
         currentDailyRows: visibleTrendRows.dailyRows,
@@ -227,6 +249,9 @@ export function DashboardPage() {
       visibleTrendRows,
     ],
   );
+  const visibleMetricTrends = selectedTools.length > 0 && filteredTrend.data
+    ? filteredTrend.data.metricTrends
+    : unfilteredMetricTrends;
   const visibleHeatmapDays = useMemo(
     () =>
       filterHeatmapDaysBySources(

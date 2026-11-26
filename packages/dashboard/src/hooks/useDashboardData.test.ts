@@ -150,4 +150,88 @@ for (const file of [
       assert.equal(calls, before, 'cancel superseded tab timers before issuing requests');
     });
   }
+
+  test(`${file.pathname}: enabled=false skips ensureLocalRange, dataset fetch, and polling`, async () => {
+    const slots: unknown[] = [];
+    let cursor = 0;
+    const effects: Array<() => void | (() => void)> = [];
+    const timers: Array<() => void> = [];
+    let ensureCalls = 0;
+    let fetchCalls = 0;
+    let pollSubscribes = 0;
+    const empty = {};
+    const react = {
+      startTransition: (fn: () => void) => fn(),
+      useCallback: (fn: unknown) => fn,
+      useRef: (initial: unknown) => {
+        const index = cursor++;
+        return (slots[index] ??= { current: initial });
+      },
+      useState: (initial: unknown) => {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+        return [slots[index], (value: unknown) => {
+          slots[index] = typeof value === 'function' ? value(slots[index]) : value;
+        }];
+      },
+      useEffect: (fn: () => void | (() => void)) => effects.push(fn),
+    };
+    const modules: Record<string, unknown> = {
+      react,
+      '../lib/demo-runtime.ts': { dashboardNow: () => new Date(), isDemoMode: () => false },
+      '@/lib/dashboard-date-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0 },
+      '@/lib/range-query-cache': { rememberRangeValue: () => {} },
+      '@/lib/dashboard-refresh': { subscribeAutomaticRefresh: () => { pollSubscribes++; return () => {}; } },
+      '@/lib/api': {
+        isCliBackend: () => true,
+        ensureLocalRange: async () => { ensureCalls++; },
+        fetchUsageDataset: async () => { fetchCalls++; return { dailyRows: [{}], syncStatus: { lastSyncAt: 'x' } }; },
+        fetchUsageDatasetThin: async () => { fetchCalls++; return { dailyRows: [{}], syncStatus: { lastSyncAt: 'x' } }; },
+        fetchSyncStatus: async () => ({ lastSyncAt: 'x' }),
+      },
+      '@/lib/dashboard-data': { withClippedTodayHourly: (v: unknown) => v, buildDashboardDataFromDataset: (_: unknown, range: number) => ({ range }), stabilizeDashboardData: (_: unknown, next: unknown) => next },
+      '@/lib/dashboard-fetch-days': { resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }) },
+      '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
+      '@/lib/env': { isMockDataEnabled: () => false },
+      '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: () => 'fp' },
+    };
+    const exports: Record<string, (range: number, selectedDate: null, dateRange: null, opts: { enabled: boolean }) => { loading: boolean; refreshing: boolean }> = {};
+    runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, {
+      exports,
+      require: (name: string) => {
+        if (!(name in modules)) throw new Error(`Unexpected dependency ${name}`);
+        return modules[name];
+      },
+      setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
+      clearTimeout: () => {},
+      document: { visibilityState: 'visible' },
+    });
+
+    const render = (enabled: boolean) => {
+      cursor = 0;
+      effects.length = 0;
+      const result = exports.useDashboardData(7, null, null, { enabled });
+      effects[0]?.();
+      effects[1]?.();
+      return result;
+    };
+
+    const disabledState = render(false);
+    for (const fn of timers.splice(0)) fn();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(disabledState.loading, false);
+    assert.equal(disabledState.refreshing, false);
+    assert.equal(ensureCalls, 0);
+    assert.equal(fetchCalls, 0);
+    assert.equal(pollSubscribes, 0);
+
+    render(true);
+    for (const fn of timers.splice(0)) fn();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(ensureCalls, 1);
+    assert.equal(fetchCalls, 1);
+    assert.equal(pollSubscribes, 1);
+  });
 }

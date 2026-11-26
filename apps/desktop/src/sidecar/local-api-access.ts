@@ -5,6 +5,8 @@ const trayReads = new Set([
   '/functions/tud-usage-daily',
   '/functions/tud-usage-hourly',
   '/functions/tud-usage-model-breakdown',
+  '/functions/tud-usage-trend',
+  '/functions/tud-usage-report',
   '/functions/tud-pricing',
   '/functions/tud-sync-status',
   '/functions/tud-agent-activity',
@@ -25,5 +27,5 @@ export function allowsLocalApiRequest(window: string, pathname: string, method: 
   const reference = window.startsWith('reference-') &&
     /^\/functions\/tud-(pricing|usage-[a-z-]+|session-(list|detail|directory|activity|actions))$/.test(pathname);
   if (reference && pathname === '/functions/tud-session-actions' && method === 'POST') return true;
-  return method === 'GET' && (reference || trayReads.has(pathname));
+  return method === 'GET' && (reference || (window === 'tray' && trayReads.has(pathname)));
 }

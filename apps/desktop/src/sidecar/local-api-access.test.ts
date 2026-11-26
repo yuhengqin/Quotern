@@ -26,11 +26,21 @@ test('pricing reference access stays scoped to the pricing endpoints and methods
     '/functions/tud-usage-daily',
     '/functions/tud-usage-hourly',
     '/functions/tud-usage-model-breakdown',
+    '/functions/tud-usage-trend',
+    '/functions/tud-usage-report',
     '/functions/tud-agent/activity',
+    '/functions/tud-agent-activity',
+    '/functions/tud-quota',
   ]) {
     assert.equal(allowsLocalApiRequest('tray', path, 'GET'), true);
+    assert.equal(allowsLocalApiRequest('reference-session-4', path, 'GET'), path.startsWith('/functions/tud-usage-'));
   }
+  assert.equal(allowsLocalApiRequest('reference-session-4', '/functions/tud-agent/activity', 'GET'), false);
+  assert.equal(allowsLocalApiRequest('reference-session-4', '/functions/tud-agent-activity', 'GET'), false);
+  assert.equal(allowsLocalApiRequest('reference-session-4', '/functions/tud-quota', 'GET'), false);
+  assert.equal(allowsLocalApiRequest('reference-pricing-3', '/functions/tud-agent/activity', 'GET'), false);
   assert.equal(allowsLocalApiRequest('tray', '/functions/tud-ensure-local-range', 'POST'), true);
+  assert.equal(allowsLocalApiRequest('tray', '/functions/tud-usage-trend', 'POST'), false);
   assert.equal(allowsLocalApiRequest('tray', '/functions/tud-session-actions', 'POST'), false);
   assert.equal(allowsLocalApiRequest('tray', '/functions/tud-local-admin/backup', 'GET'), false);
 });

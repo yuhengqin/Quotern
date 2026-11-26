@@ -36,8 +36,6 @@ import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 
 export const KINETAIOS_COLLECTOR = 'kinetaios';
 
-const MAX_SEEN_IDS = 50_000;
-
 /** KinetAios history.db 路径（显式 env 覆盖优先）。 */
 export function kinetaiosDbPath(env: NodeJS.ProcessEnv = process.env): string {
   const explicit = env.AI_USAGE_KINETAIOS_DB?.trim();
@@ -192,7 +190,7 @@ export async function parseKinetaiosIncremental(
     if (ts > cur.lastTs) cur.lastTs = ts;
   }
 
-  cur.seenIds = Array.from(seenIds).slice(-MAX_SEEN_IDS);
+  cur.seenIds = Array.from(seenIds);
 
   // filesProcessed 语义沿用 sqlite reader 系（zcode/kilo-cli）：读过 1 个库记 1。
   return {

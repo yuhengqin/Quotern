@@ -230,7 +230,7 @@ export async function parseRoocodeIncremental(
     filesProcessed += 1;
   }
 
-  ext.roocode.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.roocode.seenIds = Array.from(seenIds);
 
   return {
     result: {

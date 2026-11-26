@@ -54,7 +54,9 @@ export function useDashboardData(
   rangeDays: number,
   selectedDate?: string | null,
   dateRange?: DashboardDateRange | null,
+  options: { enabled?: boolean } = {},
 ) {
+  const enabled = options.enabled ?? true;
   const rangeKey = dashboardRangeKey(rangeDays, dateRange);
   const cacheKey = dashboardRangeCacheKey(rangeDays, dateRange);
   const scopeKey = `${cacheKey}|${rangeKey}`;
@@ -95,6 +97,16 @@ export function useDashboardData(
     let cancelled = false;
     // Cleanup runs before the next effect, so only the active view owns this flag.
     rangeFetchInFlightRef.current = false;
+    if (!enabled) {
+      setState((current) =>
+        current.loading || current.refreshing || current.syncingRange
+          ? { ...current, loading: false, refreshing: false, syncingRange: false }
+          : current,
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
     const fetchDays = resolveDashboardFetchDays(rangeDays, selectedDate, dashboardNow(), dateRange);
 
     const needsEnsure = cliBackend && collectDays > ensuredMaxDaysRef.current;
@@ -322,10 +334,10 @@ export function useDashboardData(
       clearTimeout(timer);
       rangeFetchInFlightRef.current = false;
     };
-  }, [rangeKey, cacheKey, scopeKey, rangeDays, selectedDate, dateRange, collectDays, revision, mockEnabled, cliBackend]);
+  }, [enabled, rangeKey, cacheKey, scopeKey, rangeDays, selectedDate, dateRange, collectDays, revision, mockEnabled, cliBackend]);
 
   useEffect(() => {
-    if (!isCliBackend()) return;
+    if (!enabled || !isCliBackend()) return;
 
     const poll = () => {
       if (document.visibilityState === 'hidden') return;
@@ -333,14 +345,15 @@ export function useDashboardData(
       reload();
     };
     return subscribeAutomaticRefresh(poll, { readOnly: isDemoMode() });
-  }, [reload]);
+  }, [enabled, reload]);
 
-  const rangeChanged = lastFetchedRangeKeyRef.current !== null && lastFetchedRangeKeyRef.current !== rangeKey;
+  const rangeChanged = enabled && lastFetchedRangeKeyRef.current !== null && lastFetchedRangeKeyRef.current !== rangeKey;
   const cachedView = rangeCacheRef.current.get(cacheKey);
   return {
     ...state,
     ...(cachedView ? { data: cachedView.data, source: cachedView.source, error: lastRequestedScopeRef.current === scopeKey ? state.error : cachedView.error, loading: false } : {}),
-    refreshing: cachedView ? false : state.refreshing || rangeChanged,
+    loading: enabled ? (cachedView ? false : state.loading) : false,
+    refreshing: !enabled || cachedView ? false : state.refreshing || rangeChanged,
     reload,
   };
 }

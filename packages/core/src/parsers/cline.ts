@@ -364,7 +364,7 @@ export async function parseClineIncremental(
     filesProcessed += 1;
   }
 
-  ext.cline.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.cline.seenIds = Array.from(seenIds);
 
   return {
     result: {

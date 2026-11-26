@@ -17,6 +17,7 @@ import { Pencil } from 'lucide-react';
 import { buildUsageMetricTrendValues } from 'quotern-core/dashboard-trend';
 import { AgentActivityList } from '../../../../../packages/dashboard/src/components/AgentActivityPanel';
 import { TRAY_OVERVIEW_MODULES, type TrayOverviewVisibility } from '../../../../../packages/dashboard/src/lib/tray-overview-preferences';
+import { useSourceFilteredTrendRows } from '../../../../../packages/dashboard/src/hooks/useSourceFilteredTrendRows';
 import {
   DASHBOARD_RANGE_DAYS,
   ToolChannelSelect,
@@ -85,19 +86,24 @@ export function TrayPopoverView() {
   );
   const dataRange = useDeferredDashboardRange(range);
   const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
-  const { data, error, loading, refreshing, reload } = useDashboardData(rangeDays);
-  const {
-    distributions,
-    rangeDailyUsage,
-    todayHourlyUsage,
-    toolModelUsage,
-  } = data;
   const { visibility, setEnabled, reset, saveFailed } = useTrayOverviewVisibility();
   const [customizing, setCustomizing] = useState(false);
   const customizationId = useId();
   const hasUsage = Object.entries(visibility).some(
     ([id, enabled]) => id !== 'subscriptions' && id !== 'activity' && enabled,
   );
+  const { data, error, loading, refreshing, reload } = useDashboardData(
+    rangeDays,
+    null,
+    null,
+    { enabled: hasUsage },
+  );
+  const {
+    distributions,
+    rangeDailyUsage,
+    todayHourlyUsage,
+    toolModelUsage,
+  } = data;
   const headerRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -149,7 +155,7 @@ export function TrayPopoverView() {
       if (document.visibilityState === 'hidden') return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        void reload();
+        if (hasUsage) void reload();
         void reloadSyncStatus();
       }, 250);
     };
@@ -162,7 +168,7 @@ export function TrayPopoverView() {
       window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
       window.removeEventListener('focus', onFocus);
     };
-  }, [reload, reloadSyncStatus]);
+  }, [hasUsage, reload, reloadSyncStatus]);
 
   useEffect(() => {
     const tick = () => {
@@ -188,7 +194,23 @@ export function TrayPopoverView() {
     });
   }, [availableTools]);
 
-  const visibleTrendRows = useMemo(
+  const maxHourlyHour = useMemo(
+    () => (todayHourlyUsage.length > 0 ? Math.max(...todayHourlyUsage.map((row) => row.hour)) : undefined),
+    [todayHourlyUsage],
+  );
+  const filteredTrend = useSourceFilteredTrendRows({
+    days: rangeDays,
+    selectedDate: null,
+    dateRange: null,
+    sources: selectedTools,
+    enabled: hasUsage && !loading && selectedTools.length > 0,
+    availableFromDate: data.availableFromDate,
+    availableFromTime: data.availableFromTime,
+    maxHourlyHour,
+    snapshot: data,
+  });
+
+  const unfilteredTrendRows = useMemo(
     () =>
       filterTrendRowsBySources({
         dailyRows: rangeDailyUsage,
@@ -198,7 +220,7 @@ export function TrayPopoverView() {
         heatmapDays: data.heatmapDays,
         modelRows: data.modelRows,
         toolRows: toolModelUsage,
-        selectedSources: selectedTools,
+        selectedSources: [],
       }),
     [
       data.heatmapDays,
@@ -206,10 +228,16 @@ export function TrayPopoverView() {
       data.modelRows,
       dataRange,
       rangeDailyUsage,
-      selectedTools,
       todayHourlyUsage,
       toolModelUsage,
     ],
+  );
+
+  const visibleTrendRows = useMemo(
+    () => (selectedTools.length > 0 && filteredTrend.data
+      ? { dailyRows: filteredTrend.data.dailyRows, hourlyRows: filteredTrend.data.hourlyRows }
+      : unfilteredTrendRows),
+    [filteredTrend.data, selectedTools.length, unfilteredTrendRows],
   );
 
   const visibleSummary = useMemo(
@@ -222,17 +250,17 @@ export function TrayPopoverView() {
     [dataRange, visibleTrendRows],
   );
 
-  const visibleMetricTrends = useMemo(
+  const unfilteredMetricTrends = useMemo(
     () =>
       buildVisibleMetricTrends({
-        currentDailyRows: visibleTrendRows.dailyRows,
-        currentHourlyRows: visibleTrendRows.hourlyRows,
+        currentDailyRows: unfilteredTrendRows.dailyRows,
+        currentHourlyRows: unfilteredTrendRows.hourlyRows,
         heatmapDailyRows: data.heatmapDailyUsage,
         heatmapDays: data.heatmapDays,
         hourlyApiRows: data.hourlyApiRows,
         modelRows: data.modelRows,
         toolRows: toolModelUsage,
-        selectedSources: selectedTools,
+        selectedSources: [],
         rangeDays,
         hourly: dataRange === 'today',
         availableFromDate: data.availableFromDate,
@@ -245,11 +273,17 @@ export function TrayPopoverView() {
       data.modelRows,
       dataRange,
       rangeDays,
-      selectedTools,
       toolModelUsage,
-      visibleTrendRows,
+      unfilteredTrendRows,
     ],
   );
+
+  const visibleMetricTrends = selectedTools.length > 0 && filteredTrend.data
+    ? filteredTrend.data.metricTrends
+    : unfilteredMetricTrends;
+  const effectiveLoading = hasUsage && (loading || (selectedTools.length > 0 && filteredTrend.loading && !filteredTrend.data));
+  const effectiveRefreshing = hasUsage && (refreshing || (selectedTools.length > 0 && filteredTrend.loading));
+  const effectiveError = error ?? (hasUsage && selectedTools.length > 0 ? filteredTrend.error : null);
 
   /** Keep the native tray window fitted to the rendered header and content. */
   useEffect(() => {
@@ -288,7 +322,7 @@ export function TrayPopoverView() {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
     };
-  }, [customizing, loading, error, visibility, dialogOpen, activityOpen]);
+  }, [customizing, effectiveLoading, effectiveError, visibility, dialogOpen, activityOpen]);
 
   const metrics = useMemo(
     () => {
@@ -449,20 +483,18 @@ export function TrayPopoverView() {
         <h1 className="min-w-0 flex-1 py-1 text-sm font-semibold text-foreground">{t('desktop.tray.overview')}</h1>
         <div className="flex items-center gap-1.5">
           <Tooltip closeDelay={80} delay={100}>
-            <Tooltip.Trigger>
-              <Button
-                aria-label={t(customizing ? 'desktop.tray.saveOverview' : 'desktop.tray.editOverview')}
-                aria-expanded={customizing}
-                aria-controls={customizationId}
-                className="size-8 min-h-8 min-w-8 shrink-0 p-0"
-                isIconOnly
-                onPress={() => setCustomizing(open => !open)}
-                size="sm"
-                variant="tertiary"
-              >
-                {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
-              </Button>
-            </Tooltip.Trigger>
+            <Button
+              aria-label={t(customizing ? 'desktop.tray.saveOverview' : 'desktop.tray.editOverview')}
+              aria-expanded={customizing}
+              aria-controls={customizationId}
+              className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+              isIconOnly
+              onPress={() => setCustomizing(open => !open)}
+              size="sm"
+              variant="tertiary"
+            >
+              {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
+            </Button>
             <Tooltip.Content placement="bottom"><p>{t(customizing ? 'desktop.tray.save' : 'desktop.tray.edit')}</p></Tooltip.Content>
           </Tooltip>
           <ThemeToggle />
@@ -510,9 +542,11 @@ export function TrayPopoverView() {
             </section>
           )}
 
-          {visibility.subscriptions && (
-            <SubscriptionUsageGrid className="grid-cols-1 gap-2.5" summaryOnly />
-          )}
+          <SubscriptionUsageGrid
+            cardsHidden={!visibility.subscriptions}
+            className="grid-cols-1 gap-2.5"
+            summaryOnly
+          />
 
           {hasUsage && (
             <div className="flex min-w-0 items-center gap-2">
@@ -576,18 +610,18 @@ export function TrayPopoverView() {
                   </button>
                 </div>
               ) : null
-            ) : loading ? (
+            ) : effectiveLoading ? (
               <div className="relative isolate">
                 <DashboardRangeSyncOverlay visible />
                 <TrayLoadingSkeleton visibility={visibility} />
               </div>
-            ) : error ? (
+            ) : effectiveError ? (
               <div className="flex items-center justify-center px-2 py-6 text-center text-xs text-muted">
-                {error}
+                {effectiveError}
               </div>
             ) : (
               <div className="relative isolate grid gap-3.5">
-                <DashboardRangeSyncOverlay visible={refreshing} />
+                <DashboardRangeSyncOverlay visible={effectiveRefreshing} />
                 {metrics.some((metric) => visibility[metric.id]) && (
                   <section aria-label={t('usage.page.overview')} className="grid grid-cols-2 gap-2.5">
                     {metrics

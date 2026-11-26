@@ -179,6 +179,23 @@ export async function listCodexRolloutFiles(): Promise<string[]> {
   return [...new Set(nested.flat())].sort();
 }
 
+function findMovedCodexCursor(
+  files: Record<string, CodexFileCursor>,
+  logicalPath: string,
+  sessionId: string | null | undefined,
+  currentLogicalPaths: ReadonlySet<string>,
+): { key: string; cursor: CodexFileCursor } | undefined {
+  const targetName = basename(logicalPath);
+  const candidates = Object.entries(files).filter(([oldPath, cursor]) =>
+    oldPath !== logicalPath
+    && !currentLogicalPaths.has(oldPath)
+    && basename(oldPath) === targetName
+    && (!sessionId || !cursor.meta?.sessionId || cursor.meta.sessionId === sessionId),
+  );
+  if (candidates.length !== 1) return undefined;
+  return { key: candidates[0]![0], cursor: candidates[0]![1]! };
+}
+
 export interface ParseCodexResult {
   buckets: QueueBucket[];
   eventsParsed: number;
@@ -214,6 +231,7 @@ export async function parseCodexIncremental(
 
   const fileMeta = new Map<string, CodexSessionFileMeta>();
   const fileStats = new Map<string, Stats>();
+  const currentLogicalPaths = new Set(files.map((p) => logicalCodexPath(p)));
 
   for (const filePath of files) {
     const st = await stat(filePath).catch(() => null);
@@ -222,7 +240,9 @@ export async function parseCodexIncremental(
 
     // Unchanged file (same inode, same size): reuse cached meta instead of
     // re-reading the whole session file every poll round.
-    const prev = codexCursor.files[logicalCodexPath(filePath)];
+    const logicalPath = logicalCodexPath(filePath);
+    const prev = codexCursor.files[logicalPath]
+      ?? findMovedCodexCursor(codexCursor.files, logicalPath, undefined, currentLogicalPaths)?.cursor;
     const cached = prev?.meta;
     const meta: CodexSessionFileMeta =
       cached && prev.inode === st.ino && cached.size === st.size && (!filePath.endsWith('.zst') || prev.mtimeMs === st.mtimeMs)
@@ -260,12 +280,31 @@ export async function parseCodexIncremental(
 
     const logicalPath = logicalCodexPath(filePath);
     const encoding = filePath.endsWith('.zst') ? 'zst' : 'jsonl';
-    const prev = codexCursor.files[logicalPath];
+    const matchedPrev = codexCursor.files[logicalPath]
+      ? { key: logicalPath, cursor: codexCursor.files[logicalPath]! }
+      : findMovedCodexCursor(codexCursor.files, logicalPath, meta.sessionId, currentLogicalPaths);
+    const prev = matchedPrev?.cursor;
     const inode = st.ino;
     const sameInode = prev && prev.inode === inode && (prev.encoding ?? 'jsonl') === encoding;
     if (!upgrading && encoding === 'zst' && sameInode && prev.physicalSize === st.size && prev.mtimeMs === st.mtimeMs) continue;
     const truncated = sameInode && (upgrading || encoding === 'zst' || (prev.offset ?? 0) > st.size);
     const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
+    const sameSession = meta.sessionId
+      ? prev?.meta?.sessionId === meta.sessionId
+      : prev?.meta?.sessionId == null;
+    const plainTruncated = Boolean(sameInode && encoding === 'jsonl' && (prev?.offset ?? 0) > st.size);
+    // Re-reading from offset 0 happens after .jsonl -> .jsonl.zst compression or
+    // archived_sessions relocation because inode/encoding changes; skip events
+    // already emitted in prior rounds while still advancing cumulative state.
+    const alreadyCountedRecords =
+      !upgrading &&
+      startOffset === 0 &&
+      prev &&
+      sameSession &&
+      !plainTruncated &&
+      meta.tokenCountRecords >= (prev.tokenCountSeen ?? 0)
+        ? (prev.tokenCountSeen ?? 0)
+        : 0;
     let tokenCountSeen = sameInode && !truncated ? (prev.tokenCountSeen ?? 0) : 0;
     const prevTotalMap = new Map<string, TokenUsage>(
       sameInode && !truncated && prev?.prevTotal
@@ -471,6 +510,7 @@ export async function parseCodexIncremental(
         continue;
       if (dedupKey) seenHashes.add(dedupKey);
       if (upgrading && prev && reader.nextOffset <= prev.offset && (sameInode || prev.meta?.sessionId === meta.sessionId)) continue;
+      if (!upgrading && startOffset === 0 && tokenCountSeen <= alreadyCountedRecords) continue;
 
       const identifiable =
         !!lastUsage && Object.keys(lastUsage).length > 0 && !!sessionUuid;
@@ -537,6 +577,9 @@ export async function parseCodexIncremental(
       prevTotalSave[k] = { ...v };
     }
 
+    if (matchedPrev && matchedPrev.key !== logicalPath) {
+      delete codexCursor.files[matchedPrev.key];
+    }
     codexCursor.files[logicalPath] = {
       encoding,
       physicalSize: st.size,
@@ -553,8 +596,7 @@ export async function parseCodexIncremental(
     filesProcessed += 1;
   }
 
-  const MAX_SEEN_HASHES = 50_000;
-  codexCursor.seenHashes = Array.from(seenHashes).slice(-MAX_SEEN_HASHES);
+  codexCursor.seenHashes = Array.from(seenHashes);
   codexCursor.meteringVersion = 2;
   if (Object.keys(compactions.pending).length || compactions.markers.length || Object.keys(compactions.settled).length) codexCursor.compactions = compactions;
 

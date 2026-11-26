@@ -81,6 +81,7 @@ export interface QuotaServiceNotification {
 }
 export interface QuotaProviderState {
   id: string;
+  hasAccount?: boolean;
   access?: { method: 'api-key' | 'official-cli' | 'official-page'; connected: boolean; url?: string; destination?: 'usage' | 'guide' };
   /** Instance-local counter for invalidating reader-scoped notices; never an account fingerprint. */
   notificationEpoch?: number;

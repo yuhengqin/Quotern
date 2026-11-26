@@ -46,8 +46,6 @@ interface CommandCodeMessage {
   usage?: CommandCodeUsage;
 }
 
-const MAX_SEEN_USAGE = 50_000;
-
 function toCount(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -72,17 +70,6 @@ export function normalizeCommandCodeUsage(u: CommandCodeUsage): TokenTotals {
     total_tokens: computeTotalTokens(body),
     conversation_count: 1,
   };
-}
-
-function capSeenUsage(seenUsage: Record<string, TokenTotals>): Record<string, TokenTotals> {
-  const keys = Object.keys(seenUsage);
-  if (keys.length <= MAX_SEEN_USAGE) return seenUsage;
-  const drop = keys.length - MAX_SEEN_USAGE;
-  const next: Record<string, TokenTotals> = {};
-  for (const key of keys.slice(drop)) {
-    next[key] = seenUsage[key]!;
-  }
-  return next;
 }
 
 function diffCommandCodeUsage(next: TokenTotals, prev: TokenTotals | undefined): TokenTotals | null {
@@ -295,8 +282,6 @@ export async function parseCommandCodeIncremental(
     };
     filesProcessed += 1;
   }
-
-  capSeenUsage(seenUsage);
 
   return {
     result: {

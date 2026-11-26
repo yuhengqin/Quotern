@@ -14,6 +14,10 @@ function integer(value: unknown): number {
   return value;
 }
 
+function sessionRowKey(row: Record<string, unknown>, time: number): string {
+  return JSON.stringify([row.session_id, time, row.model_name, row.usage_source, row.product_type_list, row.mode]);
+}
+
 /** A session row is a mutable account snapshot, never an incremental event. */
 export function traeUsageBuckets(rows: unknown[], since: number, until: number): QueueBucket[] {
   const sessions = new Map<string, Record<string, unknown>>();
@@ -22,7 +26,7 @@ export function traeUsageBuckets(rows: unknown[], since: number, until: number):
     const time = integer(row.usage_time);
     if (typeof row.session_id !== 'string' || !row.session_id || row.session_id.length > 512) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
     // A session can have separate model/type rows. Drop only exact duplicates.
-    const key = JSON.stringify([row.session_id, time, row.model_name, row.usage_source, row.product_type_list, row.mode]);
+    const key = sessionRowKey(row, time);
     const previous = sessions.get(key);
     if (previous && JSON.stringify(previous) !== JSON.stringify(row)) throw new Error('TRAE_USAGE_CHANGED_DURING_PAGINATION');
     sessions.set(key, row);
@@ -78,7 +82,7 @@ async function fetchTraeUsageRange(
   options: FetchOptions,
 ): Promise<unknown[]> {
   const rows: unknown[] = [];
-  const pages = new Set<string>();
+  const seenByKey = new Map<string, string>();
   const maxPages = options.maxPages ?? TRAE_USAGE_MAX_PAGES;
   for (let page = 1; page <= maxPages; page++) {
     const data = await traeAccountRequest(account, 'query_user_usage_group_by_session', {
@@ -86,16 +90,31 @@ async function fetchTraeUsageRange(
     }, options.fetcher);
     const batch = data.user_usage_group_by_sessions;
     if (!Array.isArray(batch)) throw new Error('TRAE_USAGE_FORMAT_CHANGED');
-    const signature = JSON.stringify(batch);
-    if (batch.length && pages.has(signature)) throw new Error('TRAE_USAGE_PAGINATION_STALLED');
-    pages.add(signature);
-    rows.push(...batch);
+    let added = 0;
+    for (const value of batch) {
+      const row = record(value);
+      const time = integer(row.usage_time);
+      if (typeof row.session_id !== 'string' || !row.session_id || row.session_id.length > 512) {
+        throw new Error('TRAE_USAGE_FORMAT_CHANGED');
+      }
+      const key = sessionRowKey(row, time);
+      const serialized = JSON.stringify(row);
+      const previous = seenByKey.get(key);
+      if (previous !== undefined) {
+        if (previous !== serialized) throw new Error('TRAE_USAGE_CHANGED_DURING_PAGINATION');
+        continue;
+      }
+      seenByKey.set(key, serialized);
+      rows.push(row);
+      added += 1;
+    }
     const total = data.total === undefined ? undefined : integer(data.total);
+    if (batch.length > 0 && added === 0) throw new Error('TRAE_USAGE_PAGINATION_STALLED');
     if (!batch.length) {
-      if (total !== undefined && rows.length < total) throw new Error('TRAE_USAGE_INCOMPLETE');
+      if (total !== undefined && seenByKey.size < total) throw new Error('TRAE_USAGE_INCOMPLETE');
       return rows;
     }
-    if (total !== undefined && rows.length >= total) return rows;
+    if (total !== undefined && seenByKey.size >= total) return rows;
     await delay(options.pageDelayMs ?? 300);
   }
   throw new Error('TRAE_USAGE_TOO_MANY_PAGES');

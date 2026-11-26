@@ -227,7 +227,7 @@ export async function parseAmpIncremental(
     filesProcessed += 1;
   }
 
-  ext.amp.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.amp.seenIds = Array.from(seenIds);
 
   return {
     result: {

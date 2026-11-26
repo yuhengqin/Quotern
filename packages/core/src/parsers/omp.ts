@@ -262,7 +262,7 @@ export async function parseOmpIncremental(
     filesProcessed += 1;
   }
 
-  omp.seenIds = Array.from(seenIds).slice(-50_000);
+  omp.seenIds = Array.from(seenIds);
 
   return {
     result: {

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import {
   isCursorWeeklyIncludedUsage,
   mapCursorGrokBotUsage,
   mapCursorPeriodUsage,
 } from '../src/quota/shared/cursor-subscription.js';
-import { fetchCursorSubscription } from '../src/quota/readers/cursor-subscription.js';
+import { fetchCursorSubscription, readCursorSubscription, configureCursorSubscriptionReader } from '../src/quota/readers/cursor-subscription.js';
 import { normalizeQuotaSnapshot } from '../src/quota/shared/quota-analysis.js';
 
 test('Cursor weekly included usage detection and period mapping', () => {
@@ -89,6 +95,82 @@ test('fetchCursorSubscription applies weekly period usage and attaches optional 
     ['grokBot', 25],
     ['plan', 62],
   ]);
+});
+
+test('Cursor weekly HTTP 500 never fabricates two 100% remaining pools', async (t) => {
+  await assert.rejects(
+    fetchCursorSubscription(
+      { userId: 'user_test', token: 'token_test' },
+      async (input) => {
+        const url = String(input);
+        if (url.endsWith('/api/usage-summary')) {
+          return Response.json({
+            membershipType: 'pro',
+            individualUsage: { plan: { autoPercentUsed: 0, apiPercentUsed: 0 } },
+          });
+        }
+        if (url.endsWith('/api/dashboard/get-plan-info')) {
+          return Response.json({ planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_WEEKLY' } });
+        }
+        if (url.endsWith('/api/dashboard/get-current-period-usage')) {
+          return new Response('', { status: 500 });
+        }
+        return new Response('', { status: 404 });
+      },
+    ),
+    /500/,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-weekly-500-'));
+  const dbPath = join(dir, 'state.vscdb');
+  const prevDb = process.env.CURSOR_STATE_DB_PATH;
+  const prevBase = process.env.CURSOR_WEB_BASE_URL;
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)');
+  const jwt = `eyJ.${Buffer.from('{"sub":"auth0|user_weekly_500"}').toString('base64url')}.sig`;
+  db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', jwt);
+  db.close();
+  // Seed Cursor reader via direct plaintext token wrapped with test local decryptor.
+  const server = createServer((req, res) => {
+    if (req.url === '/api/usage-summary') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        membershipType: 'pro',
+        individualUsage: { plan: { autoPercentUsed: 0, apiPercentUsed: 0 } },
+      }));
+      return;
+    }
+    if (req.url === '/api/dashboard/get-plan-info') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_WEEKLY' },
+      }));
+      return;
+    }
+    if (req.url === '/api/dashboard/get-current-period-usage') {
+      res.writeHead(500).end();
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = prevDb;
+    if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
+    else process.env.CURSOR_WEB_BASE_URL = prevBase;
+    configureCursorSubscriptionReader({});
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.CURSOR_STATE_DB_PATH = dbPath;
+  process.env.CURSOR_WEB_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const snapshot = await readCursorSubscription({ forceRefresh: true });
+  assert.notEqual(snapshot.status, 'ready');
+  assert.equal(snapshot.cursorModels, null);
+  assert.equal(snapshot.otherModels, null);
+  assert.equal(snapshot.plan, null);
+  assert.equal(snapshot.hasAccount, true);
 });
 
 test('normalizeQuotaSnapshot projects Trae USD/credits amounts and Grok Bot trial expiry', () => {

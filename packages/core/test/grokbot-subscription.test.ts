@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createGrokBotSubscriptionReader, grokBotActiveCredentials } from '../src/quota/readers/grokbot-subscription.js';
 import { mapGrokBotUsage } from '../src/quota/shared/grokbot-subscription.js';
+import { normalizeQuotaSnapshot } from '../src/quota/shared/quota-analysis.js';
 import { sealCursorAccessTokenWindowsForTests, CURSOR_SAFE_STORAGE_PREFIX } from '../src/quota/readers/cursor-safe-storage.js';
 
 const usage = { hasNonZeroIncludedLimit: true, usagePercent: 25, nextResetTimestampUtc: '2027-01-01T00:00:00Z', grokPlanLabel: 'SuperGrok' };
@@ -83,9 +84,14 @@ test('macOS unlock only happens on manual refresh, with a separate Grok Bot key'
     readKeychainPassword: async () => { prompts++; return 'grokbot-test-password'; },
     fetch: async (_url, init) => { calls++; assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer mac-token'); return Response.json(usage); },
   });
-  assert.equal((await reader()).status, 'unavailable');
+  const initial = await reader();
+  assert.equal(initial.status, 'unavailable');
+  assert.equal(initial.hasAccount, true);
+  assert.equal(normalizeQuotaSnapshot('grokbot', 'Grok Bot', initial).hasAccount, true);
   assert.equal(prompts, 0); assert.equal(calls, 0);
-  assert.equal((await reader({ forceRefresh: true })).status, 'ready');
+  const unlocked = await reader({ forceRefresh: true });
+  assert.equal(unlocked.status, 'ready');
+  assert.equal(unlocked.hasAccount, true);
   assert.equal(prompts, 1); assert.equal(calls, 1);
 });
 

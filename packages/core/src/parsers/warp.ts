@@ -22,8 +22,6 @@ import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite
 
 export const WARP_COLLECTOR = 'warp';
 
-const MAX_CONVERSATION_TOTALS = 10_000;
-
 type WarpConversationTotals = { tokens: number };
 
 interface WarpTokenUsage {
@@ -123,16 +121,6 @@ function toCount(value: unknown): number {
 
 function conversationKey(conversationId: string, model: string): string {
   return `${conversationId}|${model}`;
-}
-
-function capConversationTotals(totals: Record<string, WarpConversationTotals>): void {
-  const entries = Object.entries(totals);
-  if (entries.length <= MAX_CONVERSATION_TOTALS) return;
-  entries.sort((a, b) => b[1].tokens - a[1].tokens);
-  for (const k of Object.keys(totals)) delete totals[k];
-  for (const [id, value] of entries.slice(0, MAX_CONVERSATION_TOTALS)) {
-    totals[id] = value;
-  }
 }
 
 function readWarpRows(dbPath: string): Record<string, unknown>[] {
@@ -299,7 +287,6 @@ export async function parseWarpIncremental(
     };
   }
 
-  capConversationTotals(conversationTotals);
   cursors.warp.updatedAt = new Date().toISOString();
 
   return {

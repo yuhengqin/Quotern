@@ -327,7 +327,7 @@ export async function parseQoderIncremental(
   eventsParsed += work.eventsParsed;
   filesProcessed += work.filesProcessed;
 
-  qoder.seenHashes = Array.from(seenHashes).slice(-50_000);
+  qoder.seenHashes = Array.from(seenHashes);
 
   return {
     result: {

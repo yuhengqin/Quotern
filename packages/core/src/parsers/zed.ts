@@ -20,7 +20,6 @@ import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 
 export const ZED_COLLECTOR = 'zed';
 
-const MAX_THREAD_TOTALS = 10_000;
 const MAX_ZED_THREAD_JSON_BYTES = 32 * 1024 * 1024;
 
 type ZedThreadTotals = {
@@ -158,20 +157,6 @@ function readZedThreadRowsFromSqlite(
 ): Record<string, unknown>[] {
   const query = buildZedThreadsQuery(dbPath, cursorUpdatedAt);
   return queryDbJson(dbPath, query, { maxBuffer: 256 * 1024 * 1024, timeout: 60_000 });
-}
-
-function capThreadTotals(threadTotals: Record<string, ZedThreadTotals>): void {
-  const entries = Object.entries(threadTotals);
-  if (entries.length <= MAX_THREAD_TOTALS) return;
-  entries.sort((a, b) => {
-    const ta = a[1].input + a[1].output + a[1].cache_read + a[1].cache_write;
-    const tb = b[1].input + b[1].output + b[1].cache_read + b[1].cache_write;
-    return tb - ta;
-  });
-  for (const k of Object.keys(threadTotals)) delete threadTotals[k];
-  for (const [id, totals] of entries.slice(0, MAX_THREAD_TOTALS)) {
-    threadTotals[id] = totals;
-  }
 }
 
 function parseZedRows(
@@ -358,7 +343,6 @@ export async function parseZedIncremental(
     throw err;
   }
 
-  capThreadTotals(threadTotals);
   cursors.zed.lastUpdatedAt = nextCursor;
   cursors.zed.lastDbMtimeMs = currentMtime;
   cursors.zed.updatedAt = new Date().toISOString();

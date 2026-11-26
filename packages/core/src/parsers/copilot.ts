@@ -155,7 +155,7 @@ export async function parseCopilotIncremental(
     filesProcessed += 1;
   }
 
-  cursors.copilot.seenHashes = Array.from(seenHashes).slice(-50_000);
+  cursors.copilot.seenHashes = Array.from(seenHashes);
 
   return {
     result: {

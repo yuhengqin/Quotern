@@ -94,7 +94,7 @@ try {
   const cold=performance.now();
   assert.equal(await client.evaluate("(async()=>{const r=await window.tud.api.request('/health');return r.body.ok})()"),true);
   const cards=await client.evaluate("(async()=>(await window.tud.quota.getState()).providers)()");
-  assert.equal(cards.length,14);
+  assert.equal(cards.length,17);
   assert.ok(cards.filter(row=>row.access.method!=='official-cli').every(row=>!row.access.connected));
   const owner=JSON.parse(await readFile(join(root,'data','tud.pid'),'utf8'));
   assert.equal(owner.kind,'desktop');

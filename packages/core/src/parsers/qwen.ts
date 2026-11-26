@@ -200,7 +200,7 @@ export async function parseQwenIncremental(
     filesProcessed += 1;
   }
 
-  ext.qwen.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.qwen.seenIds = Array.from(seenIds);
 
   return {
     result: {

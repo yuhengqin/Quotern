@@ -128,7 +128,7 @@ try {
   assert.equal(exitCode,0);
   await assert.rejects(access(join(data,'tud.pid')), {code:'ENOENT'});
   await assert.rejects(access(join(data, 'tud.heartbeat')), {code:'ENOENT'});
-  console.log('Bundled Node: IPC, 14 official-access cards, local API, session worker, preferences, heartbeat and clean shutdown passed.');
+  console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, heartbeat and clean shutdown passed.');
 } catch (error) {
   console.error(diagnostics);
   throw error;

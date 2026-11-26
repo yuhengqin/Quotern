@@ -684,7 +684,7 @@ export async function parseCodebuddyIncremental(
     filesProcessed += 1;
   }
 
-  ext.codebuddy.seenIds = Array.from(seenIds).slice(-10_000);
+  ext.codebuddy.seenIds = Array.from(seenIds);
 
   // Channel 2 — App / editor extension history. Where the desktop app and the
   // VSCode / Cursor plugin actually record usage.
@@ -782,7 +782,7 @@ export async function parseCodebuddyIncremental(
     extEventsParsed += 1;
   }
 
-  ext.codebuddy.extSeenIds = Array.from(extSeenIds).slice(-50_000);
+  ext.codebuddy.extSeenIds = Array.from(extSeenIds);
   ext.codebuddy.extFileMtimes = capExtFileMtimes(extFileMtimes);
 
   return {

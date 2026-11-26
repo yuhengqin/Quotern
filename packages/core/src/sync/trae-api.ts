@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeFileAtomicReplacing } from '../config.js';
 import { localEvidence } from '../local-metrics.js';
 import { readTraeAccount, hasTraeGlobalStorage, TRAE_USAGE_COLLECTOR } from '../parsers/trae-account.js';
 import { fetchTraeUsage } from '../parsers/trae-usage.js';
@@ -34,20 +35,21 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
   try { previous = JSON.parse(await readFile(statePath, 'utf8')) as TraeSyncState; } catch { /* first sync */ }
   const saveState = async (state: TraeSyncState) => {
     await mkdir(dataDir, { recursive: true });
-    const temporary = `${statePath}.${process.pid}.tmp`;
-    await writeFile(temporary, JSON.stringify(state), { mode: 0o600 });
-    await rename(temporary, statePath);
+    await writeFileAtomicReplacing(statePath, JSON.stringify(state), { mode: 0o600 });
   };
   const installed = hasTraeGlobalStorage();
   if (!installed && !previous) return { ownsGlobal: false, result };
-  let ownsGlobal = Boolean(previous?.identity);
+  let ownsGlobal = false;
   try {
     const account = await readTraeAccount();
     if (!account) {
+      if (previous?.identity) {
+        await saveState({ attemptIdentity: '', since: statsSince, attemptedAt: Date.now() });
+      }
       result.error = 'Trae 国际版未登录，请打开 Trae 后登录；官网用量与数据库密钥无关。';
-      return { ownsGlobal, result };
+      return { ownsGlobal: false, result };
     }
-    ownsGlobal = true;
+    ownsGlobal = previous?.identity === account.identity;
     if (previous?.attemptIdentity === account.identity && previous.since === statsSince && Date.now() - previous.attemptedAt < minIntervalMs) {
       return { ownsGlobal, result: { ...result, skipped: true } };
     }
@@ -61,6 +63,7 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
     const changes = replaceTraeSnapshot(existing, fresh, changedAccount ? new Date(0).toISOString() : statsSince);
     await appendBuckets(dataDir, changes);
     await saveState({ ...state, identity: account.identity });
+    ownsGlobal = true;
     result.writtenBuckets = changes;
     result.bucketsWritten = changes.length;
     result.eventsParsed = fresh.length;

@@ -243,7 +243,7 @@ export async function parsePiIncremental(
     filesProcessed += 1;
   }
 
-  pi.seenIds = Array.from(seenIds).slice(-50_000);
+  pi.seenIds = Array.from(seenIds);
 
   return {
     result: {

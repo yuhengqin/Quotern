@@ -253,7 +253,7 @@ export async function parseTraeIncremental(
     }
   }
 
-  trae.seenHashes = Array.from(seenHashes).slice(-50_000);
+  trae.seenHashes = Array.from(seenHashes);
 
   const hasAnyDb = traeAgentDbEntries().some((e) => !(options?.skipGlobal && e.collector === TRAE_COLLECTOR_IDE) && existsSync(e.dbPath));
   if (!hasAnyDb && filesProcessed === 0) {

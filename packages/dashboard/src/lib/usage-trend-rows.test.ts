@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+import ts from 'typescript';
+import { aggregateUsageTrend, applyRemotePricingOverlay, resetPricingRuntime, type QueueBucket } from 'quotern-core';
+import { projectSourceFilteredTrend } from './usage-trend-rows.ts';
+import { summarizeTrendRows } from './usage-filter.ts';
+
+test('7D source filtering projects exact cost ($1 vs $9), inputTokens, and outputTokens instead of token-share split', (t) => {
+  applyRemotePricingOverlay({
+    exact: {
+      'fixture-one': { input: 10_000, output: 10_000 },
+      'fixture-nine': { input: 90_000, output: 90_000 },
+    },
+  });
+  t.after(() => resetPricingRuntime());
+
+  const rows: QueueBucket[] = [
+    {
+      source: 'claude',
+      model: 'fixture-one',
+      project: 'demo',
+      hour_start: '2026-10-08T02:00:00.000Z',
+      input_tokens: 80,
+      output_tokens: 20,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 100,
+      conversation_count: 1,
+    },
+    {
+      source: 'codex',
+      model: 'fixture-nine',
+      project: 'demo',
+      hour_start: '2026-10-08T02:00:00.000Z',
+      input_tokens: 10,
+      output_tokens: 90,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 100,
+      conversation_count: 1,
+    },
+  ];
+  const trend = aggregateUsageTrend(
+    rows,
+    { granularity: 'daily', fromDate: '2026-09-25', toDate: '2026-10-08', sources: ['claude'] },
+    { collectSince: '2026-09-01T00:00:00.000Z', now: new Date('2026-10-08T12:00:00.000Z'), lastSyncAt: null, snapshot: 'runtime' },
+  );
+  const projected = projectSourceFilteredTrend({
+    currentTrend: trend,
+    rangeDays: 7,
+    rangeStart: '2026-10-02',
+    rangeEnd: '2026-10-08',
+    hourly: false,
+    upToHour: 20,
+    availableFromDate: '2026-09-01',
+  });
+  const summary = summarizeTrendRows({
+    dailyRows: projected.dailyRows,
+    hourlyRows: [],
+    hourly: false,
+  });
+  assert.equal(summary.totalTokens, 100);
+  assert.equal(summary.inputTokens, 80);
+  assert.equal(summary.outputTokens, 20);
+  assert.equal(summary.totalCostUsd, 1);
+});
+
+test('fetchUsageDataset rejects instead of returning empty today hours when fetchHourly fails', async () => {
+  const apiSource = readFileSync(new URL('./api.ts', import.meta.url), 'utf8');
+  const transpiled = ts.transpileModule(apiSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  const modules: Record<string, unknown> = {
+    './dashboard-date-range.ts': { appendDashboardRangeQuery: () => {}, previousRollingRange: () => ({}) },
+    'quotern-core/leaderboard': { LEADERBOARD_DEFAULT_LIMIT: 50 },
+    './pricing-data.ts': {},
+    './demo-bootstrap.ts': { readDemoBootstrap: () => undefined },
+    './demo-runtime.ts': { isDemoMode: () => false },
+    './device-filter.ts': { appendDeviceIdsQuery: (u: string) => u, hydrateActiveDeviceIds: () => {}, resolveDeviceFilterUserKey: () => '' },
+  };
+  runInNewContext(transpiled, {
+    exports,
+    require: (name: string) => modules[name] ?? {},
+    URLSearchParams,
+    AbortSignal,
+    window: { location: { pathname: '/' } },
+    fetch: async (input: string) => {
+      if (String(input).includes('usage-hourly')) {
+        return new Response('boom', { status: 500 });
+      }
+      if (String(input).includes('usage-daily')) {
+        return Response.json({ success: true, message: 'ok', data: { days: [{ date: '2026-10-08', tokens: 100, costUsd: 1, models: { 'm:a': 100 } }] } });
+      }
+      if (String(input).includes('usage-model-breakdown')) {
+        return Response.json({ success: true, message: 'ok', data: { models: [{ model: 'm', source: 'a', tokens: 100, costUsd: 1, pct: 100 }], projects: [] } });
+      }
+      return Response.json({ success: true, message: 'ok', data: { statsSince: '2026-10-01', totalTokens: 100, totalCostUsd: 1, todayTokens: 100, todayCostUsd: 1, bySource: [] } });
+    },
+  });
+  await assert.rejects(exports.fetchUsageDataset(1), /500/);
+});

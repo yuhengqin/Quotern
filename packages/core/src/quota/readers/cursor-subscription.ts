@@ -85,9 +85,11 @@ function cursorCliConfigFile(): string {
 function unavailable(
   status: Exclude<CursorSubscriptionSnapshot['status'], 'ready'>,
   message: string,
+  hasAccount = false,
 ): CursorSubscriptionSnapshot {
   return {
     status,
+    ...(hasAccount ? { hasAccount: true } : {}),
     planLabel: null,
     cursorModels: null,
     otherModels: null,
@@ -98,8 +100,8 @@ function unavailable(
   };
 }
 
-function staleFallback(message: string): CursorSubscriptionSnapshot {
-  if (!lastSuccess) return unavailable('temporarily-unavailable', message);
+function staleFallback(message: string, hasAccount = false): CursorSubscriptionSnapshot {
+  if (!lastSuccess) return unavailable('temporarily-unavailable', message, hasAccount);
   return { ...lastSuccess, stale: true, message };
 }
 
@@ -192,40 +194,48 @@ async function maybeApplyWeeklyPlanUsage(
   baseUrl: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
-): Promise<ReturnType<typeof mapCursorUsageSummary>> {
-  try {
-    const planInfoResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-plan-info`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: '{}',
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!planInfoResponse.ok) return mapped;
-    const planInfo = await planInfoResponse.json();
-    if (!isCursorWeeklyIncludedUsage(planInfo)) return mapped;
-
-    const periodResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-current-period-usage`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: '{}',
-      redirect: 'error',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!periodResponse.ok) return mapped;
-    const weekly = mapCursorPeriodUsage(await periodResponse.json());
-    if (!weekly) return mapped;
-    // Weekly Premium (and similar) expose a single period window; Auto/API pools
-    // on usage-summary stay at 0% and would mislead the card.
-    return {
-      planLabel: mapped.planLabel,
-      cursorModels: null,
-      otherModels: null,
-      plan: weekly,
-    };
-  } catch {
-    return mapped;
+): Promise<ReturnType<typeof mapCursorUsageSummary> | 'not-signed-in'> {
+  const planInfoResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-plan-info`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: '{}',
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (planInfoResponse.status === 401 || planInfoResponse.status === 403) {
+    return 'not-signed-in';
   }
+  if (!planInfoResponse.ok) {
+    throw new Error(`Cursor plan info API returned ${planInfoResponse.status}`);
+  }
+  const planInfo = await planInfoResponse.json();
+  if (!isCursorWeeklyIncludedUsage(planInfo)) return mapped;
+
+  const periodResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-current-period-usage`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: '{}',
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (periodResponse.status === 401 || periodResponse.status === 403) {
+    return 'not-signed-in';
+  }
+  if (!periodResponse.ok) {
+    throw new Error(`Cursor period usage API returned ${periodResponse.status}`);
+  }
+  const weekly = mapCursorPeriodUsage(await periodResponse.json());
+  if (!weekly) {
+    throw new Error('Cursor weekly usage response contained no supported quota');
+  }
+  // Weekly Premium (and similar) expose a single period window; Auto/API pools
+  // on usage-summary stay at 0% and would mislead the card.
+  return {
+    planLabel: mapped.planLabel,
+    cursorModels: null,
+    otherModels: null,
+    plan: weekly,
+  };
 }
 
 export async function fetchCursorSubscription(
@@ -263,8 +273,12 @@ export async function fetchCursorSubscription(
     return unavailable('not-signed-in', '请先登录 Cursor');
   }
   if (!response.ok) throw new Error(`Cursor usage API returned ${response.status}`);
-  let mapped = mapCursorUsageSummary(await response.json());
-  mapped = await maybeApplyWeeklyPlanUsage(mapped, baseUrl, headers, fetchImpl);
+  const rawMapped = mapCursorUsageSummary(await response.json());
+  const resolved = await maybeApplyWeeklyPlanUsage(rawMapped, baseUrl, headers, fetchImpl);
+  if (resolved === 'not-signed-in') {
+    return unavailable('not-signed-in', '请先登录 Cursor', true);
+  }
+  const mapped = resolved;
   if (!mapped.cursorModels && !mapped.otherModels && !mapped.plan && !grokBot) {
     throw new Error('Cursor usage response contained no supported quota');
   }
@@ -294,7 +308,7 @@ async function fetchFreshCursorSubscription(
         return unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
       }
       if (error.kind === 'unavailable' && error.detail) {
-        return staleFallback(error.detail);
+        return staleFallback(error.detail, true);
       }
     }
     return staleFallback('暂时无法读取 Cursor 登录信息');
@@ -308,7 +322,7 @@ async function fetchFreshCursorSubscription(
     }
     return snapshot;
   } catch {
-    return staleFallback('暂时无法读取 Cursor 订阅配额');
+    return staleFallback('暂时无法读取 Cursor 订阅配额', true);
   }
 }
 

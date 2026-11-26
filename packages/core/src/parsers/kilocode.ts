@@ -186,7 +186,7 @@ export async function parseKilocodeIncremental(
     filesProcessed += 1;
   }
 
-  ext.kilocode.seenIds = Array.from(seenIds).slice(-50_000);
+  ext.kilocode.seenIds = Array.from(seenIds);
 
   return {
     result: {

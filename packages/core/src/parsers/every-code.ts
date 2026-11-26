@@ -351,7 +351,7 @@ export async function parseEveryCodeIncremental(
     filesProcessed += 1;
   }
 
-  everyCodeCursor.seenHashes = Array.from(seenHashes).slice(-50_000);
+  everyCodeCursor.seenHashes = Array.from(seenHashes);
 
   const buckets = bucketsFromState(bucketState, 'every-code');
   return {

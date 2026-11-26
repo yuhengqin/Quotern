@@ -48,8 +48,8 @@ function ActiveDecorations({ style, bridge, onStop }: { style: DecoratedAppearan
       <ArtworkBoundary onError={() => setArtworkFailed(true)}><Suspense fallback={null}><Artwork style={style} /></Suspense></ArtworkBoundary>
     </div>, host)}
     {artworkFailed && createPortal(<div data-appearance-artwork-error className="appearance-motion-notice" role="alert"><span>{t('appearance.artworkFailed')}</span><Button size="sm" variant="secondary" onPress={onStop}>{t('appearance.pause')}</Button></div>, host)}
-    {createPortal(<Tooltip><Tooltip.Trigger>
+    {createPortal(<Tooltip>
       <Button data-appearance-pause isIconOnly size="sm" variant="secondary" className={isTray ? 'appearance-motion-pause appearance-motion-pause--tray' : 'appearance-motion-pause'} aria-label={t('appearance.pause')} onPress={onStop}><Pause aria-hidden="true" size={14} /></Button>
-    </Tooltip.Trigger><Tooltip.Content>{t('appearance.pause')}</Tooltip.Content></Tooltip>, isTray ? host.querySelector<HTMLElement>('.tray-popover__header') ?? host : host)}
+      <Tooltip.Content>{t('appearance.pause')}</Tooltip.Content></Tooltip>, isTray ? host.querySelector<HTMLElement>('.tray-popover__header') ?? host : host)}
   </>;
 }

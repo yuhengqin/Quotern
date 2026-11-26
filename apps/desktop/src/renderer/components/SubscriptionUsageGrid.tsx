@@ -13,16 +13,17 @@ import { useQuotaLayout } from '../../../../../packages/dashboard/src/hooks/useQ
 interface SubscriptionUsageGridProps {
   className?: string;
   summaryOnly?: boolean;
+  cardsHidden?: boolean;
 }
 
 /** Shared subscription allowance cards used by the desktop dashboard and tray. */
-export function SubscriptionUsageGrid({ className = '', summaryOnly = false }: SubscriptionUsageGridProps) {
+export function SubscriptionUsageGrid({ className = '', summaryOnly = false, cardsHidden = false }: SubscriptionUsageGridProps) {
   const { t } = useTranslation();
   const { state, error, save } = useQuotaState();
   const request = useQuotaNavigation();
   const [handledId, setHandledId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const visible = state?.providers.filter(provider => provider.access || provider.profileLabel || provider.windows.length || provider.details.length || provider.planLabel || provider.fetchedAt || ['expired', 'access-denied', 'custom-provider'].includes(provider.status)) ?? [];
+  const visible = state?.providers.filter(provider => provider.access || provider.hasAccount || provider.profileLabel || provider.windows.length || provider.details.length || provider.planLabel || provider.fetchedAt || ['expired', 'access-denied', 'custom-provider'].includes(provider.status)) ?? [];
   const allowances = distinctQuotaAllowances(visible.filter(provider => !isQuotaStatusOnly(provider)));
   const statuses = visible.filter(isQuotaStatusOnly);
   const editor = useQuotaLayout([...allowances, ...statuses], state?.preferences, save);
@@ -34,18 +35,21 @@ export function SubscriptionUsageGrid({ className = '', summaryOnly = false }: S
     setMissing(!target);
     if (!target && handledId !== request.requestId) handled(request.requestId);
   }, [request, state, handledId, target]);
-  if (!state) return error ? <p role="status" className="text-xs text-muted">{t(error)}</p> : null;
+  if (!state) return error && !cardsHidden ? <p role="status" className="text-xs text-muted">{t(error)}</p> : null;
+  const sectionHidden = cardsHidden && !missing;
 
   return (
     <section
       ref={editor.rootRef}
       aria-label={t('usage.quota.gridAria')}
-      className={`grid items-stretch empty:hidden ${className}`.trim()}
+      className={`grid items-stretch empty:hidden ${sectionHidden ? 'hidden' : className}`.trim()}
     >
-      {!summaryOnly && <div className="col-span-full -mb-1 flex flex-wrap items-center justify-end gap-2"><QuotaLayoutControl editor={editor} />{!editor.editing && <><AgentActivityButton /><BillingPanel /><QuotaProfilesManager preferences={state.preferences} providers={state.providers} onSave={save} /></>}</div>}
+      {!summaryOnly && !cardsHidden && <div className="col-span-full -mb-1 flex flex-wrap items-center justify-end gap-2"><QuotaLayoutControl editor={editor} />{!editor.editing && <><AgentActivityButton /><BillingPanel /><QuotaProfilesManager preferences={state.preferences} providers={state.providers} onSave={save} /></>}</div>}
       {missing && <p role="status" className="col-span-full text-xs text-warning">{t('island.quota.navigationUnavailable')}</p>}
-      <QuotaLayoutCards editor={editor}>{(provider, controls, statusRow) => <QuotaUsageCard provider={provider} preferences={{ ...state.preferences, compact: editor.compact }} layoutControls={controls} statusRow={statusRow} onSave={save} summaryOnly={summaryOnly} navigation={target?.id === provider.id ? navigation : undefined} onNavigationHandled={handled} />}</QuotaLayoutCards>
-      {((error && !editor.error) || state.notice) && <p role="status" className="col-span-full text-xs text-warning">{error ? t(error) : t('usage.quota.noticeGeneric')}</p>}
+      <div className={cardsHidden ? 'hidden' : 'contents'}>
+        <QuotaLayoutCards editor={editor}>{(provider, controls, statusRow) => <QuotaUsageCard provider={provider} preferences={{ ...state.preferences, compact: editor.compact }} layoutControls={controls} statusRow={statusRow} onSave={save} summaryOnly={summaryOnly} navigation={target?.id === provider.id ? navigation : undefined} onNavigationHandled={handled} />}</QuotaLayoutCards>
+        {((error && !editor.error) || state.notice) && <p role="status" className="col-span-full text-xs text-warning">{error ? t(error) : t('usage.quota.noticeGeneric')}</p>}
+      </div>
     </section>
   );
 }

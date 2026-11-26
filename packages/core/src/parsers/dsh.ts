@@ -28,7 +28,6 @@ import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
 export const DSH_COLLECTOR = 'dsh';
 
 const MAX_DECODED_BYTES = 128 * 1024 * 1024;
-const MAX_SEEN_MESSAGES = 50_000;
 const ZSTD_MAGIC = 0xfd2fb528;
 
 /** 让出事件循环，使 sync-worker 看门狗喂活定时器可在逐文件解码间隙执行。 */
@@ -309,14 +308,6 @@ function toNonNeg(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-function capMessages(messages: Record<string, { lastTotals: DshMessageTotals }>): void {
-  const keys = Object.keys(messages);
-  if (keys.length <= MAX_SEEN_MESSAGES) return;
-  for (const k of keys.slice(0, keys.length - MAX_SEEN_MESSAGES)) {
-    delete messages[k];
-  }
-}
-
 export interface ParseDshResult {
   buckets: QueueBucket[];
   eventsParsed: number;
@@ -461,8 +452,6 @@ export async function parseDshIncremental(
     dsh.files[filePath] = { inode: st.ino, size: st.size, mtimeMs: st.mtimeMs, project };
     filesProcessed += 1;
   }
-
-  capMessages(dsh.messages);
 
   return {
     result: {

@@ -317,18 +317,6 @@ export interface ParseZcodeResult {
   error?: string;
 }
 
-const MAX_RETAINED_MESSAGE_SNAPSHOTS = 50_000;
-
-function capRetainedMessageSnapshots(
-  messages: Record<string, { lastTotals: ZcodeTotals }>,
-): void {
-  const keys = Object.keys(messages);
-  if (keys.length <= MAX_RETAINED_MESSAGE_SNAPSHOTS) return;
-  for (const key of keys.slice(0, keys.length - MAX_RETAINED_MESSAGE_SNAPSHOTS)) {
-    delete messages[key];
-  }
-}
-
 export async function parseZcodeIncremental(
   cursors: CursorsFile,
   statsSince: string,
@@ -348,7 +336,6 @@ export async function parseZcodeIncremental(
 
   const dbPath = zcodeDbPath();
   if (!existsSync(dbPath)) {
-    capRetainedMessageSnapshots(messageIndex);
     return {
       result: { buckets: [], eventsParsed: 0, filesProcessed: 0 },
       cursors,
@@ -361,7 +348,6 @@ export async function parseZcodeIncremental(
     const parsed = sqliteTableExists(dbPath, 'model_usage')
       ? parseFromUsageTable(dbPath, sinceMs, messageIndex, bucketState)
       : parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState);
-    capRetainedMessageSnapshots(messageIndex);
     return {
       result: {
         buckets: bucketsFromState(bucketState, 'zcode'),

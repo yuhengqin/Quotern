@@ -14,8 +14,11 @@
 通用路径不会仅因旧 key 未再次出现就清除它；`unknown` 模型归并仍可能撤销旧桶。专用来源另有规则：
 
 - Cursor 每轮返回快照。非空快照直接替换同 key 桶，并在本轮涉及月份、不早于快照最早时间的范围内清零已消失的旧 Cursor key。
+- Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。未检测到国际版 API 登录态时，回退读取本地 `trae-agent` SQLite。
 - AutoClaw / WorkBuddy 还识别 parser 的 `fullRescan` 迁移标记，分别撤销迁移后不再产出的旧项目桶或旧 `unknown` 项目桶。
 - 上述路径收到空桶结果时提前返回，不据此清空已有统计。
+
+DevEco Code（[deveco.ts](../packages/core/src/parsers/deveco.ts)）、CodeArts Agent（[codearts-agent.ts](../packages/core/src/parsers/codearts-agent.ts)）和 PI-Desktop（[pi-desktop.ts](../packages/core/src/parsers/pi-desktop.ts)）的游标推进均要求在有效差额、时间戳和半小时槽位确认后再写入，避免原地更新的消息行或缺少时间戳的消息提前消耗累计总额。
 
 扩大采集窗时清游标并通知 Desktop worker 丢弃自己的游标缓存，保留 queue 后补扫；缩小展示范围不收缩采集下限。桶写盘后立即保存游标可以缩短重复读取窗口，但两个文件的写入不是一个数据库事务，不应宣称具备任意崩溃下的严格一次性保证。
 
@@ -111,7 +114,7 @@ Codex 的明确 chatgpt 认证标记，或 OpenAI 来源事件中已知的 rate_
 
 ## 费用与价格匹配
 
-价格单位是美元 / 百万 Token。费用算法与统计总量算法分别维护：Codex 和 Every Code 的 reasoning 费用已包含在 output 中，不能再收一次；Cursor 在有正的有效账单金额时优先使用来源金额。其他来源及无价格模型的兜底以 [computeRowCost](../packages/core/src/pricing/index.ts) 为准。
+价格单位是美元 / 百万 Token。费用算法与统计总量算法分别维护：Codex 和 Every Code 的 reasoning 费用已包含在 output 中，不能再收一次；Cursor 与 `trae-global-api` 在有正的（`>= 0`）有效来源金额时优先使用 `reported_cost_usd`。其他来源及无价格模型的兜底以 [computeRowCost](../packages/core/src/pricing/index.ts) 为准。
 
 来源金额字段不一定直接用于面板费用：例如 KinetAios 保存 `reported_cost_usd`，当前费用函数仍按模型价格计算该来源。QwenWork 根据消息内容估算 Token，也不能当作供应商账单的精确读数。
 

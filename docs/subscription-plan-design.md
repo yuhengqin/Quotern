@@ -19,7 +19,7 @@ CLI 使用 Core 订阅读取器。Tauri Desktop 通过 Node 辅助进程的 `off
 
 各订阅 reader 保留自己的 shared 类型与 Desktop 兼容 IPC。新增来源时同时核对 [Core reader](../packages/core/src/quota/readers)、[shared](../packages/core/src/quota/shared) 原始类型与规范映射，以及 [runtime.ts](../packages/core/src/quota/runtime.ts) 注册和调度间隔。HTTP 仅返回规范 `QuotaState`，不返回凭据、账号标识或上游原始对象；拒绝不受支持的网页 Origin，刷新及偏好写入要求 JSON 并校验参数。Cursor/Copilot 使用可选 Node SQLite 与只读 sqlite3 回退，缺少两者时保留读取失败状态，不阻止 CLI 启动。
 
-当前显示的订阅来源以 [subscription-channels.ts](../apps/desktop/src/shared/subscription-channels.ts) 为准，包括 Codex、Claude、Gemini CLI、Cursor、Copilot、Grok、Kimi、ZCode、Antigravity、Qoder、MiniMax、OpenCode、DeepSeek。Trae 和 WorkBuddy 的适配器文件不代表它们已经进入当前界面。
+当前显示的订阅来源以 [provider-descriptors.ts](../packages/core/src/quota/shared/provider-descriptors.ts) 与 [subscription-channels.ts](../packages/core/src/quota/shared/subscription-channels.ts) 为准，共 17 个渠道：Codex、Claude、Gemini CLI、Muse Code、Cursor、Copilot、Grok、Kimi、ZCode、Antigravity、Qoder、MiniMax、OpenCode、DeepSeek、Trae Global、Trae CN、Grok Bot。WorkBuddy 的旧适配器文件不代表它已进入当前界面。
 
 ## 读取方式
 
@@ -43,7 +43,9 @@ GUI 进程的 PATH 可能与终端不同。需要 CLI 的读取器应使用已�
 | [Codex](../apps/desktop/src/shared/codex-subscription.ts) | `hasAccount`、`fiveHour`、`weekly`、`windows`、`resetCredits` | 动态窗口保留实际上报周期和模型限制；窗口可为空，重置次数独立展示 |
 | [Claude](../apps/desktop/src/shared/claude-subscription.ts) | `hasAccount`、`fiveHour`、`sevenDay`、`windows` | 从 CLI 结果保留总额度和模型分组，不新增直接读取认证的路径 |
 | [Gemini CLI](../packages/core/src/quota/readers/gemini-subscription.ts) | `buckets[].modelId/tokenType/remainingFraction/resetTime` → `windows` | 每个有效 bucket 单独保留；缺失比例为未知，0 为耗尽，周期长度未知 |
-| [Cursor](../apps/desktop/src/shared/cursor-subscription.ts) | `cursorModels`、`otherModels`、`plan` | 模型池与合并套餐额度，不能改名为泛化示例中的 `primaryModels` |
+| [Cursor](../packages/core/src/quota/shared/cursor-subscription.ts) | `cursorModels`、`otherModels`、`grokBot`、`plan` | 模型池、可选 `grokBot` 独立/试用池，以及按周计费周期或合并套餐额度 |
+| [Trae Global / CN](../packages/core/src/quota/shared/trae-subscription.ts) | `limits[].usedPercent`、`unlimited`、`amounts`（`USD` / `credits`） | 国际版使用 USD 金额包，国内版使用积分并保留不限量明细 |
+| [Grok Bot](../packages/core/src/quota/shared/grokbot-subscription.ts) | `weekly`、`planLabel` | 读取本机 Grok Bot 登录凭据并排除企业共享池；区分周重置与试用期到期 |
 | [Copilot](../apps/desktop/src/shared/copilot-subscription.ts) | `limits[].remainingPercent`、`unlimited`、可选 `exhausted` | 已是剩余比例；缺失比例可为 `null`，不能再次用 `100 - value` 解释 |
 | [Kimi](../apps/desktop/src/shared/kimi-subscription.ts) | `limits`、`region`、可选 `source` | 区分账号区域与读取来源 |
 | [ZCode](../apps/desktop/src/shared/zcode-subscription.ts) | `limits`、`provider` | 保留提供方区别 |

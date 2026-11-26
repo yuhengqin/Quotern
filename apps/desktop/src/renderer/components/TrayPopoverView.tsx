@@ -1,6 +1,8 @@
 import {
   useCallback,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -9,13 +11,37 @@ import { formatDistanceToNow } from 'date-fns';
 import { enUS, ja, ko, zhCN } from 'date-fns/locale';
 import { normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
-import { Button } from '@heroui/react';
+import { Button, Card, Chip, ProgressBar, Skeleton, Tabs } from '@heroui/react';
 import { Check } from '@gravity-ui/icons';
-import { fetchSyncStatus } from '@/lib/api';
-import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
-import { ThemeToggle } from './ThemeToggle';
-import { SubscriptionUsageGrid } from './SubscriptionUsageGrid';
+import { Pencil } from 'lucide-react';
+import { buildUsageMetricTrendValues } from 'quotern-core/dashboard-trend';
 import { AgentActivityList } from '../../../../../packages/dashboard/src/components/AgentActivityPanel';
+import { TRAY_OVERVIEW_MODULES, type TrayOverviewVisibility } from '../../../../../packages/dashboard/src/lib/tray-overview-preferences';
+import {
+  DASHBOARD_RANGE_DAYS,
+  ToolChannelSelect,
+  type DashboardRange,
+} from '@/components/DashboardFilter';
+import { DashboardRangeSyncOverlay } from '@/components/DashboardRangeSyncOverlay';
+import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
+import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { Tooltip } from '@/components/Tooltip';
+import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
+import { useDashboardData } from '@/hooks/useDashboardData';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useTrayOverviewVisibility } from '@/hooks/useTrayOverviewVisibility';
+import { fetchSyncStatus } from '@/lib/api';
+import { formatTokens, formatUsd } from '@/lib/format';
+import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
+import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
+import { localDateNow } from '@/lib/stats-timezone';
+import { sourceColor, sourceLabel } from '@/lib/tokens';
+import {
+  buildVisibleMetricTrends,
+  filterTrendRowsBySources,
+  summarizeTrendRows,
+} from '@/lib/usage-filter';
 import {
   TRAY_PANEL_WIDTH,
   TRAY_PANEL_MIN_HEIGHT,
@@ -24,16 +50,54 @@ import {
 } from '../../shared/tray-popover-layout';
 import './TrayPopoverView.css';
 
+const DEFAULT_TRAY_RANGE: DashboardRange = 'last-7-days';
+const TRAY_RANGES = new Set<DashboardRange>(['today', 'last-7-days', 'last-30-days', 'last-90-days']);
+
 const POPOVER_SHELL_STYLE = {
   '--tray-panel-width': `${TRAY_PANEL_WIDTH}px`,
   '--tray-panel-max-height': `${TRAY_PANEL_MAX_HEIGHT}px`,
   '--tray-panel-gutter': `${TRAY_PANEL_GUTTER}px`,
 } as CSSProperties;
 
+/** Tabs update immediately; data fetch waits until after paint. */
+function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
+  const [dataRange, setDataRange] = useState(range);
+
+  useEffect(() => {
+    if (dataRange === range) return;
+    return scheduleAfterPaint(() => {
+      setDataRange(range);
+    });
+  }, [range, dataRange]);
+
+  return dataRange;
+}
+
 /** Dedicated React surface loaded inside the native tray popover window. */
 export function TrayPopoverView() {
   const { t, i18n } = useTranslation();
   const locale = normalizeLocale(i18n.resolvedLanguage);
+  const [range, setRange] = useLocalStorage<DashboardRange>(
+    'quotern:tray-range',
+    DEFAULT_TRAY_RANGE,
+    (value): value is DashboardRange =>
+      typeof value === 'string' && TRAY_RANGES.has(value as DashboardRange),
+  );
+  const dataRange = useDeferredDashboardRange(range);
+  const rangeDays = DASHBOARD_RANGE_DAYS[dataRange];
+  const { data, error, loading, refreshing, reload } = useDashboardData(rangeDays);
+  const {
+    distributions,
+    rangeDailyUsage,
+    todayHourlyUsage,
+    toolModelUsage,
+  } = data;
+  const { visibility, setEnabled, reset, saveFailed } = useTrayOverviewVisibility();
+  const [customizing, setCustomizing] = useState(false);
+  const customizationId = useId();
+  const hasUsage = Object.entries(visibility).some(
+    ([id, enabled]) => id !== 'subscriptions' && id !== 'activity' && enabled,
+  );
   const headerRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -42,6 +106,18 @@ export function TrayPopoverView() {
   const [now, setNow] = useState(() => Date.now());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const [, setUnitRevision] = useState(0);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === 'quotern-token-unit-mode') {
+        setUnitRevision((value) => value + 1);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     const openDialogs = new Set<string>();
@@ -72,7 +148,10 @@ export function TrayPopoverView() {
     const onSynced = () => {
       if (document.visibilityState === 'hidden') return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => { void reloadSyncStatus(); }, 250);
+      timer = window.setTimeout(() => {
+        void reload();
+        void reloadSyncStatus();
+      }, 250);
     };
     // The popover stays mounted while hidden. Refresh when it regains focus.
     const onFocus = () => { void reloadSyncStatus(); };
@@ -83,7 +162,7 @@ export function TrayPopoverView() {
       window.removeEventListener(DATA_SYNCED_EVENT, onSynced);
       window.removeEventListener('focus', onFocus);
     };
-  }, [reloadSyncStatus]);
+  }, [reload, reloadSyncStatus]);
 
   useEffect(() => {
     const tick = () => {
@@ -96,6 +175,82 @@ export function TrayPopoverView() {
     return () => window.clearInterval(timer);
   }, [reloadSyncStatus]);
 
+  const availableTools = useMemo(
+    () => toolModelUsage.filter((row) => row.tokens > 0),
+    [toolModelUsage],
+  );
+
+  useEffect(() => {
+    const availableSources = new Set(availableTools.map((tool) => tool.source));
+    setSelectedTools((current) => {
+      const next = current.filter((source) => availableSources.has(source));
+      return next.length === current.length ? current : next;
+    });
+  }, [availableTools]);
+
+  const visibleTrendRows = useMemo(
+    () =>
+      filterTrendRowsBySources({
+        dailyRows: rangeDailyUsage,
+        hourlyRows: todayHourlyUsage,
+        hourlyApiRows: data.hourlyApiRows,
+        hourlyDate: dataRange === 'today' ? localDateNow() : undefined,
+        heatmapDays: data.heatmapDays,
+        modelRows: data.modelRows,
+        toolRows: toolModelUsage,
+        selectedSources: selectedTools,
+      }),
+    [
+      data.heatmapDays,
+      data.hourlyApiRows,
+      data.modelRows,
+      dataRange,
+      rangeDailyUsage,
+      selectedTools,
+      todayHourlyUsage,
+      toolModelUsage,
+    ],
+  );
+
+  const visibleSummary = useMemo(
+    () =>
+      summarizeTrendRows({
+        dailyRows: visibleTrendRows.dailyRows,
+        hourlyRows: visibleTrendRows.hourlyRows,
+        hourly: dataRange === 'today',
+      }),
+    [dataRange, visibleTrendRows],
+  );
+
+  const visibleMetricTrends = useMemo(
+    () =>
+      buildVisibleMetricTrends({
+        currentDailyRows: visibleTrendRows.dailyRows,
+        currentHourlyRows: visibleTrendRows.hourlyRows,
+        heatmapDailyRows: data.heatmapDailyUsage,
+        heatmapDays: data.heatmapDays,
+        hourlyApiRows: data.hourlyApiRows,
+        modelRows: data.modelRows,
+        toolRows: toolModelUsage,
+        selectedSources: selectedTools,
+        rangeDays,
+        hourly: dataRange === 'today',
+        availableFromDate: data.availableFromDate,
+      }),
+    [
+      data.availableFromDate,
+      data.heatmapDailyUsage,
+      data.heatmapDays,
+      data.hourlyApiRows,
+      data.modelRows,
+      dataRange,
+      rangeDays,
+      selectedTools,
+      toolModelUsage,
+      visibleTrendRows,
+    ],
+  );
+
   /** Keep the native tray window fitted to the rendered header and content. */
   useEffect(() => {
     const contentEl = contentRef.current;
@@ -104,7 +259,8 @@ export function TrayPopoverView() {
     const measure = () => {
       const header = headerRef.current?.offsetHeight ?? 0;
       const footer = footerRef.current?.offsetHeight ?? 0;
-      const natural = dialogOpen ? TRAY_PANEL_MAX_HEIGHT : header + contentEl.offsetHeight + footer;
+      const content = Math.max(contentEl.offsetHeight, contentEl.scrollHeight);
+      const natural = dialogOpen ? TRAY_PANEL_MAX_HEIGHT : header + content + footer;
       const clamped = Math.ceil(
         Math.min(Math.max(natural, TRAY_PANEL_MIN_HEIGHT), TRAY_PANEL_MAX_HEIGHT)
           + TRAY_PANEL_GUTTER * 2,
@@ -117,7 +273,9 @@ export function TrayPopoverView() {
     let frame = 0;
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(measure);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(measure);
+      });
     };
 
     const resizeObserver = new ResizeObserver(schedule);
@@ -130,22 +288,388 @@ export function TrayPopoverView() {
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
     };
-  }, [dialogOpen]);
+  }, [customizing, loading, error, visibility, dialogOpen, activityOpen]);
+
+  const metrics = useMemo(
+    () => {
+      const trendRows = dataRange === 'today'
+        ? visibleTrendRows.hourlyRows
+        : visibleTrendRows.dailyRows;
+      const trendValues = buildUsageMetricTrendValues(trendRows);
+      const trendPeriodLabel =
+        dataRange === 'today'
+          ? t('usage.range.todayHours')
+          : t('usage.range.lastDaysShort', { count: rangeDays });
+      const formatTokenMetric = (value: number) => formatTokens(value, undefined, locale);
+      const formatExactTokenMetric = (value: number) =>
+        Number.isFinite(value) ? Math.round(value).toLocaleString(locale) : '0';
+      const formatUsdMetric = (value: number) => formatUsd(value, locale);
+
+      const costLabel = t('usage.common.estimatedCost');
+      const totalLabel = t('usage.common.totalTokens');
+      const inputLabel = t('usage.common.inputTokens');
+      const outputLabel = t('usage.common.outputTokens');
+
+      return [
+        {
+          id: 'cost' as const,
+          label: costLabel,
+          value: visibleSummary.totalCostUsd,
+          trend: visibleMetricTrends.totalCostUsd,
+          trendDisplay: 'percent' as const,
+          format: formatUsdMetric,
+          exactFormat: formatUsdMetric,
+          trendValues: trendValues.costUsd,
+          trendLabel: t('desktop.tray.trendMetricLabel', { period: trendPeriodLabel, metric: costLabel }),
+        },
+        {
+          id: 'totalTokens' as const,
+          label: totalLabel,
+          value: visibleSummary.totalTokens,
+          trend: visibleMetricTrends.totalTokens,
+          trendDisplay: 'percent' as const,
+          format: formatTokenMetric,
+          exactFormat: formatExactTokenMetric,
+          trendValues: trendValues.totalTokens,
+          trendLabel: t('desktop.tray.trendMetricLabel', { period: trendPeriodLabel, metric: totalLabel }),
+        },
+        {
+          id: 'inputTokens' as const,
+          label: inputLabel,
+          value: visibleSummary.inputTokens,
+          trend: visibleMetricTrends.inputTokens,
+          trendDisplay: 'tokens' as const,
+          format: formatTokenMetric,
+          exactFormat: formatExactTokenMetric,
+          trendValues: trendValues.inputTokens,
+          trendLabel: t('desktop.tray.trendMetricLabel', { period: trendPeriodLabel, metric: inputLabel }),
+        },
+        {
+          id: 'outputTokens' as const,
+          label: outputLabel,
+          value: visibleSummary.outputTokens,
+          trend: visibleMetricTrends.outputTokens,
+          trendDisplay: 'tokens' as const,
+          format: formatTokenMetric,
+          exactFormat: formatExactTokenMetric,
+          trendValues: trendValues.outputTokens,
+          trendLabel: t('desktop.tray.trendMetricLabel', { period: trendPeriodLabel, metric: outputLabel }),
+        },
+      ] as const;
+    },
+    [
+      dataRange,
+      locale,
+      rangeDays,
+      t,
+      visibleMetricTrends,
+      visibleSummary,
+      visibleTrendRows,
+    ],
+  );
+
+  const topTools = useMemo(
+    () => availableTools
+      .filter(
+        (tool) =>
+          selectedTools.length === 0 || selectedTools.includes(tool.source),
+      )
+      .slice(0, 3)
+      .map((tool) => ({
+        id: tool.source,
+        label: sourceLabel(tool.source),
+        color: sourceColor(tool.source),
+        tokens: tool.tokens,
+        costUsd: tool.costUsd,
+      })),
+    [availableTools, selectedTools],
+  );
+
+  const topModels = useMemo(
+    () => {
+      if (selectedTools.length === 0) return distributions.models.slice(0, 3);
+
+      const selected = new Set(selectedTools);
+      const models = new Map<
+        string,
+        { tokens: number; costUsd: number; bySource: Map<string, number> }
+      >();
+      for (const tool of availableTools) {
+        if (!selected.has(tool.source)) continue;
+        for (const model of tool.models) {
+          const entry = models.get(model.model) ?? {
+            tokens: 0,
+            costUsd: 0,
+            bySource: new Map<string, number>(),
+          };
+          entry.tokens += model.tokens;
+          entry.costUsd += model.costUsd;
+          entry.bySource.set(
+            tool.source,
+            (entry.bySource.get(tool.source) ?? 0) + model.tokens,
+          );
+          models.set(model.model, entry);
+        }
+      }
+
+      return [...models.entries()]
+        .map(([model, usage]) => {
+          const dominantSource = [...usage.bySource.entries()].sort(
+            (a, b) => b[1] - a[1],
+          )[0]?.[0] ?? 'unknown';
+          return {
+            id: model,
+            label: model,
+            color: sourceColor(dominantSource),
+            tokens: usage.tokens,
+            costUsd: usage.costUsd,
+          };
+        })
+        .sort((a, b) => b.tokens - a.tokens)
+        .slice(0, 3);
+    },
+    [availableTools, distributions.models, selectedTools],
+  );
+
+  const modelProgressTotal = useMemo(() => {
+    if (selectedTools.length === 0) return visibleSummary.totalTokens;
+    const selected = new Set(selectedTools);
+    return availableTools.reduce(
+      (total, tool) => total + (selected.has(tool.source) ? tool.tokens : 0),
+      0,
+    );
+  }, [availableTools, selectedTools, visibleSummary.totalTokens]);
 
   return (
     <div className="tray-popover font-sans text-foreground" style={POPOVER_SHELL_STYLE}>
       <header
         ref={headerRef}
-        className="tray-popover__header flex items-center justify-between px-4 py-2"
+        className="tray-popover__header flex items-center justify-between gap-2 px-4 py-2"
       >
         <h1 className="min-w-0 flex-1 py-1 text-sm font-semibold text-foreground">{t('desktop.tray.overview')}</h1>
-        <ThemeToggle />
+        <div className="flex items-center gap-1.5">
+          <Tooltip closeDelay={80} delay={100}>
+            <Tooltip.Trigger>
+              <Button
+                aria-label={t(customizing ? 'desktop.tray.saveOverview' : 'desktop.tray.editOverview')}
+                aria-expanded={customizing}
+                aria-controls={customizationId}
+                className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+                isIconOnly
+                onPress={() => setCustomizing(open => !open)}
+                size="sm"
+                variant="tertiary"
+              >
+                {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
+              </Button>
+            </Tooltip.Trigger>
+            <Tooltip.Content placement="bottom"><p>{t(customizing ? 'desktop.tray.save' : 'desktop.tray.edit')}</p></Tooltip.Content>
+          </Tooltip>
+          <ThemeToggle />
+        </div>
       </header>
 
       <div className="tray-popover__body">
-        <div ref={contentRef} className="px-4 pb-4">
-          <SubscriptionUsageGrid className="mb-3 grid-cols-1 gap-2.5" summaryOnly />
-          <details onToggle={event => setActivityOpen(event.currentTarget.open)}><summary className="cursor-pointer text-xs text-muted focus-visible:outline-2 focus-visible:outline-accent">{t('experience.activity')}</summary>{activityOpen && <div className="pt-3"><AgentActivityList /></div>}</details>
+        <div ref={contentRef} className="flex flex-col gap-2.5 px-4 pb-4">
+          {customizing && (
+            <section
+              id={customizationId}
+              aria-label={t('desktop.tray.customizeRegion')}
+              className="rounded-2xl bg-surface p-3"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="text-sm font-medium">{t('desktop.tray.visibleModules')}</h2>
+                <button
+                  type="button"
+                  className="tray-overview-button text-xs text-accent-soft-foreground"
+                  onClick={reset}
+                >
+                  {t('desktop.tray.resetDefaults')}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                {TRAY_OVERVIEW_MODULES.map(({ id, labelKey }) => (
+                  <label
+                    key={id}
+                    className="flex cursor-pointer items-center gap-2 py-1.5 text-xs"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={visibility[id]}
+                      onChange={(event) => setEnabled(id, event.target.checked)}
+                    />
+                    {t(labelKey)}
+                  </label>
+                ))}
+              </div>
+              {saveFailed && (
+                <p role="status" className="mt-2 text-xs text-danger">
+                  {t('desktop.tray.saveFailed')}
+                </p>
+              )}
+            </section>
+          )}
+
+          {visibility.subscriptions && (
+            <SubscriptionUsageGrid className="grid-cols-1 gap-2.5" summaryOnly />
+          )}
+
+          {hasUsage && (
+            <div className="flex min-w-0 items-center gap-2">
+              <Tabs
+                className="w-fit shrink-0 text-center"
+                selectedKey={range}
+                onSelectionChange={(key) => {
+                  const next = String(key) as DashboardRange;
+                  if (next === range) return;
+                  setRange(next);
+                }}
+              >
+                <Tabs.ListContainer>
+                  <Tabs.List
+                    aria-label={t('usage.filter.timeRange')}
+                    className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:transition-none! *:data-[selected=true]:text-accent-foreground"
+                  >
+                    <Tabs.Tab className="transition-none!" id="today">
+                      <span className="text-xs font-normal">{t('usage.range.today')}</span>
+                      <Tabs.Indicator className="bg-accent transition-none!" />
+                    </Tabs.Tab>
+                    <Tabs.Tab className="transition-none!" id="last-7-days">
+                      <span className="text-xs font-normal">7D</span>
+                      <Tabs.Indicator className="bg-accent transition-none!" />
+                    </Tabs.Tab>
+                    <Tabs.Tab className="transition-none!" id="last-30-days">
+                      <span className="text-xs font-normal">30D</span>
+                      <Tabs.Indicator className="bg-accent transition-none!" />
+                    </Tabs.Tab>
+                    <Tabs.Tab className="transition-none!" id="last-90-days">
+                      <span className="text-xs font-normal">90D</span>
+                      <Tabs.Indicator className="bg-accent transition-none!" />
+                    </Tabs.Tab>
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+
+              <div className="flex min-h-8 min-w-0 shrink-0 items-center">
+                {availableTools.length > 0 ? (
+                  <ToolChannelSelect
+                    selectedTools={selectedTools}
+                    tools={availableTools}
+                    onChange={setSelectedTools}
+                  />
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          <div>
+            {!hasUsage ? (
+              !visibility.subscriptions && !visibility.activity ? (
+                <div className="py-4 text-center text-xs text-muted">
+                  <p>{t('desktop.tray.modulesHidden')}</p>
+                  <button
+                    type="button"
+                    className="tray-overview-button mt-2 text-accent-soft-foreground"
+                    onClick={reset}
+                  >
+                    {t('desktop.tray.restoreDefaults')}
+                  </button>
+                </div>
+              ) : null
+            ) : loading ? (
+              <div className="relative isolate">
+                <DashboardRangeSyncOverlay visible />
+                <TrayLoadingSkeleton visibility={visibility} />
+              </div>
+            ) : error ? (
+              <div className="flex items-center justify-center px-2 py-6 text-center text-xs text-muted">
+                {error}
+              </div>
+            ) : (
+              <div className="relative isolate grid gap-3.5">
+                <DashboardRangeSyncOverlay visible={refreshing} />
+                {metrics.some((metric) => visibility[metric.id]) && (
+                  <section aria-label={t('usage.page.overview')} className="grid grid-cols-2 gap-2.5">
+                    {metrics
+                      .filter((metric) => visibility[metric.id])
+                      .map((metric) => (
+                        <Card
+                          key={metric.id}
+                          className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+                        >
+                          <Card.Content className="grid h-full grid-rows-[1.25rem_1fr] content-start gap-3 p-0">
+                            <div className="flex h-5 min-w-0 items-center justify-between gap-2">
+                              <p className="min-w-0 truncate text-xs font-medium leading-5 text-muted">
+                                {metric.label}
+                              </p>
+                              <div className="flex h-5 shrink-0 items-center justify-end">
+                                {metric.trend ? (
+                                  <MetricTrend
+                                    display={metric.trendDisplay}
+                                    locale={locale}
+                                    trend={metric.trend}
+                                  />
+                                ) : null}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
+                              <AnimatedMetricValue
+                                exactFormat={metric.exactFormat}
+                                format={metric.format}
+                                label={metric.label}
+                                value={metric.value}
+                              />
+                              <MetricSparkline
+                                isIncrease={(metric.trend?.changeValue ?? 0) >= 0}
+                                label={metric.trendLabel}
+                                values={metric.trendValues}
+                              />
+                            </div>
+                          </Card.Content>
+                        </Card>
+                      ))}
+                  </section>
+                )}
+
+                {visibility.trend && (
+                  <DailyUsageTrendCard
+                    compact
+                    hourly={dataRange === 'today'}
+                    hourlyRows={visibleTrendRows.hourlyRows}
+                    rangeDays={rangeDays}
+                    rows={visibleTrendRows.dailyRows}
+                  />
+                )}
+
+                {visibility.tools && topTools.length > 0 && (
+                  <DistributionMiniCard
+                    locale={locale}
+                    rows={topTools}
+                    title={t('desktop.tray.topTools', { count: topTools.length })}
+                    totalTokens={visibleSummary.totalTokens}
+                  />
+                )}
+
+                {visibility.models && topModels.length > 0 && (
+                  <DistributionMiniCard
+                    locale={locale}
+                    rows={topModels}
+                    title={t('desktop.tray.topModels', { count: topModels.length })}
+                    totalTokens={modelProgressTotal}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          {visibility.activity && (
+            <details onToggle={event => setActivityOpen(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-xs text-muted focus-visible:outline-2 focus-visible:outline-accent">
+                {t('experience.activity')}
+              </summary>
+              {activityOpen && <div className="pt-3"><AgentActivityList /></div>}
+            </details>
+          )}
         </div>
       </div>
 
@@ -182,6 +706,80 @@ export function TrayPopoverView() {
   );
 }
 
+/** Preserve the tray's final content rhythm while the first dataset loads. */
+function TrayLoadingSkeleton({
+  visibility,
+}: {
+  visibility: TrayOverviewVisibility;
+}) {
+  const { t } = useTranslation();
+  const metricCount = [
+    visibility.cost,
+    visibility.totalTokens,
+    visibility.inputTokens,
+    visibility.outputTokens,
+  ].filter(Boolean).length;
+  return (
+    <div aria-label={t('usage.page.loading')} className="grid gap-3.5" role="status">
+      {metricCount > 0 && (
+        <section aria-hidden="true" className="grid grid-cols-2 gap-2.5">
+          {Array.from({ length: metricCount }, (_, index) => (
+            <Card
+              className="h-[5.5rem] min-h-[5.5rem] min-w-0 overflow-hidden rounded-2xl p-3"
+              key={index}
+            >
+              <Card.Content className="grid grid-rows-[auto_auto] content-start gap-4 p-0">
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton className="h-3 w-14 rounded-md" />
+                  <Skeleton className="h-5 w-12 rounded-full" />
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
+                  <Skeleton className="h-6 w-20 rounded-md" />
+                  <Skeleton className="h-6 w-16 justify-self-end rounded-md" />
+                </div>
+              </Card.Content>
+            </Card>
+          ))}
+        </section>
+      )}
+
+      {visibility.trend && (
+        <Card aria-hidden="true" className="overflow-hidden rounded-2xl p-3">
+          <Card.Header className="flex-row items-center justify-between">
+            <Skeleton className="h-4 w-20 rounded-md" />
+            <Skeleton className="h-6 w-24 rounded-lg" />
+          </Card.Header>
+          <Card.Content>
+            <Skeleton className="h-40 w-full rounded-xl" />
+          </Card.Content>
+        </Card>
+      )}
+
+      {Array.from(
+        { length: Number(visibility.tools) + Number(visibility.models) },
+        (_, index) => (
+          <Card aria-hidden="true" className="rounded-2xl" key={index}>
+            <Card.Header className="pb-0">
+              <Skeleton className="h-4 w-28 rounded-md" />
+            </Card.Header>
+            <Card.Content className="space-y-3 pt-4">
+              {Array.from({ length: 3 }, (_, row) => (
+                <div
+                  className="grid grid-cols-[1fr_5rem] items-center gap-3"
+                  key={row}
+                >
+                  <Skeleton className="h-4 w-28 rounded-md" />
+                  <Skeleton className="h-4 w-16 justify-self-end rounded-md" />
+                </div>
+              ))}
+            </Card.Content>
+          </Card>
+        ),
+      )}
+    </div>
+  );
+}
+
 function formatLastSyncTime(lastSyncAt: string | null, now: number, locale: SupportedLocale): string {
   if (!lastSyncAt) return translate(locale, 'desktop.tray.never');
   const date = new Date(lastSyncAt);
@@ -198,4 +796,189 @@ function formatLastSyncTime(lastSyncAt: string | null, now: number, locale: Supp
   return new Intl.DateTimeFormat(locale, {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(date);
+}
+
+function MetricTrend({
+  display,
+  locale,
+  trend,
+}: {
+  display: 'percent' | 'tokens';
+  locale: SupportedLocale;
+  trend: { changePct: number; changeValue: number };
+}) {
+  const { t } = useTranslation();
+  const isIncrease = trend.changeValue >= 0;
+  const label =
+    display === 'tokens'
+      ? `${isIncrease ? '+' : '−'}${formatTokens(Math.abs(trend.changeValue), undefined, locale)}`
+      : `${Math.abs(trend.changePct).toFixed(1)}%`;
+
+  return (
+    <Chip
+      aria-label={t(isIncrease ? 'usage.overview.increaseAria' : 'usage.overview.decreaseAria', { value: label })}
+      className="shrink-0"
+      color={isIncrease ? 'success' : 'danger'}
+      size="sm"
+      variant="soft"
+    >
+      <span aria-hidden="true">{isIncrease ? '↑' : '↓'}</span>
+      <Chip.Label className="tabular-nums">{label}</Chip.Label>
+    </Chip>
+  );
+}
+
+function AnimatedMetricValue({
+  exactFormat,
+  format,
+  label,
+  value,
+}: {
+  exactFormat: (value: number) => string;
+  format: (value: number) => string;
+  label: string;
+  value: number;
+}) {
+  const animatedValue = useAnimatedNumber(value);
+
+  return (
+    <span
+      aria-label={`${label} ${exactFormat(value)}`}
+      className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
+      title={exactFormat(value)}
+    >
+      {format(animatedValue)}
+    </span>
+  );
+}
+
+/** Compact, non-interactive trend cue for metric cards. */
+function MetricSparkline({
+  isIncrease,
+  label,
+  values,
+}: {
+  isIncrease: boolean;
+  label: string;
+  values: number[];
+}) {
+  const gradientId = useId().replace(/:/g, '');
+  const points = useMemo(
+    () => values.filter((value) => Number.isFinite(value)),
+    [values],
+  );
+
+  if (points.length < 2) {
+    return (
+      <div
+        aria-hidden="true"
+        className="h-6 w-16 justify-self-end"
+      />
+    );
+  }
+
+  const width = 64;
+  const height = 24;
+  const padding = 2;
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const stroke = isIncrease ? 'var(--chart-2)' : 'var(--chart-5)';
+  const path = points
+    .map((value, index) => {
+      const x =
+        padding +
+        (index / Math.max(points.length - 1, 1)) * (width - padding * 2);
+      const y =
+        height -
+        padding -
+        ((value - min) / span) * (height - padding * 2);
+      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    })
+    .join(' ');
+
+  return (
+    <div
+      aria-label={label}
+      className="pointer-events-none h-6 w-16 justify-self-end"
+      role="img"
+    >
+      <svg
+        aria-hidden="true"
+        className="h-full w-full overflow-visible"
+        viewBox={`0 0 ${width} ${height}`}
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={stroke} stopOpacity={0.24} />
+            <stop offset="100%" stopColor={stroke} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <path
+          d={`${path} L ${width - padding} ${height} L ${padding} ${height} Z`}
+          fill={`url(#${gradientId})`}
+        />
+        <path
+          d={path}
+          fill="none"
+          stroke={stroke}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.5"
+        />
+      </svg>
+    </div>
+  );
+}
+
+function DistributionMiniCard({
+  locale,
+  title,
+  rows,
+  totalTokens,
+}: {
+  locale: SupportedLocale;
+  title: string;
+  rows: Array<{ id: string; label: string; color: string; tokens: number; costUsd: number }>;
+  totalTokens: number;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Card className="h-fit min-w-0 self-start rounded-2xl p-3">
+      {/* Override Card.Content flex-1 so a stretched grid cell cannot inflate empty rows. */}
+      <Card.Content className="grid flex-none! gap-2.5 p-0">
+        <p className="text-xs font-medium text-muted">{title}</p>
+        {rows.map((row) => {
+          const pct = totalTokens > 0 ? (row.tokens / totalTokens) * 100 : 0;
+          return (
+            <div
+              className="grid grid-cols-[minmax(0,132px)_minmax(0,1fr)_auto] items-center gap-x-2"
+              key={row.id}
+            >
+              <span className="truncate text-xs font-medium text-foreground">
+                {row.label}
+              </span>
+              <ProgressBar
+                aria-label={t('desktop.tray.shareAria', { label: row.label, percent: pct.toFixed(1) })}
+                className="w-full"
+                maxValue={100}
+                size="sm"
+                value={pct}
+              >
+                <ProgressBar.Track className="h-2 rounded-full bg-surface-secondary">
+                  <ProgressBar.Fill
+                    className="rounded-full"
+                    style={{ backgroundColor: row.color }}
+                  />
+                </ProgressBar.Track>
+              </ProgressBar>
+              <span className="text-right text-xs font-semibold tabular-nums text-foreground">
+                {formatTokens(row.tokens, undefined, locale)}
+              </span>
+            </div>
+          );
+        })}
+      </Card.Content>
+    </Card>
+  );
 }

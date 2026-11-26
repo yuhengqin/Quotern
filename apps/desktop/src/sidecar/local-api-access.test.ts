@@ -20,5 +20,17 @@ test('pricing reference access stays scoped to the pricing endpoints and methods
     assert.equal(allowsLocalApiRequest(window, pricing, 'POST'), false);
   }
   assert.equal(allowsLocalApiRequest('reference-session-4', '/functions/tud-session-actions', 'POST'), true);
-  assert.equal(allowsLocalApiRequest('tray', '/functions/tud-usage-summary', 'GET'), true);
+  for (const path of [
+    '/functions/tud-usage-summary',
+    '/functions/tud-account-usage-summary',
+    '/functions/tud-usage-daily',
+    '/functions/tud-usage-hourly',
+    '/functions/tud-usage-model-breakdown',
+    '/functions/tud-agent/activity',
+  ]) {
+    assert.equal(allowsLocalApiRequest('tray', path, 'GET'), true);
+  }
+  assert.equal(allowsLocalApiRequest('tray', '/functions/tud-ensure-local-range', 'POST'), true);
+  assert.equal(allowsLocalApiRequest('tray', '/functions/tud-session-actions', 'POST'), false);
+  assert.equal(allowsLocalApiRequest('tray', '/functions/tud-local-admin/backup', 'GET'), false);
 });

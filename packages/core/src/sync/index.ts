@@ -14,7 +14,7 @@ import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
 import { retractTraeApiSnapshot, syncTraeApi } from './trae-api.js';
 import { TRAE_USAGE_COLLECTOR } from '../parsers/trae-account.js';
-import { parseTraeIncremental } from '../parsers/trae.js';
+import { parseTraeIncremental, TRAE_COLLECTOR_IDE } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
 import { parseDevecoIncremental } from '../parsers/deveco.js';
@@ -153,6 +153,7 @@ function hasCursorState(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value !== 'object') return true;
   for (const key in value as Record<string, unknown>) {
+    if (key === 'cursorVersion' || key === 'meteringVersion') continue;
     if (hasCursorState((value as Record<string, unknown>)[key])) return true;
   }
   return false;
@@ -334,11 +335,18 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     collectSince,
     opts?.cursorMinFetchIntervalMs ? 10 * 60_000 : 0,
   );
+  if (remote.ownsGlobal && cursors.trae?.seenHashes?.length) {
+    // replaceTraeSnapshot zeroes prior trae-ide buckets while API owns Global,
+    // so retaining stale local hashes would block restoration after an empty API logout.
+    const prefix = `${TRAE_COLLECTOR_IDE}:`;
+    cursors.trae.seenHashes = cursors.trae.seenHashes.filter((hash) => !hash.startsWith(prefix));
+  }
   const existingTrae = !remote.ownsGlobal ? await loadBucketsForRange(dataDir, collectSince) : [];
   const hasActiveApiGlobal = existingTrae.some(
     (b) => b.source === 'trae' && b.collector === TRAE_USAGE_COLLECTOR && (b.total_tokens > 0 || (b.reported_cost_usd ?? 0) > 0),
   );
   let globalLocalProcessed = false;
+  let globalLocalEvents = 0;
   const local = await syncSourceBuckets(
     dataDir,
     config,
@@ -347,15 +355,16 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
       const parsed = await parseTraeIncremental(c, statsSince, {
         dataDir,
         skipGlobal: remote.ownsGlobal,
-        resetGlobalCursor: !remote.ownsGlobal && hasActiveApiGlobal,
+        resetGlobalCursor: !remote.ownsGlobal && (hasActiveApiGlobal || remote.relinquishedGlobal === true),
       });
       globalLocalProcessed = Boolean(parsed.result.globalProcessed);
+      globalLocalEvents = parsed.result.globalEventsParsed ?? 0;
       return parsed;
     },
     { sharedCursors: cursors },
   );
   let retractions: QueueBucket[] = [];
-  if (!remote.ownsGlobal && hasActiveApiGlobal && globalLocalProcessed) {
+  if (!remote.ownsGlobal && hasActiveApiGlobal && globalLocalProcessed && globalLocalEvents > 0) {
     retractions = retractTraeApiSnapshot(existingTrae, collectSince);
     if (retractions.length > 0) await appendBuckets(dataDir, retractions);
   }

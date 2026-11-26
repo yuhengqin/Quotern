@@ -16,7 +16,7 @@ import type {
 import { dailyModelKey } from './daily-model-key.js';
 import { inTimeBounds, type UsageBounds } from './usage-window.js';
 import { normalizeProjectName } from './project-label.js';
-import { computeRowCost, computeTokens, roundCostUsd } from './pricing/index.js';
+import { computeRowCost, computeTokens, explainRowCost, roundCostUsd } from './pricing/index.js';
 import { ingestBucketKey } from './queue/keys.js';
 import {
   DEFAULT_STATS_TIMEZONE,
@@ -220,6 +220,7 @@ export function aggregateDaily(
     {
       tokens: number;
       costUsd: number;
+      unpricedTokens: number;
       inputTokens: number;
       outputTokens: number;
       cachedInputTokens: number;
@@ -239,15 +240,17 @@ export function aggregateDaily(
     if (date < fromDate || date > toDate || date < statsSinceDate || !inTimeBounds(row.hour_start, options)) continue;
 
     // 总 Token = 五类 total_tokens（与 main / 入库一致）；输入/输出另字段真实下发。
-    const tokens = computeTokens(row);
+    const rowCost = explainRowCost(row);
+    const tokens = rowCost.tokens;
     const inputTokens = row.input_tokens || 0;
     const outputTokens = row.output_tokens || 0;
-    const cost = computeRowCost(row);
+    const cost = rowCost.costUsd ?? 0;
     const day =
       byDay.get(date) ??
       {
         tokens: 0,
         costUsd: 0,
+        unpricedTokens: 0,
         inputTokens: 0,
         outputTokens: 0,
         cachedInputTokens: 0,
@@ -259,6 +262,7 @@ export function aggregateDaily(
       };
     day.tokens += tokens;
     day.costUsd += cost;
+    day.unpricedTokens += rowCost.unpricedTokens;
     day.inputTokens += inputTokens;
     day.outputTokens += outputTokens;
     day.cachedInputTokens += row.cached_input_tokens || 0;
@@ -293,6 +297,7 @@ export function aggregateDaily(
       date,
       tokens: v.tokens,
       costUsd: roundCostUsd(v.costUsd),
+      ...(v.unpricedTokens > 0 ? { unpricedTokens: v.unpricedTokens } : {}),
       inputTokens: v.inputTokens,
       outputTokens: v.outputTokens,
       cachedInputTokens: v.cachedInputTokens,
@@ -347,6 +352,7 @@ export function aggregateHourly(
       source: string;
       tokens: number;
       costUsd: number;
+      unpricedTokens: number;
       inputTokens: number;
       outputTokens: number;
       cachedInputTokens: number;
@@ -360,14 +366,16 @@ export function aggregateHourly(
 
     const source = row.source || 'unknown';
     const key = `${date}T${String(hour).padStart(2, '0')}|${source}`;
-    const tokens = computeTokens(row);
-    const cost = computeRowCost(row);
+    const rowCost = explainRowCost(row);
+    const tokens = rowCost.tokens;
+    const cost = rowCost.costUsd ?? 0;
     const existing = byHour.get(key) ?? {
       date,
       hour,
       source,
       tokens: 0,
       costUsd: 0,
+      unpricedTokens: 0,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
@@ -375,6 +383,7 @@ export function aggregateHourly(
     };
     existing.tokens += tokens;
     existing.costUsd += cost;
+    existing.unpricedTokens += rowCost.unpricedTokens;
     existing.inputTokens += row.input_tokens || 0;
     existing.outputTokens += row.output_tokens || 0;
     existing.cachedInputTokens += row.cached_input_tokens || 0;
@@ -387,8 +396,16 @@ export function aggregateHourly(
 
   const hours = Array.from(byHour.values())
     .map((h) => ({
-      ...h,
+      date: h.date,
+      hour: h.hour,
+      source: h.source,
+      tokens: h.tokens,
       costUsd: roundCostUsd(h.costUsd),
+      ...(h.unpricedTokens > 0 ? { unpricedTokens: h.unpricedTokens } : {}),
+      inputTokens: h.inputTokens,
+      outputTokens: h.outputTokens,
+      cachedInputTokens: h.cachedInputTokens,
+      localMetrics: h.localMetrics,
     }))
     .sort(
       (a, b) =>

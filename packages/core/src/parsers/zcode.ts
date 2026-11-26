@@ -387,6 +387,14 @@ export async function parseZcodeIncremental(
   cursors: CursorsFile,
   statsSince: string,
 ): Promise<{ result: ParseZcodeResult; cursors: CursorsFile }> {
+  const dbPath = zcodeDbPath();
+  if (!existsSync(dbPath)) {
+    return {
+      result: { buckets: [], eventsParsed: 0, filesProcessed: 0 },
+      cursors,
+    };
+  }
+
   const sinceMs = new Date(statsSince).getTime();
   const zcode = (cursors as CursorsFile & {
     zcode?: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
@@ -410,21 +418,15 @@ export async function parseZcodeIncremental(
     Object.keys(messageIndex).length >= LEGACY_ZCODE_MESSAGE_CAP;
   const bucketState: BucketAccumulator = new Map();
 
-  const dbPath = zcodeDbPath();
-  if (!existsSync(dbPath)) {
-    return {
-      result: { buckets: [], eventsParsed: 0, filesProcessed: 0 },
-      cursors,
-    };
-  }
-
   try {
     // Newer ZCode builds log usage in a dedicated model_usage table; fall
     // back to assistant-message JSON for older versions.
     const parsed = sqliteTableExists(dbPath, 'model_usage')
       ? parseFromUsageTable(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed)
       : parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed);
-    zcodeCursor.cursorVersion = ZCODE_CURSOR_VERSION;
+    if (Object.keys(messageIndex).length > 0) {
+      zcodeCursor.cursorVersion = ZCODE_CURSOR_VERSION;
+    }
     return {
       result: {
         buckets: bucketsFromState(bucketState, 'zcode'),

@@ -241,6 +241,9 @@ export function DailyUsageTrendCard({
             </ComposedChart>
           </ChartContainer>
         )}
+        {metric === 'cost' && chartRows.some((point) => (point.unpricedTokens ?? 0) > 0) && (
+          <p className="mt-2 text-[11px] text-muted">{t('usage.explorer.partial')}</p>
+        )}
       </Card.Content>
     </Card>
   );
@@ -258,6 +261,9 @@ function DailyTrendTooltip({
   const { t } = useTranslation();
   const point = payload?.[0]?.payload;
   if (!active || !point) return null;
+  const unpricedTokens = point.unpricedTokens ?? 0;
+  const costUnknown = point.totalTokens > 0 && unpricedTokens >= point.totalTokens && point.costUsd === 0;
+  const costPartial = unpricedTokens > 0 && !costUnknown;
 
   return (
     <div
@@ -273,9 +279,14 @@ function DailyTrendTooltip({
         <span className="font-semibold text-overlay-foreground tabular-nums">
           {metric === 'tokens'
             ? formatTokens(point.totalTokens)
-            : formatUsd(point.costUsd)}
+            : costUnknown
+              ? t('usage.common.unknown')
+              : formatUsd(point.costUsd)}
         </span>
       </div>
+      {metric === 'cost' && costPartial ? (
+        <p className="text-[11px] text-muted">{t('usage.overview.unpriced')}</p>
+      ) : null}
       {metric === 'tokens' ? (
         <div className="grid gap-1.5 text-muted">
           <DailyTooltipRow

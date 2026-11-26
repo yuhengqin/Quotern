@@ -442,4 +442,53 @@ test('syncTrae retracts API snapshot on sign-out only when local global SQLite i
     (await loadBucketsForRange(dir2, since)).reduce((s, r) => s + computeTokens(r), 0),
     100,
   );
+
+  // Separate check 1A: local DB missing chat_turn table must NOT retract 100 tokens / $1 API history on logout.
+  const dirMissingTable = await mkdtemp(join(tmpdir(), 'quotern-trae-no-table-'));
+  t.after(() => rm(dirMissingTable, { recursive: true, force: true }));
+  const cfgMissing = { deviceId: 'test', hostname: 'test-host', dataDir: dirMissingTable, statsSince: since, localCollectSince: since };
+  const brokenDb = join(dirMissingTable, 'broken-trae.db');
+  const dbObj = new DatabaseSync(brokenDb);
+  dbObj.exec('CREATE TABLE unrelated (id TEXT PRIMARY KEY)');
+  dbObj.close();
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      total: 1,
+      user_usage_group_by_sessions: [{ ...apiTurn, dollar_float: 1 }],
+    }),
+  );
+  await login(auth);
+  await syncTrae(dirMissingTable, cfgMissing);
+  await login(null);
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = brokenDb;
+  await syncTrae(dirMissingTable, cfgMissing);
+  const retainedBuckets = await loadBucketsForRange(dirMissingTable, since);
+  assert.equal(retainedBuckets.reduce((s, r) => s + computeTokens(r), 0), 100);
+  assert.equal(retainedBuckets.reduce((s, r) => s + computeRowCost(r), 0), 1);
+
+  // Separate check 1B: local 100 tokens -> login & sync empty API [] -> logout with readable SQLite restores 100 tokens.
+  delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  const dirEmptyApi = await mkdtemp(join(tmpdir(), 'quotern-trae-empty-api-'));
+  t.after(() => rm(dirEmptyApi, { recursive: true, force: true }));
+  const cfgEmpty = { deviceId: 'test', hostname: 'test-host', dataDir: dirEmptyApi, statsSince: since, localCollectSince: since };
+  await login(null);
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = dbPath;
+  await syncTrae(dirEmptyApi, cfgEmpty);
+  assert.equal(
+    (await loadBucketsForRange(dirEmptyApi, since)).reduce((s, r) => s + computeTokens(r), 0),
+    100,
+  );
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ total: 0, user_usage_group_by_sessions: [] }));
+  await login(auth);
+  await syncTrae(dirEmptyApi, cfgEmpty);
+  assert.equal(
+    (await loadBucketsForRange(dirEmptyApi, since)).reduce((s, r) => s + computeTokens(r), 0),
+    0,
+  );
+  await login(null);
+  await syncTrae(dirEmptyApi, cfgEmpty);
+  assert.equal(
+    (await loadBucketsForRange(dirEmptyApi, since)).reduce((s, r) => s + computeTokens(r), 0),
+    100,
+  );
 });

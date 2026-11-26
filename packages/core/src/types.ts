@@ -640,6 +640,7 @@ export interface DailyUsageRow {
   date: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   models: Record<string, number>;
   /** Optional for backward compatibility with older daily payloads. */
   projects?: DailyProjectUsage[];
@@ -670,6 +671,7 @@ export interface HourlyUsageRow {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;

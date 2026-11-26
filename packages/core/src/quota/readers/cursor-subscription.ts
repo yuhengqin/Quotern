@@ -303,6 +303,36 @@ export async function fetchCursorSubscription(
   };
 }
 
+async function verifyDiskCredentials(
+  options: CursorSubscriptionReadOptions,
+  expectedKey: string,
+): Promise<{ ok: true } | { ok: false; snapshot: CursorSubscriptionSnapshot }> {
+  try {
+    const currentCredentials = await readCursorCredentials(options);
+    const currentKey = cursorCredentialKey(currentCredentials);
+    if (currentKey !== expectedKey) {
+      lastSuccess = null;
+      lastCredentialKey = currentKey;
+      cacheGeneration += 1;
+      return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度') };
+    }
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof CursorCredentialError && (error.kind === 'not-installed' || error.kind === 'not-signed-in')) {
+      lastSuccess = null;
+      lastCredentialKey = null;
+      cacheGeneration += 1;
+      return {
+        ok: false,
+        snapshot: error.kind === 'not-installed'
+          ? unavailable('not-installed', '未检测到本机 Cursor')
+          : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor'),
+      };
+    }
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', '暂时无法读取 Cursor 订阅配额', true) };
+  }
+}
+
 async function fetchFreshCursorSubscription(
   credentials: CursorCredentials,
   key: string,
@@ -311,21 +341,11 @@ async function fetchFreshCursorSubscription(
 ): Promise<CursorSubscriptionSnapshot> {
   try {
     const snapshot = await fetchCursorSubscription(credentials);
-    let currentKey: string | null = null;
-    try {
-      const currentCredentials = await readCursorCredentials(options);
-      currentKey = cursorCredentialKey(currentCredentials);
-    } catch {
-      currentKey = null;
-    }
-    if (generation !== cacheGeneration || key !== lastCredentialKey || currentKey !== key) {
-      if (currentKey && currentKey !== lastCredentialKey) {
-        lastSuccess = null;
-        lastCredentialKey = currentKey;
-        cacheGeneration += 1;
-      }
+    if (generation !== cacheGeneration || key !== lastCredentialKey) {
       return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
     }
+    const verified = await verifyDiskCredentials(options, key);
+    if (!verified.ok) return verified.snapshot;
     if (snapshot.status === 'ready') {
       markQuotaIdentity(snapshot, credentials);
       lastSuccess = snapshot;
@@ -337,6 +357,8 @@ async function fetchFreshCursorSubscription(
     if (generation !== cacheGeneration || key !== lastCredentialKey) {
       return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
     }
+    const verified = await verifyDiskCredentials(options, key);
+    if (!verified.ok) return verified.snapshot;
     return staleFallback('暂时无法读取 Cursor 订阅配额', true);
   }
 }

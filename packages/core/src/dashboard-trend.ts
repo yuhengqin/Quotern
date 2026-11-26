@@ -13,6 +13,7 @@ export interface UsageTrendDailyBucket {
   outputTokens: number;
   totalTokens: number;
   costUsd: number;
+  unpricedTokens?: number;
 }
 
 export interface UsageTrendHourlyBucket {
@@ -23,6 +24,7 @@ export interface UsageTrendHourlyBucket {
   outputTokens: number;
   totalTokens: number;
   costUsd: number;
+  unpricedTokens?: number;
 }
 
 export interface UsageTrendChartPoint {
@@ -36,6 +38,7 @@ export interface UsageTrendChartPoint {
   otherTokens: number;
   totalTokens: number;
   costUsd: number;
+  unpricedTokens?: number;
 }
 
 /** Metric-card fields shared by daily and hourly dashboard buckets. */
@@ -93,6 +96,7 @@ export function buildUsageTrendChartRows({
           outputTokens: row.outputTokens,
           totalTokens: row.totalTokens,
           costUsd: row.costUsd,
+          ...(row.unpricedTokens ? { unpricedTokens: row.unpricedTokens } : {}),
         }),
       );
   }
@@ -106,6 +110,7 @@ export function buildUsageTrendChartRows({
       outputTokens: row.outputTokens,
       totalTokens: row.totalTokens,
       costUsd: row.costUsd,
+      ...(row.unpricedTokens ? { unpricedTokens: row.unpricedTokens } : {}),
     }),
   );
 }

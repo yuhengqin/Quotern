@@ -349,6 +349,7 @@ export async function parseCodexIncremental(
     }
     let tokenCountSeen = sameInode && !truncated ? (prev.tokenCountSeen ?? 0) : 0;
     let countedHash = sameInode && !truncated ? (prev?.countedHash ?? '') : '';
+    let hasValidCountedHash = startOffset === 0 || tokenCountSeen === 0 || Boolean(countedHash);
     const prevTotalMap = new Map<string, TokenUsage>(
       sameInode && !truncated && prev?.prevTotal
         ? Object.entries(prev.prevTotal).map(([k, v]) => [k, v as TokenUsage])
@@ -377,22 +378,36 @@ export async function parseCodexIncremental(
         ? (readModel(prev?.lastModel) ?? 'unknown')
         : 'unknown';
     let serviceTier: RequestPricingFact['serviceTier'] = startOffset > 0 ? prev?.serviceTier : undefined;
+    const needPrefixHash =
+      sameInode && !truncated && startOffset > 0 && (prev?.tokenCountSeen ?? 0) > 0 && !prev?.countedHash;
     if (
       sameInode &&
       !truncated &&
       startOffset > 0 &&
-      (!readModel(prev?.lastModel) || prev?.serviceTier === undefined)
+      (!readModel(prev?.lastModel) || prev?.serviceTier === undefined || needPrefixHash)
     ) {
       const prefix = createCodexLineReader(filePath, 0);
+      let prefixSeen = 0;
+      let prefixHash = '';
       for await (const line of prefix) {
         if (prefix.nextOffset > startOffset) break;
+        const trimmed = line.trim();
+        if (!trimmed) continue;
         try {
-          const event = JSON.parse(line) as Record<string, unknown>;
+          const event = JSON.parse(trimmed) as Record<string, unknown>;
           turnContextModel = modelFromRolloutEvent(event) ?? turnContextModel;
           serviceTier = serviceTierFromEvent(event, serviceTier);
+          if (needPrefixHash && extractTokenCount(event)?.info) {
+            prefixHash = stepTokenCountHash(prefixHash, trimmed);
+            prefixSeen += 1;
+          }
         } catch { /* malformed row */ }
       }
       serviceTier ??= 'unknown';
+      if (needPrefixHash && prefixSeen === prev!.tokenCountSeen) {
+        countedHash = prefixHash;
+        hasValidCountedHash = true;
+      }
     }
     let sessionUuid: string | null = meta.sessionId;
     // On replay reconstruct response ordering from the file, rather than
@@ -489,7 +504,7 @@ export async function parseCodexIncremental(
 
       const isReplayedHistory = tokenCountSeen < replayTokenCountToSkip;
       tokenCountSeen += 1;
-      countedHash = stepTokenCountHash(countedHash, line.trim());
+      if (hasValidCountedHash) countedHash = stepTokenCountHash(countedHash, line.trim());
 
       const snapshot = totalUsage
         ? [
@@ -631,7 +646,7 @@ export async function parseCodexIncremental(
       inode,
       offset: reader.nextOffset,
       tokenCountSeen,
-      ...(countedHash ? { countedHash } : {}),
+      ...(hasValidCountedHash && countedHash ? { countedHash } : {}),
       lastUsageSnapshot,
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,

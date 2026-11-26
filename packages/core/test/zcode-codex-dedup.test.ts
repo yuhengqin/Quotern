@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +7,9 @@ import test from 'node:test';
 
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 import { parseZcodeIncremental } from '../src/parsers/zcode.js';
+import { computeTokens } from '../src/pricing/index.js';
+import { loadBucketsForRange } from '../src/queue/index.js';
+import { syncZcode } from '../src/sync/index.js';
 
 function zstdFrame(text: string): Buffer {
   const bytes = Buffer.from(text);
@@ -244,6 +247,128 @@ test('Codex counts new events when a no-sessionId file is replaced at the same p
 
     const idle = await parseCodexIncremental(replaced.cursors, '2026-01-01T00:00:00Z');
     assert.equal(sumTokens(idle.result.buckets), 0);
+  } finally {
+    for (const key of keys) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('syncZcode does not double-count 10 tokens when DB is temporarily unavailable on first round after cursor reset', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-zcode-empty-reset-'));
+  const previousZcodeHome = process.env.ZCODE_HOME;
+  try {
+    const dbDir = join(root, 'zcode', 'cli', 'db');
+    const dataDir = join(root, 'data');
+    await mkdir(dbDir, { recursive: true });
+    await mkdir(dataDir, { recursive: true });
+    const dbFile = join(dbDir, 'db.sqlite');
+    const hiddenDbFile = join(dbDir, 'db.sqlite.offline');
+    const db = new DatabaseSync(dbFile);
+    db.exec(`
+      CREATE TABLE message (id TEXT PRIMARY KEY, data TEXT);
+      CREATE TABLE model_usage (
+        id TEXT PRIMARY KEY, session_id TEXT, assistant_message_id TEXT, model_id TEXT,
+        started_at INTEGER, completed_at INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+        reasoning_tokens INTEGER, cache_creation_input_tokens INTEGER, cache_read_input_tokens INTEGER,
+        computed_total_tokens INTEGER
+      );
+    `);
+    const ts = Date.parse('2026-10-01T10:00:00Z');
+    db.prepare('INSERT INTO model_usage VALUES (?, ?, NULL, ?, ?, ?, 6, 4, 0, 0, 0, 10)')
+      .run('u-1', 's-1', 'glm-4.7', ts, ts);
+    db.close();
+
+    process.env.ZCODE_HOME = join(root, 'zcode');
+    const since = '2026-01-01T00:00:00Z';
+    const cfg = { deviceId: 'test', hostname: 'test-host', dataDir, statsSince: since, localCollectSince: since };
+
+    await syncZcode(dataDir, cfg);
+    assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 10);
+
+    // Clear cursors.json while DB is temporarily missing, sync once, then restore DB and sync again: must remain 10 (not 20).
+    await rm(join(dataDir, 'cursors.json'), { force: true });
+    await rename(dbFile, hiddenDbFile);
+    await syncZcode(dataDir, cfg);
+    await rename(hiddenDbFile, dbFile);
+    await syncZcode(dataDir, cfg);
+
+    assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 10);
+  } finally {
+    if (previousZcodeHome === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = previousZcodeHome;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Codex upgrading from legacy cursor without countedHash avoids double-counting after tail append and compression', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-codex-legacy-tail-zst-'));
+  const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'AI_USAGE_CODEX_HOME'] as const;
+  const savedEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  process.env.CODEX_HOME = join(root, '.codex');
+  delete process.env.AI_USAGE_CODEX_HOME;
+
+  const sumTokens = (buckets: Array<{ total_tokens: number }>) =>
+    buckets.reduce((sum, bucket) => sum + bucket.total_tokens, 0);
+
+  try {
+    const sessionsDir = join(root, '.codex', 'sessions');
+    await mkdir(sessionsDir, { recursive: true });
+    const filePath = join(sessionsDir, 'legacy-anon.jsonl');
+    const line1 = JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-10-01T10:00:00Z',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 7, output_tokens: 3 } } },
+    }) + '\n';
+    await writeFile(filePath, line1, 'utf8');
+    const st = await stat(filePath);
+
+    // Seed pre-countedHash legacy cursor after ingesting line1 (10 tokens).
+    const legacyCursor = {
+      codex: {
+        meteringVersion: 2 as const,
+        seenHashes: [],
+        sessionIndex: {},
+        files: {
+          [filePath]: {
+            encoding: 'jsonl' as const,
+            physicalSize: st.size,
+            mtimeMs: st.mtimeMs,
+            inode: st.ino,
+            offset: Buffer.byteLength(line1, 'utf8'),
+            tokenCountSeen: 1,
+            prevTotal: {},
+            lastModel: 'gpt-5.4',
+            meta: {
+              sessionId: null,
+              forkedFromId: null,
+              sessionProject: 'unknown',
+              tokenCountRecords: 1,
+              size: st.size,
+            },
+          },
+        },
+      },
+    };
+
+    const line2 = JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-10-01T10:30:00Z',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 14, output_tokens: 6 } } },
+    }) + '\n';
+    await appendFile(filePath, line2, 'utf8');
+
+    const tailRound = await parseCodexIncremental(legacyCursor, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(tailRound.result.buckets), 20);
+
+    await writeFile(`${filePath}.zst`, zstdFrame(line1 + line2));
+    await rm(filePath);
+    const compressedRound = await parseCodexIncremental(tailRound.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(compressedRound.result.buckets), 0);
   } finally {
     for (const key of keys) {
       if (savedEnv[key] === undefined) delete process.env[key];

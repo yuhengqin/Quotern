@@ -247,6 +247,7 @@ export function buildFilledHourlyForDate(
   type HourAgg = {
     tokens: number;
     costUsd: number;
+    unpricedTokens: number;
     inputTokens: number;
     outputTokens: number;
     cachedInputTokens: number;
@@ -261,12 +262,14 @@ export function buildFilledHourlyForDate(
     const existing = byHour.get(hour) ?? {
       tokens: 0,
       costUsd: 0,
+      unpricedTokens: 0,
       inputTokens: 0,
       outputTokens: 0,
       cachedInputTokens: 0,
     };
     existing.tokens += row.tokens;
     existing.costUsd += row.costUsd;
+    existing.unpricedTokens += row.unpricedTokens ?? 0;
     existing.inputTokens += row.inputTokens;
     existing.outputTokens += row.outputTokens;
     existing.cachedInputTokens += row.cachedInputTokens;
@@ -304,6 +307,7 @@ export function buildFilledHourlyForDate(
       outputTokens,
       totalTokens: api.tokens > 0 ? api.tokens : inputTokens + outputTokens + cachedInputTokens,
       costUsd: api.costUsd,
+      ...(api.unpricedTokens > 0 ? { unpricedTokens: api.unpricedTokens } : {}),
       durationMinutes: 0,
       ...(api.requestCount !== undefined ? { requestCount: api.requestCount } : {}),
       ...(api.knownRequestCount !== undefined
@@ -573,6 +577,7 @@ function normalizeDailyRow(
     // 总 Token 用 API 五类之和；有真实 I/O 时输入/输出可小于总（cache 等不进两卡）。
     totalTokens: row.tokens,
     costUsd: roundCurrency(row.costUsd),
+    ...(row.unpricedTokens && row.unpricedTokens > 0 ? { unpricedTokens: row.unpricedTokens } : {}),
     durationMinutes,
     ...(row.localMetrics
       ? {

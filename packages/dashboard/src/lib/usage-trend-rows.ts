@@ -76,6 +76,11 @@ function emptyDailyRow(date: string): DashboardDailyUsageRow {
 
 function trendPointToDailyRow(point: UsageTrendPoint): DashboardDailyUsageRow {
   const costUsd = point.knownCostUsd;
+  const unpricedTokens = point.unpricedTokens > 0
+    ? point.unpricedTokens
+    : point.tokens > 0 && point.costUsd === null
+      ? point.tokens
+      : 0;
   return {
     day: weekdayForDate(point.key),
     date: point.key,
@@ -87,6 +92,7 @@ function trendPointToDailyRow(point: UsageTrendPoint): DashboardDailyUsageRow {
     outputTokens: point.outputTokens,
     totalTokens: point.tokens,
     costUsd,
+    ...(unpricedTokens > 0 ? { unpricedTokens } : {}),
     durationMinutes: 0,
   };
 }
@@ -97,6 +103,9 @@ function trendPointToHourlyRow(
   point: UsageTrendPoint | undefined,
   hourLabel = DASHBOARD_HOURS[hour] ?? String(hour).padStart(2, '0'),
 ): DashboardHourlyUsageRow {
+  const unpricedTokens = point
+    ? (point.unpricedTokens > 0 ? point.unpricedTokens : point.tokens > 0 && point.costUsd === null ? point.tokens : 0)
+    : 0;
   return {
     day: weekdayForDate(date),
     hour,
@@ -106,6 +115,7 @@ function trendPointToHourlyRow(
     outputTokens: point?.outputTokens ?? 0,
     totalTokens: point?.tokens ?? 0,
     costUsd: point?.knownCostUsd ?? 0,
+    ...(unpricedTokens > 0 ? { unpricedTokens } : {}),
     durationMinutes: 0,
   };
 }

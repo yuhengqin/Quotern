@@ -41,7 +41,7 @@ export function replaceTraeSnapshot(existing: QueueBucket[], fresh: QueueBucket[
 
 type TraeSyncState = { identity?: string; attemptIdentity: string; since: string; attemptedAt: number };
 
-export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0): Promise<{ ownsGlobal: boolean; result: SyncResult }> {
+export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0): Promise<{ ownsGlobal: boolean; relinquishedGlobal?: boolean; result: SyncResult }> {
   const result: SyncResult = { source: 'trae', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [] };
   // Kept outside parser cursors: range backfills clear cursors.json.
   const statePath = join(dataDir, 'trae-usage-state.json');
@@ -57,11 +57,12 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
   try {
     const account = await readTraeAccount();
     if (!account) {
-      if (previous?.identity) {
+      const relinquishedGlobal = Boolean(previous?.identity);
+      if (relinquishedGlobal) {
         await saveState({ attemptIdentity: '', since: statsSince, attemptedAt: Date.now() });
       }
       result.error = 'Trae 国际版未登录，请打开 Trae 后登录；官网用量与数据库密钥无关。';
-      return { ownsGlobal: false, result };
+      return { ownsGlobal: false, ...(relinquishedGlobal ? { relinquishedGlobal: true } : {}), result };
     }
     ownsGlobal = previous?.identity === account.identity;
     if (previous?.attemptIdentity === account.identity && previous.since === statsSince && Date.now() - previous.attemptedAt < minIntervalMs) {

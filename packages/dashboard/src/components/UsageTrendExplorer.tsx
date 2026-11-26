@@ -200,7 +200,17 @@ function TrendChartBody({ variant, data, error, singleDay, ticks, metric, groupi
                 <p>{t('usage.explorer.reportedPeriod', { range: point?.tooltipLabel ?? String(label) })}</p>
                 {point?.partialWeek && <p className="mt-1 text-xs text-muted">{t('usage.explorer.partialWeek')}</p>}
               </div>;
-            } : undefined} formatter={(value, name) => [metric === 'cost' ? formatUsd(Number(value)) : formatTokens(Number(value)), chart.config[String(name)]?.label ?? name]} contentStyle={{ background: 'var(--overlay)', color: 'var(--overlay-foreground)', borderRadius: 10, border: 0 }} />
+            } : undefined} formatter={(value, name, item) => {
+              const key = String(name);
+              const label = chart.config[key]?.label ?? name;
+              if (metric === 'cost') {
+                const payload = (item as { payload?: Record<string, string | number | boolean> } | undefined)?.payload;
+                const isUnknown = key === 'cost' ? Boolean(payload?.costUnknown) : Boolean(payload?.[`${key}_unknown`]);
+                if (isUnknown) return [t('usage.common.unknown'), label];
+                return [formatUsd(Number(value)), label];
+              }
+              return [formatTokens(Number(value)), label];
+            }} contentStyle={{ background: 'var(--overlay)', color: 'var(--overlay-foreground)', borderRadius: 10, border: 0 }} />
             {chart.keys.map(key => metric === 'cost' && grouping === 'models' ? <Area key={key} type="monotone" dataKey={key} stackId="models" stroke={`var(--color-${key})`} fill={`var(--color-${key})`} fillOpacity={0.6} isAnimationActive={false} />
               : variant === 'usage' && metric === 'tokens' ? <Bar key={key} dataKey={key} fill={`var(--color-${key})`} stackId="tokens" maxBarSize={32} isAnimationActive={false} />
                 : <Area key={key} type="monotone" dataKey={key} stroke={`var(--color-${key})`} fill={`url(#${gradientId}-${key})`} dot={chart.rows.length === 1 ? { r: 4 } : false} strokeWidth={2} isAnimationActive={false} />)}
@@ -251,9 +261,30 @@ function projectChart(data: UsageTrend, metric: 'tokens' | 'cost', detail: boole
   } else { keys = ['cost']; config.cost = { label: t('usage.common.cost'), color: chartColor(4) }; }
   const rows = data.points.map(point => {
     const { axisLabel: label, tooltipLabel, partialWeek } = formatTrendPointLabels(point, data.granularity, singleDay);
-    const values: Record<string, string | number | boolean> = { label, tooltipLabel, partialWeek, tokens: point.tokens, inputTokens: point.inputTokens, cacheReadTokens: point.cacheReadTokens, outputTokens: point.outputTokens, otherTokens: point.cacheWriteTokens + point.reasoningTokens, cost: point.knownCostUsd };
-    modelNames.forEach((model, i) => { values[`m${i}`] = point.models[model]?.knownCostUsd ?? 0; });
-    values.other = Object.entries(point.models).reduce((sum, [model, value]) => sum + (modelNames.includes(model) ? 0 : value.knownCostUsd), 0);
+    const isUnknownValue = (v: { tokens: number; unpricedTokens: number; costUsd: number | null; knownCostUsd: number } | undefined) =>
+      Boolean(v && v.tokens > 0 && (v.unpricedTokens >= v.tokens || (v.costUsd === null && v.knownCostUsd === 0)));
+    const values: Record<string, string | number | boolean> = {
+      label,
+      tooltipLabel,
+      partialWeek,
+      tokens: point.tokens,
+      inputTokens: point.inputTokens,
+      cacheReadTokens: point.cacheReadTokens,
+      outputTokens: point.outputTokens,
+      otherTokens: point.cacheWriteTokens + point.reasoningTokens,
+      cost: point.knownCostUsd,
+      costUnknown: isUnknownValue(point),
+    };
+    modelNames.forEach((model, i) => {
+      const mVal = point.models[model];
+      values[`m${i}`] = mVal?.knownCostUsd ?? 0;
+      if (isUnknownValue(mVal)) values[`m${i}_unknown`] = true;
+    });
+    const otherModels = Object.entries(point.models).filter(([model]) => !modelNames.includes(model));
+    values.other = otherModels.reduce((sum, [, value]) => sum + value.knownCostUsd, 0);
+    const otherTokens = otherModels.reduce((sum, [, value]) => sum + value.tokens, 0);
+    const otherUnpriced = otherModels.reduce((sum, [, value]) => sum + value.unpricedTokens, 0);
+    if (otherTokens > 0 && otherUnpriced >= otherTokens && values.other === 0) values.other_unknown = true;
     return values;
   });
   return { config, keys, rows };

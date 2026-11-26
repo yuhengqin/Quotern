@@ -373,7 +373,62 @@ async function main() {
   await until(() => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用未知"]\'))'), 'Tray filtered view displays unknown cost instead of $0 for 12 unpriced tokens');
   assert.equal(await tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $0"]\'))'), false, 'filtered Tray view must never display $0 for unpriced tokens');
 
-  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, and Tray unknown cost.');
+  // 9. Tray shows partial-cost indicator alongside known subtotal ($1 + 12 unpriced tokens) and chart notice
+  store.apply([
+    { ...rows[0], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
+    { ...rows[1], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
+    {
+      source: 'codex',
+      model: 'unpriced-regression-model',
+      project: 'Demo',
+      hour_start: hourIso,
+      input_tokens: 0,
+      output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 0,
+      conversation_count: 0,
+    },
+    rows[0],
+    {
+      source: 'claude',
+      model: 'unpriced-regression-model',
+      project: 'Demo',
+      hour_start: hourIso,
+      input_tokens: 7,
+      output_tokens: 5,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 12,
+      conversation_count: 1,
+    },
+  ]);
+  await panel.loadURL(panel.webContents.getURL());
+  await panel.webContents.insertCSS('*, *::before, *::after { animation-duration: 0s !important; transition: none !important; }');
+  await until(() => tray.evaluate('Boolean(document.querySelector(\'[aria-label="总 Token 112"]\'))'), 'Tray loads mixed priced + unpriced rows');
+  await tray.click('document.querySelector("button[aria-haspopup=listbox]")');
+  await until(() => tray.evaluate('Boolean(document.querySelector("[role=option]"))'), 'Tray dropdown opens for mixed claude filter');
+  await tray.click('[...document.querySelectorAll("[role=option]")].find(el => el.textContent.toLowerCase().includes("claude"))');
+  await tray.key('Escape');
+  await until(
+    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $1 · 部分用量未计价"]\'))'),
+    'Tray filtered view marks partial unpriced cost alongside $1 subtotal',
+  );
+  assert.equal(
+    await tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $1"]\'))'),
+    false,
+    'must never expose bare "预估费用 $1" aria-label when 12 tokens are unpriced',
+  );
+  assert.ok(await tray.evaluate('document.body.innerText.includes("部分用量未计价")'));
+  await tray.click('[...document.querySelectorAll(\'[role="tab"]\')].find(el => el.textContent.trim() === "费用")');
+  await until(
+    () => tray.evaluate('document.body.innerText.includes("部分用量未计价；费用显示已知小计")'),
+    'Tray cost chart displays partial unpriced footnote',
+  );
+
+  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, Tray unknown cost, and Tray partial-unpriced cost.');
   for (const client of clients) assert.deepEqual(client.errors, []);
 }
 

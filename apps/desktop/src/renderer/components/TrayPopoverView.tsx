@@ -374,6 +374,12 @@ export function TrayPopoverView() {
           label: costLabel,
           value: costValue,
           trend: showCostTrend ? visibleMetricTrends.totalCostUsd : null,
+          badge: !costLoading && !costUnavailable && !costUnknown && costHasUnpriced
+            ? t('usage.overview.unpriced')
+            : null,
+          ariaLabel: !costLoading && !costUnavailable && !costUnknown && costHasUnpriced
+            ? `${costLabel} ${formatUsdMetric(costValue)} · ${t('usage.overview.unpriced')}`
+            : undefined,
           trendDisplay: 'percent' as const,
           format: formatUsdMetric,
           exactFormat: formatUsdMetric,
@@ -385,6 +391,8 @@ export function TrayPopoverView() {
           label: totalLabel,
           value: visibleSummary.totalTokens,
           trend: visibleMetricTrends.totalTokens,
+          badge: null as string | null,
+          ariaLabel: undefined as string | undefined,
           trendDisplay: 'percent' as const,
           format: formatTokenMetric,
           exactFormat: formatExactTokenMetric,
@@ -396,6 +404,8 @@ export function TrayPopoverView() {
           label: inputLabel,
           value: visibleSummary.inputTokens,
           trend: visibleMetricTrends.inputTokens,
+          badge: null as string | null,
+          ariaLabel: undefined as string | undefined,
           trendDisplay: 'tokens' as const,
           format: formatTokenMetric,
           exactFormat: formatExactTokenMetric,
@@ -407,6 +417,8 @@ export function TrayPopoverView() {
           label: outputLabel,
           value: visibleSummary.outputTokens,
           trend: visibleMetricTrends.outputTokens,
+          badge: null as string | null,
+          ariaLabel: undefined as string | undefined,
           trendDisplay: 'tokens' as const,
           format: formatTokenMetric,
           exactFormat: formatExactTokenMetric,
@@ -416,6 +428,10 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
+      costHasUnpriced,
+      costLoading,
+      costUnavailable,
+      costUnknown,
       costValue,
       dataRange,
       locale,
@@ -669,6 +685,10 @@ export function TrayPopoverView() {
                                     locale={locale}
                                     trend={metric.trend}
                                   />
+                                ) : metric.badge ? (
+                                  <span className="truncate text-[10px] leading-4 text-muted">
+                                    {metric.badge}
+                                  </span>
                                 ) : null}
                               </div>
                             </div>
@@ -687,6 +707,7 @@ export function TrayPopoverView() {
                                 </div>
                               ) : (
                                 <AnimatedMetricValue
+                                  ariaLabel={metric.ariaLabel}
                                   exactFormat={metric.exactFormat}
                                   format={metric.format}
                                   label={metric.label}
@@ -903,23 +924,26 @@ function MetricTrend({
 }
 
 function AnimatedMetricValue({
+  ariaLabel,
   exactFormat,
   format,
   label,
   value,
 }: {
+  ariaLabel?: string;
   exactFormat: (value: number) => string;
   format: (value: number) => string;
   label: string;
   value: number;
 }) {
   const animatedValue = useAnimatedNumber(value);
+  const fullLabel = ariaLabel ?? `${label} ${exactFormat(value)}`;
 
   return (
     <span
-      aria-label={`${label} ${exactFormat(value)}`}
+      aria-label={fullLabel}
       className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
-      title={exactFormat(value)}
+      title={fullLabel}
     >
       {format(animatedValue)}
     </span>

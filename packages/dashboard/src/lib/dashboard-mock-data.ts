@@ -126,6 +126,7 @@ export interface DashboardHourlyUsageRow {
   outputTokens: number;
   totalTokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   durationMinutes: number;
   /** From API `localMetrics.requestCount`; null when incomplete. */
   requestCount?: number | null;
@@ -144,6 +145,7 @@ export interface DashboardDailyUsageRow {
   outputTokens: number;
   totalTokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   durationMinutes: number;
   /** From API `localMetrics.requestCount`; null when incomplete. */
   requestCount?: number | null;

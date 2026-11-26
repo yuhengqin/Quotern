@@ -12,6 +12,7 @@ import {
   mapCursorPeriodUsage,
 } from '../src/quota/shared/cursor-subscription.js';
 import { fetchCursorSubscription, readCursorSubscription, configureCursorSubscriptionReader } from '../src/quota/readers/cursor-subscription.js';
+import { quotaIdentity } from '../src/quota/readers/quota-identity.js';
 import { normalizeQuotaSnapshot } from '../src/quota/shared/quota-analysis.js';
 
 test('Cursor weekly included usage detection and period mapping', () => {
@@ -295,4 +296,26 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
   const signedOut = await readCursorSubscription();
   assert.equal(signedOut.status, 'not-signed-in');
   assert.equal(signedOut.cursorModels, null);
+
+  // Mid-flight switch A -> B while request fails with HTTP 500 must NEVER return A's 62% as stale or carry A's identity.
+  writeToken(jwtA);
+  const primedA = await readCursorSubscription({ forceRefresh: true });
+  assert.equal(primedA.cursorModels?.usedPercent, 62);
+  assert.ok(quotaIdentity(primedA));
+
+  // Switch during HTTP 500 response inside request handler.
+  failB = false;
+  const origListeners = server.listeners('request').slice();
+  server.removeAllListeners('request');
+  server.on('request', (_req, res) => {
+    writeToken(jwtB);
+    res.writeHead(500).end();
+  });
+  const midFlightFailed = await readCursorSubscription({ forceRefresh: true });
+  server.removeAllListeners('request');
+  for (const listener of origListeners) server.on('request', listener as (...args: unknown[]) => void);
+  assert.equal(midFlightFailed.status, 'temporarily-unavailable');
+  assert.equal(midFlightFailed.stale, false);
+  assert.equal(midFlightFailed.cursorModels, null);
+  assert.equal(quotaIdentity(midFlightFailed), null);
 });

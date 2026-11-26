@@ -92,7 +92,8 @@ function parseTurnsFromPlainDb(
   sinceMs: number,
   seenHashes: Set<string>,
   bucketState: BucketAccumulator,
-): number {
+  resetCollectorHashes = false,
+): { eventsParsed: number; querySucceeded: boolean } {
   // Keep SELECT to columns that exist across Trae builds; optional fields
   // are best-effort via follow-up queries if needed.
   const sqlVariants = [
@@ -107,17 +108,28 @@ function parseTurnsFromPlainDb(
   ];
 
   let rows: Record<string, unknown>[] = [];
+  let querySucceeded = false;
   for (const sql of sqlVariants) {
     try {
       rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, sql));
+      querySucceeded = true;
       break;
     } catch {
       // try next shape
     }
   }
+  if (!querySucceeded) {
+    return { eventsParsed: 0, querySucceeded: false };
+  }
+  if (resetCollectorHashes) {
+    const prefix = `${collector}:`;
+    for (const hash of seenHashes) {
+      if (hash.startsWith(prefix)) seenHashes.delete(hash);
+    }
+  }
   if (rows.length === 0) {
-    // Last resort: no timestamp column — cannot bucket reliably.
-    return 0;
+    // Last resort: empty turn table or no rows — still a readable local DB.
+    return { eventsParsed: 0, querySucceeded: true };
   }
 
   let eventsParsed = 0;
@@ -156,7 +168,7 @@ function parseTurnsFromPlainDb(
     if (dedup) seenHashes.add(dedup);
     eventsParsed += 1;
   }
-  return eventsParsed;
+  return { eventsParsed, querySucceeded: true };
 }
 
 /**
@@ -174,6 +186,7 @@ export interface ParseTraeResult {
   eventsParsed: number;
   filesProcessed: number;
   globalProcessed?: boolean;
+  globalEventsParsed?: number;
   skipped?: boolean;
   error?: string;
 }
@@ -199,17 +212,12 @@ export async function parseTraeIncremental(
   }
   const trae = cursors.trae;
   const seenHashes = new Set(trae.seenHashes ?? []);
-  const clearGlobalHashes = () => {
-    const prefix = `${TRAE_COLLECTOR_IDE}:`;
-    for (const hash of seenHashes) {
-      if (hash.startsWith(prefix)) seenHashes.delete(hash);
-    }
-  };
   const bucketState: BucketAccumulator = new Map();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
   let globalProcessed = false;
+  let globalEventsParsed = 0;
   const missingKeys: string[] = [];
   const errors: string[] = [];
 
@@ -219,18 +227,24 @@ export async function parseTraeIncremental(
     const encryptedExists = existsSync(entry.dbPath);
 
     if (envPath && existsSync(envPath)) {
-      if (entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor) {
-        clearGlobalHashes();
-      }
-      eventsParsed += parseTurnsFromPlainDb(
+      const parsed = parseTurnsFromPlainDb(
         envPath,
         entry.collector,
         sinceMs,
         seenHashes,
         bucketState,
+        entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor === true,
       );
+      if (!parsed.querySucceeded) {
+        errors.push(`${entry.collector}: chat_turn table unavailable`);
+        continue;
+      }
+      eventsParsed += parsed.eventsParsed;
       filesProcessed += 1;
-      if (entry.collector === TRAE_COLLECTOR_IDE) globalProcessed = true;
+      if (entry.collector === TRAE_COLLECTOR_IDE) {
+        globalProcessed = true;
+        globalEventsParsed += parsed.eventsParsed;
+      }
       continue;
     }
 
@@ -250,18 +264,24 @@ export async function parseTraeIncremental(
     let decryptedPath: string | null = null;
     try {
       decryptedPath = await decryptTraeDatabaseToTemp(entry.dbPath, key);
-      if (entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor) {
-        clearGlobalHashes();
-      }
-      eventsParsed += parseTurnsFromPlainDb(
+      const parsed = parseTurnsFromPlainDb(
         decryptedPath,
         entry.collector,
         sinceMs,
         seenHashes,
         bucketState,
+        entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor === true,
       );
+      if (!parsed.querySucceeded) {
+        errors.push(`${entry.collector}: chat_turn table unavailable`);
+        continue;
+      }
+      eventsParsed += parsed.eventsParsed;
       filesProcessed += 1;
-      if (entry.collector === TRAE_COLLECTOR_IDE) globalProcessed = true;
+      if (entry.collector === TRAE_COLLECTOR_IDE) {
+        globalProcessed = true;
+        globalEventsParsed += parsed.eventsParsed;
+      }
     } catch (err) {
       errors.push(
         `${entry.collector}: decrypt failed (${err instanceof Error ? err.message : String(err)})`,
@@ -311,7 +331,7 @@ export async function parseTraeIncremental(
       buckets: bucketsFromState(bucketState, 'trae'),
       eventsParsed,
       filesProcessed,
-      ...(globalProcessed ? { globalProcessed: true } : {}),
+      ...(globalProcessed ? { globalProcessed: true, globalEventsParsed } : {}),
       ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
     },
     cursors,

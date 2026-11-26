@@ -185,6 +185,7 @@ export interface DailyUsageRow {
   date: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   models: Record<string, number>;
   projects?: DailyProjectUsage[];
   inputTokens?: number;
@@ -211,6 +212,7 @@ export interface HourlyUsageRow {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;

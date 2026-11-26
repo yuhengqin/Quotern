@@ -3,10 +3,12 @@ import { createCipheriv, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { decodeTraeAuth, parseTraeAccount, readTraeAccount, traeAccountRequest, TRAE_USAGE_COLLECTOR } from '../src/parsers/trae-account.js';
 import { fetchTraeUsage, traeUsageBuckets } from '../src/parsers/trae-usage.js';
 import { syncTraeApi, replaceTraeSnapshot } from '../src/sync/trae-api.js';
+import { syncTrae } from '../src/sync/index.js';
 import { mapTraeCnEntitlements, mapTraeGlobalEntitlements } from '../src/quota/shared/trae-subscription.js';
 import { createTraeSubscriptionReader } from '../src/quota/readers/trae-subscription.js';
 import { aggregateForIngest } from '../src/aggregate.js';
@@ -333,4 +335,111 @@ test('Trae API falls back to local DB on first failure and restores local collec
   const afterLogout = await syncTraeApi(directory, since);
   assert.equal(afterLogout.ownsGlobal, false);
   assert.equal(JSON.parse(await readFile(join(directory, 'trae-usage-state.json'), 'utf8')).identity ?? undefined, undefined);
+});
+
+test('Trae pagination rejects empty trailing page without total when prior page total exceeds collected rows', async (t) => {
+  const { directory } = await fixture(t);
+  const existingRows = traeUsageBuckets([
+    session('session-a', 100),
+    session('session-b', 200),
+    session('session-c', 500),
+  ], 0, now / 1000);
+  await appendBuckets(directory, existingRows);
+
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.page_num === 1) {
+      return Response.json({ total: 3, user_usage_group_by_sessions: [session('session-a', 100), session('session-b', 200)] });
+    }
+    return Response.json({ user_usage_group_by_sessions: [] });
+  });
+
+  const failed = await syncTraeApi(directory, since);
+  assert.ok(failed.result.error);
+  assert.equal(failed.result.bucketsWritten, 0);
+
+  const buckets = await loadBucketsForRange(directory, since);
+  assert.equal(buckets.reduce((sum, row) => sum + computeTokens(row), 0), 860);
+});
+
+test('syncTrae retracts API snapshot on sign-out only when local global SQLite is readable, preventing 100->200 double count', async (t) => {
+  const { directory, login } = await fixture(t);
+  const dbPath = join(directory, 'trae-global-plain.db');
+  const prevEnv = process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  t.after(() => {
+    if (prevEnv === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_IDE = prevEnv;
+  });
+
+  const turnIso = new Date(now - 3600_000).toISOString();
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT, project_path TEXT)');
+  db.prepare('INSERT INTO chat_turn VALUES (?, ?, ?, ?)').run(
+    'turn-1',
+    JSON.stringify({
+      token_usage: { prompt_tokens: 80, completion_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_tokens: 0 },
+      model_info: { model: 'Claude Sonnet 4.5' },
+    }),
+    turnIso,
+    '/demo/project',
+  );
+  db.close();
+
+  const apiTurn = {
+    session_id: 'session-100',
+    model_name: 'Claude Sonnet 4.5',
+    usage_time: Math.floor((now - 3600_000) / 1000),
+    dollar_float: 0.1,
+    extra_info: { input_token: 80, output_token: 20, cache_read_token: 0, cache_write_token: 0 },
+  };
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ total: 1, user_usage_group_by_sessions: [apiTurn] }),
+  );
+
+  const cfg = { deviceId: 'test', hostname: 'test-host', dataDir: directory, statsSince: since, localCollectSince: since };
+  const online = await syncTrae(directory, cfg);
+  assert.equal(online.bucketsWritten, 1);
+  assert.equal(
+    (await loadBucketsForRange(directory, since)).reduce((s, r) => s + computeTokens(r), 0),
+    100,
+  );
+
+  // Preserve an unrelated CN row to make sure retracting global API never touches CN.
+  const [cnRow] = traeUsageBuckets([apiTurn], 0, now / 1000);
+  await appendBuckets(directory, [{ ...cnRow!, collector: 'trae-cn-ide', project: 'cn-only' }]);
+
+  // Sign out while local SQLite IS readable: retract API row and re-ingest local 100 -> total remains 100 (not 200).
+  await login(null);
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = dbPath;
+  await syncTrae(directory, cfg);
+  const afterFallback = await loadBucketsForRange(directory, since);
+  const globalTokensAfterFallback = afterFallback
+    .filter((r) => r.collector !== 'trae-cn-ide')
+    .reduce((s, r) => s + computeTokens(r), 0);
+  assert.equal(globalTokensAfterFallback, 100);
+  assert.equal(
+    afterFallback.filter((r) => r.collector === 'trae-cn-ide').reduce((s, r) => s + computeTokens(r), 0),
+    100,
+  );
+
+  // Subsequent idle sync keeps 100 without re-emitting.
+  await syncTrae(directory, cfg);
+  const afterSecondRound = (await loadBucketsForRange(directory, since))
+    .filter((r) => r.collector !== 'trae-cn-ide')
+    .reduce((s, r) => s + computeTokens(r), 0);
+  assert.equal(afterSecondRound, 100);
+
+  // Separate check: signing out WITHOUT any readable local DB retains API history.
+  delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  const dir2 = await mkdtemp(join(tmpdir(), 'quotern-trae-nokey-'));
+  t.after(() => rm(dir2, { recursive: true, force: true }));
+  const cfg2 = { deviceId: 'test', hostname: 'test-host', dataDir: dir2, statsSince: since, localCollectSince: since };
+  await login(auth);
+  await syncTrae(dir2, cfg2);
+  await login(null);
+  await syncTrae(dir2, cfg2);
+  assert.equal(
+    (await loadBucketsForRange(dir2, since)).reduce((s, r) => s + computeTokens(r), 0),
+    100,
+  );
 });

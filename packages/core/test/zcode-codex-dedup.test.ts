@@ -80,6 +80,39 @@ test('ZCode with 50,001 static records does not re-emit evicted records across r
 
     const round3 = await parseZcodeIncremental(round2.cursors, '2026-01-01T00:00:00Z');
     assert.equal(sumTokens(round3.result.buckets), 0);
+
+    // Upgrade from a legacy 50,000-entry capped cursor (u-0 dropped, u-1..u-50000 kept):
+    // round1 after upgrade must emit 0 tokens instead of jumping to 500,020, while new row u-50001 still emits +10.
+    const legacyTrimmedMessages: Record<string, { lastTotals: { input_tokens: number; cached_input_tokens: number; cache_creation_input_tokens: number; output_tokens: number; reasoning_output_tokens: number; total_tokens: number } }> = {};
+    for (let i = 1; i < 50_001; i++) {
+      legacyTrimmedMessages[`usage|s-${i}|u-${i}`] = {
+        lastTotals: {
+          input_tokens: 6,
+          cached_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          output_tokens: 4,
+          reasoning_output_tokens: 0,
+          total_tokens: 10,
+        },
+      };
+    }
+    const upgraded = await parseZcodeIncremental(
+      { zcode: { messages: legacyTrimmedMessages } } as never,
+      '2026-01-01T00:00:00Z',
+    );
+    assert.equal(sumTokens(upgraded.result.buckets), 0);
+
+    const dbAppend = new DatabaseSync(join(dbDir, 'db.sqlite'));
+    dbAppend.prepare('INSERT INTO model_usage VALUES (?, ?, NULL, ?, ?, ?, 6, 4, 0, 0, 0, 10)').run(
+      'u-50001',
+      's-50001',
+      'glm-4.7',
+      ts,
+      ts,
+    );
+    dbAppend.close();
+    const afterNewRow = await parseZcodeIncremental(upgraded.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(afterNewRow.result.buckets), 10);
   } finally {
     if (previousZcodeHome === undefined) delete process.env.ZCODE_HOME;
     else process.env.ZCODE_HOME = previousZcodeHome;
@@ -148,6 +181,69 @@ test('Codex with >50,000 events avoids duplicate counting on .jsonl -> .zst conv
 
     const round4 = await parseCodexIncremental(round3.cursors, '2026-01-01T00:00:00Z');
     assert.equal(sumTokens(round4.result.buckets), 0);
+  } finally {
+    for (const key of keys) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Codex counts new events when a no-sessionId file is replaced at the same path', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-codex-nometa-replace-'));
+  const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'AI_USAGE_CODEX_HOME'] as const;
+  const savedEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  process.env.CODEX_HOME = join(root, '.codex');
+  delete process.env.AI_USAGE_CODEX_HOME;
+
+  const sumTokens = (buckets: Array<{ total_tokens: number }>) =>
+    buckets.reduce((sum, bucket) => sum + bucket.total_tokens, 0);
+
+  try {
+    const sessionsDir = join(root, '.codex', 'sessions');
+    await mkdir(sessionsDir, { recursive: true });
+    const target = join(sessionsDir, 'no-session-meta.jsonl');
+
+    const firstContent = [
+      JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5.4' } }),
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: '2026-10-01T10:00:00Z',
+        payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 7, output_tokens: 3 } } },
+      }),
+    ].join('\n') + '\n';
+    await writeFile(target, firstContent, 'utf8');
+
+    const round1 = await parseCodexIncremental({}, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(round1.result.buckets), 10);
+
+    // Compressing the exact same no-sessionId file must NOT double-count.
+    await writeFile(`${target}.zst`, zstdFrame(firstContent));
+    await rm(target);
+    const compressed = await parseCodexIncremental(round1.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(compressed.result.buckets), 0);
+
+    // Replacing the same logical path with a completely different anonymous file (new inode + 20 tokens)
+    // must ingest all 20 new tokens rather than skipping index 1.
+    const replacementContent = [
+      JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5.4' } }),
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: '2026-10-01T11:00:00Z',
+        payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 12, output_tokens: 8 } } },
+      }),
+    ].join('\n') + '\n';
+    await rm(`${target}.zst`);
+    await writeFile(target, replacementContent, 'utf8');
+
+    const replaced = await parseCodexIncremental(compressed.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(replaced.result.buckets), 20);
+
+    const idle = await parseCodexIncremental(replaced.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(idle.result.buckets), 0);
   } finally {
     for (const key of keys) {
       if (savedEnv[key] === undefined) delete process.env[key];

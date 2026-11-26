@@ -45,6 +45,8 @@ interface DashboardOverviewCardProps {
   costReport?: UsageReport | null;
   costExplanationLoading?: boolean;
   costExplanationError?: boolean;
+  filteredMetricsLoading?: boolean;
+  filteredMetricsError?: boolean;
   /** Optional content rendered between the four metric cards and the heatmap. */
   belowMetrics?: ReactNode;
 }
@@ -66,6 +68,8 @@ export const DashboardOverviewCard = memo(function DashboardOverviewCard({
   costReport = null,
   costExplanationLoading = false,
   costExplanationError = false,
+  filteredMetricsLoading = false,
+  filteredMetricsError = false,
   belowMetrics,
 }: DashboardOverviewCardProps) {
   const { t, i18n } = useTranslation();
@@ -74,10 +78,10 @@ export const DashboardOverviewCard = memo(function DashboardOverviewCard({
     () => buildUsageMetricTrendValues(metricTrendRows),
     [metricTrendRows],
   );
-  const requestCaption = showLocalMetrics
+  const requestCaption = showLocalMetrics && !filteredMetricsLoading && !filteredMetricsError
     ? formatRequestCaption(summary, locale)
     : null;
-  const cacheHitRate = showLocalMetrics
+  const cacheHitRate = showLocalMetrics && !filteredMetricsLoading && !filteredMetricsError
     ? cacheHitRateFromSummary(summary)
     : null;
   const reserveCaption = showLocalMetrics;
@@ -199,6 +203,10 @@ export const DashboardOverviewCard = memo(function DashboardOverviewCard({
                   ) : metric.id === 'cost' && costReport && costReport.summary.tokens > 0 && costReport.summary.costExplanation.unpricedTokens >= costReport.summary.tokens ? (
                     <div aria-label={t('usage.overview.costUnknown')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={t('usage.common.unknown')}>
                       {t('usage.common.unknown')}
+                    </div>
+                  ) : metric.id !== 'cost' && (filteredMetricsLoading || filteredMetricsError) ? (
+                    <div aria-label={filteredMetricsLoading ? metric.label : `${metric.label} —`} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">
+                      {filteredMetricsLoading ? <Skeleton aria-hidden="true" className="h-7 w-24 rounded-md" /> : '—'}
                     </div>
                   ) : (
                     <NestedAnimatedValue

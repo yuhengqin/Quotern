@@ -100,6 +100,8 @@ export interface CodexFileCursor {
   inode: number;
   offset: number;
   tokenCountSeen?: number;
+  /** Rolling digest of the first `tokenCountSeen` token_count rows to verify full-rescan prefix identity. */
+  countedHash?: string;
   prevTotal?: Record<
     string,
     {

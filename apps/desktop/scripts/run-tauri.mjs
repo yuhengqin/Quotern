@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, fstatSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,9 @@ const require = createRequire(import.meta.url);
 const pkgBin = (name, bin) => join(dirname(require.resolve(name+'/package.json')), require(name+'/package.json').bin[bin]);
 let child;
 let stopping = false;
+let aborted = false;
 function stop() {
+  aborted = true;
   if (stopping) return;
   stopping = true;
   const current = child;
@@ -23,15 +25,27 @@ function stop() {
     current.kill('SIGTERM');
   }
 }
+function isLiveStdinPipe() {
+  if (process.stdin.isTTY) return false;
+  try {
+    const stat = fstatSync(0);
+    if (stat.isCharacterDevice() || stat.isFile() || stat.isDirectory()) return false;
+    return process.platform === 'win32' ? true : (stat.isFIFO() || stat.isSocket());
+  } catch {
+    return false;
+  }
+}
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
-if (!process.stdin.isTTY) {
+const watchStdin = isLiveStdinPipe();
+if (watchStdin) {
   process.stdin.resume();
   // Do not keep Node's event loop alive on an open non-interactive stdin pipe after child exit.
   process.stdin.unref?.();
   process.stdin.once('end', stop);
 }
 async function run(exe, args, env = process.env) {
+  if (aborted) throw Error('Aborted');
   stopping = false;
   child = spawn(exe, args, { cwd: desktop, env, stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
   child.stdin?.on('error', () => {});
@@ -88,8 +102,8 @@ try {
 finally {
   process.off('SIGTERM', stop);
   process.off('SIGINT', stop);
-  process.stdin.off('end', stop);
-  if (!process.stdin.isTTY) {
+  if (watchStdin) {
+    process.stdin.off('end', stop);
     process.stdin.pause();
     process.stdin.unref?.();
   }

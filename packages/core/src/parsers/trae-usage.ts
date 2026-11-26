@@ -84,6 +84,7 @@ async function fetchTraeUsageRange(
   const rows: unknown[] = [];
   const seenByKey = new Map<string, string>();
   const maxPages = options.maxPages ?? TRAE_USAGE_MAX_PAGES;
+  let expectedTotal: number | undefined;
   for (let page = 1; page <= maxPages; page++) {
     const data = await traeAccountRequest(account, 'query_user_usage_group_by_session', {
       start_time: since, end_time: until, page_size: TRAE_USAGE_PAGE_SIZE, page_num: page, usage_type: [5, 6],
@@ -108,13 +109,16 @@ async function fetchTraeUsageRange(
       rows.push(row);
       added += 1;
     }
-    const total = data.total === undefined ? undefined : integer(data.total);
+    if (data.total !== undefined) {
+      const pageTotal = integer(data.total);
+      expectedTotal = expectedTotal === undefined ? pageTotal : Math.max(expectedTotal, pageTotal);
+    }
     if (batch.length > 0 && added === 0) throw new Error('TRAE_USAGE_PAGINATION_STALLED');
     if (!batch.length) {
-      if (total !== undefined && seenByKey.size < total) throw new Error('TRAE_USAGE_INCOMPLETE');
+      if (expectedTotal !== undefined && seenByKey.size < expectedTotal) throw new Error('TRAE_USAGE_INCOMPLETE');
       return rows;
     }
-    if (total !== undefined && seenByKey.size >= total) return rows;
+    if (expectedTotal !== undefined && seenByKey.size >= expectedTotal) return rows;
     await delay(options.pageDelayMs ?? 300);
   }
   throw new Error('TRAE_USAGE_TOO_MANY_PAGES');

@@ -54,6 +54,7 @@ async function main() {
     exact: {
       'fixture-one': { input: 10_000, output: 10_000 },
       'fixture-nine': { input: 90_000, output: 90_000 },
+      'unpriced-regression-model': {},
     },
   });
   const nowSec = Math.floor(Date.now() / 1000);
@@ -170,11 +171,15 @@ async function main() {
 
   const apiCalls = [];
   let failHourly = false;
+  let failTrend = false;
   const handleApi = async (route, init) => {
     const pathname = new URL(route, 'http://localhost').pathname;
     apiCalls.push(pathname);
     if (failHourly && pathname === '/functions/tud-usage-hourly') {
       return { status: 500, body: { success: false, message: 'HOURLY_ERROR', data: null } };
+    }
+    if (failTrend && pathname === '/functions/tud-usage-trend') {
+      return { status: 500, body: { success: false, message: 'TREND_ERROR', data: null } };
     }
     const response = await api.request(`http://localhost${route}`, init);
     return { status: response.status, body: await response.json() };
@@ -231,6 +236,23 @@ async function main() {
   const cli = await connect(cliWin);
   await until(() => cli.evaluate('document.body.innerText.includes("Grok Bot")'), 'CLI Dashboard shows locked Grok Bot card');
   assert.ok(await cli.evaluate('document.body.innerText.includes("点击刷新并允许读取 Grok Bot 登录信息")'));
+
+  // 1b. CLI Dashboard surfaces error & dashes instead of fabricated token-share split when exact trend returns HTTP 500
+  await until(() => cli.evaluate('Boolean(document.querySelector(\'[aria-label="总 Token 200"]\'))'), 'CLI Dashboard initial total ready');
+  failTrend = true;
+  await cli.click('document.querySelector("button[aria-haspopup=listbox]")');
+  await until(() => cli.evaluate('Boolean(document.querySelector("[role=option]"))'), 'CLI tool dropdown opens');
+  await cli.click('[...document.querySelectorAll("[role=option]")].find(el => el.textContent.toLowerCase().includes("claude"))');
+  await cli.key('Escape');
+  await until(
+    () => cli.evaluate('Boolean(document.querySelector(\'[aria-label="输入 Token —"]\') && document.querySelector(\'[aria-label="输出 Token —"]\') && document.querySelector(\'[aria-label="总 Token —"]\'))'),
+    'CLI Dashboard shows dash placeholders when exact filtered trend returns HTTP 500',
+  );
+  const cliErrText = await cli.evaluate('document.body.innerText');
+  assert.ok(cliErrText.includes('失败') || cliErrText.includes('无法') || cliErrText.includes('TREND_ERROR'), 'CLI Dashboard shows error banner on filtered trend HTTP 500');
+  const cliBadLabels = await cli.evaluate('[...document.querySelectorAll("[aria-label]")].map(el => el.getAttribute("aria-label"))');
+  assert.equal(cliBadLabels.some((l) => String(l).includes('45') || String(l).includes('55')), false, 'must never display fabricated token-share 45/55 metrics on exact trend failure');
+  failTrend = false;
   cliWin.destroy();
 
   // 2. Tray setup
@@ -321,7 +343,37 @@ async function main() {
   await tray.key('Escape');
   await until(() => tray.evaluate('!document.querySelector("[role=dialog]")'), 'notification dialog closes cleanly');
 
-  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, and hidden-subscriptions quota navigation.');
+  // 8. Tray shows "未知" instead of "$0" when Core reports unknown cost / unpriced tokens
+  store.apply([
+    { ...rows[0], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
+    { ...rows[1], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
+    {
+      source: 'codex',
+      model: 'unpriced-regression-model',
+      project: 'Demo',
+      hour_start: hourIso,
+      input_tokens: 7,
+      output_tokens: 5,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 12,
+      conversation_count: 1,
+    },
+  ]);
+  await tray.evaluate("localStorage.removeItem('quotern:tray-overview'); true");
+  await panel.loadURL(panel.webContents.getURL());
+  await panel.webContents.insertCSS('*, *::before, *::after { animation-duration: 0s !important; transition: none !important; }');
+  await until(() => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用未知"]\') && document.querySelector(\'[aria-label="总 Token 12"]\'))'), 'Tray displays unknown cost instead of $0 for 12 unpriced tokens');
+  assert.equal(await tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $0"]\'))'), false, 'must never display $0 when all tokens are unpriced');
+  await tray.click('document.querySelector("button[aria-haspopup=listbox]")');
+  await until(() => tray.evaluate('Boolean(document.querySelector("[role=option]"))'), 'Tray dropdown opens for unpriced tool');
+  await tray.click('[...document.querySelectorAll("[role=option]")].find(el => el.textContent.toLowerCase().includes("codex"))');
+  await tray.key('Escape');
+  await until(() => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用未知"]\'))'), 'Tray filtered view displays unknown cost instead of $0 for 12 unpriced tokens');
+  assert.equal(await tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $0"]\'))'), false, 'filtered Tray view must never display $0 for unpriced tokens');
+
+  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, and Tray unknown cost.');
   for (const client of clients) assert.deepEqual(client.errors, []);
 }
 

@@ -29,6 +29,7 @@ import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Tooltip } from '@/components/Tooltip';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
+import { useCostExplanation } from '@/hooks/useCostExplanation';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useTrayOverviewVisibility } from '@/hooks/useTrayOverviewVisibility';
@@ -209,6 +210,14 @@ export function TrayPopoverView() {
     maxHourlyHour,
     snapshot: data,
   });
+  const costExplanation = useCostExplanation(
+    rangeDays,
+    null,
+    null,
+    selectedTools,
+    hasUsage && visibility.cost && !loading && !refreshing && range === dataRange,
+    data,
+  );
 
   const unfilteredTrendRows = useMemo(
     () =>
@@ -277,6 +286,21 @@ export function TrayPopoverView() {
       unfilteredTrendRows,
     ],
   );
+
+  const trendCost = selectedTools.length > 0 ? (filteredTrend.data?.cost ?? null) : null;
+  const reportSummary = costExplanation.report?.summary ?? null;
+  const costLoading = !trendCost && !reportSummary && costExplanation.loading && !costExplanation.error;
+  const costUnavailable = !trendCost && !reportSummary && Boolean(costExplanation.error);
+  const costUnknown = trendCost
+    ? (trendCost.tokens > 0 && (trendCost.unpricedTokens >= trendCost.tokens || (trendCost.costUsd === null && trendCost.knownCostUsd === 0)))
+    : Boolean(reportSummary && reportSummary.tokens > 0 && reportSummary.costExplanation.unpricedTokens >= reportSummary.tokens);
+  const costHasUnpriced = trendCost
+    ? (trendCost.unpricedTokens > 0 || (trendCost.tokens > 0 && trendCost.costUsd === null))
+    : Boolean(reportSummary && reportSummary.costExplanation.unpricedTokens > 0);
+  const costValue = trendCost
+    ? trendCost.knownCostUsd
+    : (reportSummary?.knownCostUsd ?? visibleSummary.totalCostUsd);
+  const showCostTrend = !costLoading && !costUnavailable && !costUnknown && !costHasUnpriced;
 
   const visibleMetricTrends = selectedTools.length > 0 && filteredTrend.data
     ? filteredTrend.data.metricTrends
@@ -348,12 +372,12 @@ export function TrayPopoverView() {
         {
           id: 'cost' as const,
           label: costLabel,
-          value: visibleSummary.totalCostUsd,
-          trend: visibleMetricTrends.totalCostUsd,
+          value: costValue,
+          trend: showCostTrend ? visibleMetricTrends.totalCostUsd : null,
           trendDisplay: 'percent' as const,
           format: formatUsdMetric,
           exactFormat: formatUsdMetric,
-          trendValues: trendValues.costUsd,
+          trendValues: showCostTrend ? trendValues.costUsd : [],
           trendLabel: t('desktop.tray.trendMetricLabel', { period: trendPeriodLabel, metric: costLabel }),
         },
         {
@@ -392,9 +416,11 @@ export function TrayPopoverView() {
       ] as const;
     },
     [
+      costValue,
       dataRange,
       locale,
       rangeDays,
+      showCostTrend,
       t,
       visibleMetricTrends,
       visibleSummary,
@@ -647,12 +673,26 @@ export function TrayPopoverView() {
                               </div>
                             </div>
                             <div className="grid grid-cols-[minmax(0,1fr)_64px] items-end gap-2">
-                              <AnimatedMetricValue
-                                exactFormat={metric.exactFormat}
-                                format={metric.format}
-                                label={metric.label}
-                                value={metric.value}
-                              />
+                              {metric.id === 'cost' && costLoading ? (
+                                <div aria-label={t('usage.overview.costLoading')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">
+                                  <Skeleton aria-hidden="true" className="h-7 w-20 rounded-md" />
+                                </div>
+                              ) : metric.id === 'cost' && costUnavailable ? (
+                                <div aria-label={t('usage.overview.costUnavailable')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">
+                                  —
+                                </div>
+                              ) : metric.id === 'cost' && costUnknown ? (
+                                <div aria-label={t('usage.overview.costUnknown')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={t('usage.common.unknown')}>
+                                  {t('usage.common.unknown')}
+                                </div>
+                              ) : (
+                                <AnimatedMetricValue
+                                  exactFormat={metric.exactFormat}
+                                  format={metric.format}
+                                  label={metric.label}
+                                  value={metric.value}
+                                />
+                              )}
                               <MetricSparkline
                                 isIncrease={(metric.trend?.changeValue ?? 0) >= 0}
                                 label={metric.trendLabel}

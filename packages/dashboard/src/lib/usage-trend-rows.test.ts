@@ -67,6 +67,46 @@ test('7D source filtering projects exact cost ($1 vs $9), inputTokens, and outpu
   assert.equal(summary.inputTokens, 80);
   assert.equal(summary.outputTokens, 20);
   assert.equal(summary.totalCostUsd, 1);
+  assert.deepEqual(projected.cost, { costUsd: 1, knownCostUsd: 1, unpricedTokens: 0, tokens: 100 });
+});
+
+test('projectSourceFilteredTrend preserves unknown cost state when tokens are unpriced', (t) => {
+  applyRemotePricingOverlay({ exact: { 'unpriced-fixture-model': {} } });
+  t.after(() => resetPricingRuntime());
+  const rows: QueueBucket[] = [
+    {
+      source: 'codex',
+      model: 'unpriced-fixture-model',
+      project: 'demo',
+      hour_start: '2026-10-08T02:00:00.000Z',
+      input_tokens: 7,
+      output_tokens: 5,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 12,
+      conversation_count: 1,
+    },
+  ];
+  const trend = aggregateUsageTrend(
+    rows,
+    { granularity: 'daily', fromDate: '2026-09-25', toDate: '2026-10-08', sources: ['codex'] },
+    { collectSince: '2026-09-01T00:00:00.000Z', now: new Date('2026-10-08T12:00:00.000Z'), lastSyncAt: null, snapshot: 'runtime' },
+  );
+  const projected = projectSourceFilteredTrend({
+    currentTrend: trend,
+    rangeDays: 7,
+    rangeStart: '2026-10-02',
+    rangeEnd: '2026-10-08',
+    hourly: false,
+    upToHour: 20,
+    availableFromDate: '2026-09-01',
+  });
+  assert.equal(projected.cost.costUsd, null);
+  assert.equal(projected.cost.knownCostUsd, 0);
+  assert.equal(projected.cost.unpricedTokens, 12);
+  assert.equal(projected.cost.tokens, 12);
+  assert.equal(projected.metricTrends.totalCostUsd, null);
 });
 
 test('fetchUsageDataset rejects instead of returning empty today hours when fetchHourly fails', async () => {

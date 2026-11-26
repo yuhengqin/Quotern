@@ -12,10 +12,40 @@ import {
 } from './dashboard-mock-data.ts';
 import { summarizeTrendRows } from './usage-filter.ts';
 
+export interface SourceFilteredTrendCostMeta {
+  costUsd: number | null;
+  knownCostUsd: number;
+  unpricedTokens: number;
+  tokens: number;
+}
+
 export interface SourceFilteredTrendData {
   dailyRows: DashboardDailyUsageRow[];
   hourlyRows: DashboardHourlyUsageRow[];
   metricTrends: DashboardMetricTrends;
+  cost: SourceFilteredTrendCostMeta;
+}
+
+function summarizeTrendCost(points: Array<UsageTrendPoint | undefined>): SourceFilteredTrendCostMeta {
+  let tokens = 0;
+  let knownCostUsd = 0;
+  let unpricedTokens = 0;
+  let hasUnknown = false;
+  for (const point of points) {
+    if (!point) continue;
+    tokens += point.tokens;
+    knownCostUsd += point.knownCostUsd;
+    unpricedTokens += point.unpricedTokens;
+    if (point.unpricedTokens > 0 || (point.tokens > 0 && point.costUsd === null)) {
+      hasUnknown = true;
+    }
+  }
+  return {
+    costUsd: hasUnknown ? null : knownCostUsd,
+    knownCostUsd,
+    unpricedTokens,
+    tokens,
+  };
 }
 
 function weekdayForDate(value: string) {
@@ -89,12 +119,17 @@ function metricTrend(now: number, before: number): DashboardMetricTrend | null {
 function compareSummaries(
   current: DashboardUsageSummary,
   previous: DashboardUsageSummary,
+  currentCost: SourceFilteredTrendCostMeta,
+  previousCost: SourceFilteredTrendCostMeta,
 ): DashboardMetricTrends {
   return {
     inputTokens: metricTrend(current.inputTokens, previous.inputTokens),
     outputTokens: metricTrend(current.outputTokens, previous.outputTokens),
     totalTokens: metricTrend(current.totalTokens, previous.totalTokens),
-    totalCostUsd: metricTrend(current.totalCostUsd, previous.totalCostUsd),
+    totalCostUsd:
+      currentCost.costUsd === null || previousCost.costUsd === null
+        ? null
+        : metricTrend(current.totalCostUsd, previous.totalCostUsd),
   };
 }
 
@@ -159,20 +194,41 @@ export function projectSourceFilteredTrend(opts: {
   if (opts.rollingRange?.fromTime && opts.previousRollingRange?.fromTime) {
     const hourlyRows = buildRollingRows(currentByKey, opts.rollingRange);
     const dailyRows = buildDailyRowsFromMap(currentByKey, opts.rollingRange.start, opts.rollingRange.end);
+    const currentPoints = Array.from(
+      { length: Math.max(0, Math.ceil((Date.parse(opts.rollingRange.toTime!) - Math.floor(Date.parse(opts.rollingRange.fromTime!) / 3_600_000) * 3_600_000) / 3_600_000)) },
+      (_, idx) => {
+        const stamp = Math.floor(Date.parse(opts.rollingRange!.fromTime!) / 3_600_000) * 3_600_000 + idx * 3_600_000;
+        const { date, hour } = localDateAndHour(new Date(stamp));
+        return currentByKey.get(`${date}T${String(hour).padStart(2, '0')}`);
+      },
+    );
+    const currentCost = summarizeTrendCost(currentPoints);
     const hideComparison =
       (opts.availableFromTime && Date.parse(opts.availableFromTime) > Date.parse(opts.previousRollingRange.fromTime)) ||
       (opts.availableFromDate && opts.previousRollingRange.start < opts.availableFromDate);
     if (hideComparison) {
-      return { dailyRows, hourlyRows, metricTrends: NULL_TRENDS };
+      return { dailyRows, hourlyRows, metricTrends: NULL_TRENDS, cost: currentCost };
     }
     const previousHourly = buildRollingRows(previousByKey, opts.previousRollingRange);
+    const previousPoints = Array.from(
+      { length: Math.max(0, Math.ceil((Date.parse(opts.previousRollingRange.toTime!) - Math.floor(Date.parse(opts.previousRollingRange.fromTime!) / 3_600_000) * 3_600_000) / 3_600_000)) },
+      (_, idx) => {
+        const stamp = Math.floor(Date.parse(opts.previousRollingRange!.fromTime!) / 3_600_000) * 3_600_000 + idx * 3_600_000;
+        const { date, hour } = localDateAndHour(new Date(stamp));
+        return previousByKey.get(`${date}T${String(hour).padStart(2, '0')}`);
+      },
+    );
+    const previousCost = summarizeTrendCost(previousPoints);
     return {
       dailyRows,
       hourlyRows,
       metricTrends: compareSummaries(
         summarizeTrendRows({ dailyRows: [], hourlyRows, hourly: true }),
         summarizeTrendRows({ dailyRows: [], hourlyRows: previousHourly, hourly: true }),
+        currentCost,
+        previousCost,
       ),
+      cost: currentCost,
     };
   }
 
@@ -180,39 +236,63 @@ export function projectSourceFilteredTrend(opts: {
     const currentDate = opts.rangeEnd;
     const previousDate = addLocalDays(currentDate, -1);
     const maxHour = Math.min(Math.max(opts.upToHour, 0), 23);
-    const hourlyRows = Array.from({ length: maxHour + 1 }, (_, hour) =>
-      trendPointToHourlyRow(currentDate, hour, currentByKey.get(`${currentDate}T${String(hour).padStart(2, '0')}`)),
+    const currentPoints = Array.from({ length: maxHour + 1 }, (_, hour) =>
+      currentByKey.get(`${currentDate}T${String(hour).padStart(2, '0')}`),
+    );
+    const hourlyRows = currentPoints.map((point, hour) =>
+      trendPointToHourlyRow(currentDate, hour, point),
     );
     const dailyRows = buildDailyRowsFromMap(currentByKey, currentDate, currentDate);
+    const currentCost = summarizeTrendCost(currentPoints);
     if (opts.availableFromDate && previousDate < opts.availableFromDate) {
-      return { dailyRows, hourlyRows, metricTrends: NULL_TRENDS };
+      return { dailyRows, hourlyRows, metricTrends: NULL_TRENDS, cost: currentCost };
     }
-    const previousHourly = Array.from({ length: maxHour + 1 }, (_, hour) =>
-      trendPointToHourlyRow(previousDate, hour, previousByKey.get(`${previousDate}T${String(hour).padStart(2, '0')}`)),
+    const previousPoints = Array.from({ length: maxHour + 1 }, (_, hour) =>
+      previousByKey.get(`${previousDate}T${String(hour).padStart(2, '0')}`),
     );
+    const previousHourly = previousPoints.map((point, hour) =>
+      trendPointToHourlyRow(previousDate, hour, point),
+    );
+    const previousCost = summarizeTrendCost(previousPoints);
     return {
       dailyRows,
       hourlyRows,
       metricTrends: compareSummaries(
         summarizeTrendRows({ dailyRows: [], hourlyRows, hourly: true }),
         summarizeTrendRows({ dailyRows: [], hourlyRows: previousHourly, hourly: true }),
+        currentCost,
+        previousCost,
       ),
+      cost: currentCost,
     };
   }
 
   const dailyRows = buildDailyRowsFromMap(currentByKey, opts.rangeStart, opts.rangeEnd);
+  const currentPoints: Array<UsageTrendPoint | undefined> = [];
+  for (let date = opts.rangeStart; date <= opts.rangeEnd; date = addLocalDays(date, 1)) {
+    currentPoints.push(currentByKey.get(date));
+  }
+  const currentCost = summarizeTrendCost(currentPoints);
   const previousStart = addLocalDays(opts.rangeStart, -opts.rangeDays);
   const previousEnd = addLocalDays(opts.rangeStart, -1);
   if (opts.availableFromDate && previousStart < opts.availableFromDate) {
-    return { dailyRows, hourlyRows: [], metricTrends: NULL_TRENDS };
+    return { dailyRows, hourlyRows: [], metricTrends: NULL_TRENDS, cost: currentCost };
   }
   const previousDaily = buildDailyRowsFromMap(previousByKey, previousStart, previousEnd);
+  const previousPoints: Array<UsageTrendPoint | undefined> = [];
+  for (let date = previousStart; date <= previousEnd; date = addLocalDays(date, 1)) {
+    previousPoints.push(previousByKey.get(date));
+  }
+  const previousCost = summarizeTrendCost(previousPoints);
   return {
     dailyRows,
     hourlyRows: [],
     metricTrends: compareSummaries(
       summarizeTrendRows({ dailyRows, hourlyRows: [], hourly: false }),
       summarizeTrendRows({ dailyRows: previousDaily, hourlyRows: [], hourly: false }),
+      currentCost,
+      previousCost,
     ),
+    cost: currentCost,
   };
 }

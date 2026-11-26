@@ -173,12 +173,15 @@ export interface ParseTraeResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  globalProcessed?: boolean;
   skipped?: boolean;
   error?: string;
 }
 
 export interface ParseTraeOptions {
   skipGlobal?: boolean;
+  /** Reset local Global DB dedup state before rescanning after API ownership ends. */
+  resetGlobalCursor?: boolean;
   /** Override data dir for key cache (defaults to ~/.quotern). */
   dataDir?: string;
 }
@@ -196,10 +199,17 @@ export async function parseTraeIncremental(
   }
   const trae = cursors.trae;
   const seenHashes = new Set(trae.seenHashes ?? []);
+  const clearGlobalHashes = () => {
+    const prefix = `${TRAE_COLLECTOR_IDE}:`;
+    for (const hash of seenHashes) {
+      if (hash.startsWith(prefix)) seenHashes.delete(hash);
+    }
+  };
   const bucketState: BucketAccumulator = new Map();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
+  let globalProcessed = false;
   const missingKeys: string[] = [];
   const errors: string[] = [];
 
@@ -209,6 +219,9 @@ export async function parseTraeIncremental(
     const encryptedExists = existsSync(entry.dbPath);
 
     if (envPath && existsSync(envPath)) {
+      if (entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor) {
+        clearGlobalHashes();
+      }
       eventsParsed += parseTurnsFromPlainDb(
         envPath,
         entry.collector,
@@ -217,6 +230,7 @@ export async function parseTraeIncremental(
         bucketState,
       );
       filesProcessed += 1;
+      if (entry.collector === TRAE_COLLECTOR_IDE) globalProcessed = true;
       continue;
     }
 
@@ -236,6 +250,9 @@ export async function parseTraeIncremental(
     let decryptedPath: string | null = null;
     try {
       decryptedPath = await decryptTraeDatabaseToTemp(entry.dbPath, key);
+      if (entry.collector === TRAE_COLLECTOR_IDE && options?.resetGlobalCursor) {
+        clearGlobalHashes();
+      }
       eventsParsed += parseTurnsFromPlainDb(
         decryptedPath,
         entry.collector,
@@ -244,6 +261,7 @@ export async function parseTraeIncremental(
         bucketState,
       );
       filesProcessed += 1;
+      if (entry.collector === TRAE_COLLECTOR_IDE) globalProcessed = true;
     } catch (err) {
       errors.push(
         `${entry.collector}: decrypt failed (${err instanceof Error ? err.message : String(err)})`,
@@ -293,6 +311,7 @@ export async function parseTraeIncremental(
       buckets: bucketsFromState(bucketState, 'trae'),
       eventsParsed,
       filesProcessed,
+      ...(globalProcessed ? { globalProcessed: true } : {}),
       ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
     },
     cursors,

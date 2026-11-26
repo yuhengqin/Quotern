@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { copyFile, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,4 +50,96 @@ test('run-tauri.mjs exits promptly after child terminates even when parent keeps
   });
 
   assert.deepEqual(code, { exitCode: 0, signal: null }, `stderr=${stderr}`);
+});
+
+test('run-tauri.mjs launched with stdin: ignore lets child finish instead of aborting on immediate stdin EOF', async (t) => {
+  const targetDir = await mkdtemp(join(tmpdir(), 'run-tauri-ignore-'));
+  t.after(() => rm(targetDir, { recursive: true, force: true }));
+
+  const releaseDir = join(targetDir, 'release');
+  await mkdir(releaseDir, { recursive: true });
+  const marker = join(targetDir, 'completed.txt');
+  if (process.platform === 'win32') {
+    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+    await copyFile(join(systemRoot, 'System32', 'driverquery.exe'), join(releaseDir, 'Quotern.exe'));
+  } else {
+    const exe = join(releaseDir, 'Quotern');
+    await writeFile(exe, `#!/bin/sh\nsleep 0.35\necho done > "${marker}"\nexit 0\n`, 'utf8');
+    await chmod(exe, 0o755);
+  }
+
+  const child = spawn(process.execPath, [join(scriptsDir, 'run-tauri.mjs'), 'start'], {
+    cwd: desktopDir,
+    env: { ...process.env, CARGO_TARGET_DIR: targetDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+
+  const startedAt = Date.now();
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`run-tauri.mjs timed out with stdin: ignore; stderr=${stderr}`));
+    }, 10_000);
+    child.once('exit', (exitCode, signal) => {
+      clearTimeout(timer);
+      resolve({ exitCode, signal });
+    });
+  });
+
+  assert.deepEqual(code, { exitCode: 0, signal: null }, `stderr=${stderr}`);
+  if (process.platform === 'win32') {
+    assert.ok(stdout.length > 100 && Date.now() - startedAt >= 150, `expected driverquery to run to completion, ms=${Date.now() - startedAt}, length=${stdout.length}`);
+  } else {
+    assert.equal(existsSync(marker), true, 'expected POSIX child to reach completion after delay');
+    assert.ok(Date.now() - startedAt >= 200);
+  }
+});
+
+test('run-tauri.mjs terminates running child when live parent pipe emits EOF', async (t) => {
+  const targetDir = await mkdtemp(join(tmpdir(), 'run-tauri-eof-'));
+  t.after(() => rm(targetDir, { recursive: true, force: true }));
+
+  const releaseDir = join(targetDir, 'release');
+  await mkdir(releaseDir, { recursive: true });
+  if (process.platform === 'win32') {
+    // node.exe reads piped stdin until run-tauri.mjs calls current.stdin.end() inside stop() on parent EOF.
+    await copyFile(process.execPath, join(releaseDir, 'Quotern.exe'));
+  } else {
+    const exe = join(releaseDir, 'Quotern');
+    await writeFile(exe, '#!/bin/sh\nsleep 10\n', 'utf8');
+    await chmod(exe, 0o755);
+  }
+
+  const child = spawn(process.execPath, [join(scriptsDir, 'run-tauri.mjs'), 'start'], {
+    cwd: desktopDir,
+    env: { ...process.env, CARGO_TARGET_DIR: targetDir },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+
+  setTimeout(() => child.stdin.end(), 100);
+
+  const startedAt = Date.now();
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error('run-tauri.mjs did not exit after parent pipe EOF'));
+    }, 3_000);
+    child.once('exit', (exitCode, signal) => {
+      clearTimeout(timer);
+      resolve({ exitCode, signal });
+    });
+  });
+
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 2_000, `expected prompt shutdown on parent pipe EOF, elapsed=${elapsed}ms`);
+  if (process.platform !== 'win32') {
+    assert.notEqual(code.exitCode, 0);
+  }
 });

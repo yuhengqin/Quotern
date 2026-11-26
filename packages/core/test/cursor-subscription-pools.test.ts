@@ -211,3 +211,88 @@ test('normalizeQuotaSnapshot projects Trae USD/credits amounts and Grok Bot tria
   assert.equal(grokTrial.windows[0]?.resetsAt, 1_800_000_000);
   assert.equal(grokTrial.windows[0]?.analysisEligible, false);
 });
+
+test('readCursorSubscription invalidates 60s cache when switching accounts or signing out', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-account-switch-'));
+  const dbPath = join(dir, 'state.vscdb');
+  const prevDb = process.env.CURSOR_STATE_DB_PATH;
+  const prevBase = process.env.CURSOR_WEB_BASE_URL;
+  const writeToken = (jwt: string | null) => {
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT)');
+    db.exec('DELETE FROM ItemTable');
+    if (jwt !== null) db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', jwt);
+    db.close();
+  };
+  const jwtA = `eyJ.${Buffer.from('{"sub":"auth0|user_account_A"}').toString('base64url')}.sigA`;
+  const jwtB = `eyJ.${Buffer.from('{"sub":"auth0|user_account_B"}').toString('base64url')}.sigB`;
+  writeToken(jwtA);
+
+  let failB = false;
+  const server = createServer((req, res) => {
+    const cookie = String(req.headers.cookie ?? '');
+    const isB = cookie.includes('user_account_B');
+    if (isB && failB) {
+      res.writeHead(500).end();
+      return;
+    }
+    if (req.url === '/api/usage-summary') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        membershipType: 'pro',
+        individualUsage: { plan: { autoPercentUsed: isB ? 15 : 62, apiPercentUsed: 0 } },
+      }));
+      return;
+    }
+    if (req.url === '/api/dashboard/get-plan-info') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_MONTHLY' },
+      }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = prevDb;
+    if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
+    else process.env.CURSOR_WEB_BASE_URL = prevBase;
+    configureCursorSubscriptionReader({});
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.CURSOR_STATE_DB_PATH = dbPath;
+  process.env.CURSOR_WEB_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+  const readA = await readCursorSubscription({ forceRefresh: true });
+  assert.equal(readA.status, 'ready');
+  assert.equal(readA.stale, false);
+  assert.equal(readA.cursorModels?.usedPercent, 62);
+
+  // Switch to B and read WITHOUT forceRefresh inside the 60s cache TTL: must return B's 15% fresh reading, never A's 62%.
+  writeToken(jwtB);
+  const readB = await readCursorSubscription();
+  assert.equal(readB.status, 'ready');
+  assert.equal(readB.stale, false);
+  assert.equal(readB.cursorModels?.usedPercent, 15);
+
+  // Switch back to A -> prime A's cache -> switch to B while B returns 500 -> must NOT return A's 62% as stale fallback.
+  writeToken(jwtA);
+  await readCursorSubscription({ forceRefresh: true });
+  writeToken(jwtB);
+  failB = true;
+  const failedB = await readCursorSubscription({ forceRefresh: true });
+  assert.equal(failedB.status, 'temporarily-unavailable');
+  assert.equal(failedB.cursorModels, null);
+
+  // Signing out must clear stale fallback immediately too.
+  failB = false;
+  writeToken(jwtA);
+  await readCursorSubscription({ forceRefresh: true });
+  writeToken(null);
+  const signedOut = await readCursorSubscription();
+  assert.equal(signedOut.status, 'not-signed-in');
+  assert.equal(signedOut.cursorModels, null);
+});

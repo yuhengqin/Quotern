@@ -34,6 +34,7 @@ import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '../../../../../packages/dashboard/src/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';
 import { dateRangeDays, formatDashboardDateRange, isDashboardDateRange, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import type { DashboardMetricTrends } from '@/lib/dashboard-mock-data';
 import { usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
 import { useShareSnapshot } from '../../../../../packages/dashboard/src/hooks/ShareSnapshotContext';
 import {
@@ -67,6 +68,13 @@ function useDeferredDashboardRange(range: DashboardRange): DashboardRange {
 
   return dataRange;
 }
+
+const EMPTY_METRIC_TRENDS: DashboardMetricTrends = {
+  inputTokens: null,
+  outputTokens: null,
+  totalTokens: null,
+  totalCostUsd: null,
+};
 
 /** HeroUI dashboard backed by the same usage dataset as the root route. */
 export function DashboardPage() {
@@ -181,6 +189,7 @@ export function DashboardPage() {
     () => buildToolModelDistributions(visibleToolRows),
     [visibleToolRows],
   );
+  const requireExactFilteredTrend = isCliBackend() && selectedTools.length > 0;
   const unfilteredTrendRows = useMemo(
     () =>
       filterTrendRowsBySources({
@@ -192,7 +201,7 @@ export function DashboardPage() {
         heatmapDays: rollingRange && !selectedDate ? data.rangeDailyApiRows ?? [] : data.heatmapDays,
         modelRows: view.modelRows,
         toolRows: view.toolModelUsage,
-        selectedSources: selectedTools,
+        selectedSources: isCliBackend() ? [] : selectedTools,
       }),
     [
       data.heatmapDays,
@@ -211,10 +220,12 @@ export function DashboardPage() {
     ],
   );
   const visibleTrendRows = useMemo(
-    () => (selectedTools.length > 0 && filteredTrend.data
-      ? { dailyRows: filteredTrend.data.dailyRows, hourlyRows: filteredTrend.data.hourlyRows }
+    () => (requireExactFilteredTrend
+      ? (filteredTrend.data
+        ? { dailyRows: filteredTrend.data.dailyRows, hourlyRows: filteredTrend.data.hourlyRows }
+        : { dailyRows: [], hourlyRows: [] })
       : unfilteredTrendRows),
-    [filteredTrend.data, selectedTools.length, unfilteredTrendRows],
+    [filteredTrend.data, requireExactFilteredTrend, unfilteredTrendRows],
   );
   const metricTrendRows = isHourly
     ? visibleTrendRows.hourlyRows
@@ -275,9 +286,11 @@ export function DashboardPage() {
       visibleTrendRows,
     ],
   );
-  const visibleMetricTrends = selectedTools.length > 0 && filteredTrend.data
-    ? filteredTrend.data.metricTrends
+  const visibleMetricTrends = requireExactFilteredTrend
+    ? (filteredTrend.data?.metricTrends ?? EMPTY_METRIC_TRENDS)
     : unfilteredMetricTrends;
+  const effectiveError = error ?? (requireExactFilteredTrend ? filteredTrend.error : null);
+  const effectiveRefreshing = refreshing || (requireExactFilteredTrend && filteredTrend.loading);
   const visibleHeatmapDays = useMemo(
     () =>
       filterHeatmapDaysBySources(
@@ -296,8 +309,8 @@ export function DashboardPage() {
     publishSnapshot({
       data,
       filters: { rangeDays, selectedDate, selectedSources: selectedTools, dateRange: queryRange },
-      loading: loading || refreshing || range !== dataRange,
-      error,
+      loading: loading || effectiveRefreshing || range !== dataRange,
+      error: effectiveError,
       details: {
         sources: selectedTools.length > 0
           ? selectedTools
@@ -313,10 +326,10 @@ export function DashboardPage() {
     range,
     rangeDays,
     queryRange,
-    error,
+    effectiveError,
     loading,
     publishSnapshot,
-    refreshing,
+    effectiveRefreshing,
     shareRangeLabel,
     visibleSummary,
     view.modelRows,
@@ -332,7 +345,7 @@ export function DashboardPage() {
 
   return (
     <div
-      aria-busy={loading || refreshing}
+      aria-busy={loading || effectiveRefreshing}
       className="dashboard-page flex w-full flex-col"
       onClickCapture={(event) => {
         const href = (event.target as Element).closest('a[href]')?.getAttribute('href');
@@ -368,14 +381,14 @@ export function DashboardPage() {
         </div>
       )}
 
-      {error && !loading && (
+      {effectiveError && !loading && (
         <div className="mb-4">
           <StatusBanner
             description={
-              error === LOCAL_RUNTIME_RECOVERING_HINT ? undefined : usageErrorDescription(error, locale)
+              effectiveError === LOCAL_RUNTIME_RECOVERING_HINT ? undefined : usageErrorDescription(effectiveError, locale)
             }
             title={
-              usageErrorTitle(error, locale)
+              usageErrorTitle(effectiveError, locale)
             }
             tone="warn"
           />
@@ -389,11 +402,13 @@ export function DashboardPage() {
         </div>
       ) : (
         <div className="relative isolate min-h-48">
-          <DashboardRangeSyncOverlay visible={refreshing} />
+          <DashboardRangeSyncOverlay visible={effectiveRefreshing} />
           <DashboardOverviewCard
             costReport={costExplanation.report}
             costExplanationLoading={costExplanation.loading}
             costExplanationError={costExplanation.error}
+            filteredMetricsLoading={requireExactFilteredTrend && filteredTrend.loading && !filteredTrend.data}
+            filteredMetricsError={requireExactFilteredTrend && !filteredTrend.data && Boolean(filteredTrend.error)}
             belowMetrics={
               <SubscriptionUsageGrid className="mt-4 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4" />
             }
@@ -410,7 +425,7 @@ export function DashboardPage() {
             sessionMetricsLoading={sessionMetricsLoading}
             sessionMetricsError={sessionMetricsError}
           />
-          {!refreshing && range === dataRange && !costExplanation.loading && <UsageInsightsPanel report={costExplanation.report} />}
+          {!effectiveRefreshing && range === dataRange && !costExplanation.loading && <UsageInsightsPanel report={costExplanation.report} />}
           <SessionActivityPanel days={rangeDays} selectedDate={selectedDate} dateRange={queryRange} sources={selectedTools} enabled={!loading && !refreshing} />
 
           <section

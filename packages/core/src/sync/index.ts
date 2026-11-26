@@ -12,7 +12,8 @@ import { parseCommandCodeIncremental } from '../parsers/command-code.js';
 import { parseCodexIncremental } from '../parsers/codex.js';
 import { parseCursorIncremental } from '../parsers/cursor.js';
 import { parseQoderIncremental } from '../parsers/qoder.js';
-import { syncTraeApi } from './trae-api.js';
+import { retractTraeApiSnapshot, syncTraeApi } from './trae-api.js';
+import { TRAE_USAGE_COLLECTOR } from '../parsers/trae-account.js';
 import { parseTraeIncremental } from '../parsers/trae.js';
 import { parseGeminiIncremental } from '../parsers/gemini.js';
 import { parseOpencodeIncremental } from '../parsers/opencode.js';
@@ -326,27 +327,46 @@ export async function syncQoder(dataDir: string, config: TudConfig, opts?: SyncS
 }
 
 export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
+  const collectSince = resolveLocalCollectSince(config);
   const cursors = opts?.sharedCursors ?? (await loadCursors(dataDir));
   const remote = await syncTraeApi(
     dataDir,
-    resolveLocalCollectSince(config),
+    collectSince,
     opts?.cursorMinFetchIntervalMs ? 10 * 60_000 : 0,
   );
+  const existingTrae = !remote.ownsGlobal ? await loadBucketsForRange(dataDir, collectSince) : [];
+  const hasActiveApiGlobal = existingTrae.some(
+    (b) => b.source === 'trae' && b.collector === TRAE_USAGE_COLLECTOR && (b.total_tokens > 0 || (b.reported_cost_usd ?? 0) > 0),
+  );
+  let globalLocalProcessed = false;
   const local = await syncSourceBuckets(
     dataDir,
     config,
     'trae',
-    (c, statsSince) => parseTraeIncremental(c, statsSince, { dataDir, skipGlobal: remote.ownsGlobal }),
+    async (c, statsSince) => {
+      const parsed = await parseTraeIncremental(c, statsSince, {
+        dataDir,
+        skipGlobal: remote.ownsGlobal,
+        resetGlobalCursor: !remote.ownsGlobal && hasActiveApiGlobal,
+      });
+      globalLocalProcessed = Boolean(parsed.result.globalProcessed);
+      return parsed;
+    },
     { sharedCursors: cursors },
   );
+  let retractions: QueueBucket[] = [];
+  if (!remote.ownsGlobal && hasActiveApiGlobal && globalLocalProcessed) {
+    retractions = retractTraeApiSnapshot(existingTrae, collectSince);
+    if (retractions.length > 0) await appendBuckets(dataDir, retractions);
+  }
   if (!opts?.sharedCursors) await saveCursors(dataDir, cursors);
   const errorParts = [local.error, remote.result.error].filter(Boolean);
   return {
     source: 'trae',
     eventsParsed: local.eventsParsed + remote.result.eventsParsed,
     filesProcessed: local.filesProcessed + remote.result.filesProcessed,
-    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten,
-    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets],
+    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten + retractions.length,
+    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets, ...retractions],
     ...(errorParts.length > 0 ? { error: errorParts.join('; ') } : {}),
   };
 }

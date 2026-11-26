@@ -163,7 +163,7 @@ async function indexSessionFile(filePath: string): Promise<{
         sessionId = meta.id ?? sessionId;
         forkedFromId = meta.forked_from_id ?? null;
         sessionProject = extractProject(meta);
-      } else if (extractTokenCount(obj)) {
+      } else if (extractTokenCount(obj)?.info) {
         tokenCountRecords += 1;
       }
     } catch {
@@ -177,6 +177,36 @@ async function indexSessionFile(filePath: string): Promise<{
 export async function listCodexRolloutFiles(): Promise<string[]> {
   const nested = await Promise.all(codexSessionsDirs().map((dir) => findJsonlFiles(dir)));
   return [...new Set(nested.flat())].sort();
+}
+
+function stepTokenCountHash(prevHash: string, line: string): string {
+  return createHash('sha256').update(prevHash).update('\0').update(line).digest('hex');
+}
+
+async function prefixMatchesCountedHash(
+  filePath: string,
+  expectedCount: number,
+  expectedHash: string,
+): Promise<boolean> {
+  if (expectedCount <= 0) return false;
+  let seen = 0;
+  let hash = '';
+  const reader = createCodexLineReader(filePath, 0);
+  for await (const line of reader) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let obj: Record<string, unknown>;
+    try {
+      obj = JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (!extractTokenCount(obj)?.info) continue;
+    hash = stepTokenCountHash(hash, trimmed);
+    seen += 1;
+    if (seen >= expectedCount) break;
+  }
+  return seen === expectedCount && hash === expectedHash;
 }
 
 function findMovedCodexCursor(
@@ -289,23 +319,36 @@ export async function parseCodexIncremental(
     if (!upgrading && encoding === 'zst' && sameInode && prev.physicalSize === st.size && prev.mtimeMs === st.mtimeMs) continue;
     const truncated = sameInode && (upgrading || encoding === 'zst' || (prev.offset ?? 0) > st.size);
     const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
-    const sameSession = meta.sessionId
-      ? prev?.meta?.sessionId === meta.sessionId
-      : prev?.meta?.sessionId == null;
     const plainTruncated = Boolean(sameInode && encoding === 'jsonl' && (prev?.offset ?? 0) > st.size);
-    // Re-reading from offset 0 happens after .jsonl -> .jsonl.zst compression or
-    // archived_sessions relocation because inode/encoding changes; skip events
-    // already emitted in prior rounds while still advancing cumulative state.
-    const alreadyCountedRecords =
+    const candidatePrevCount =
       !upgrading &&
       startOffset === 0 &&
       prev &&
-      sameSession &&
+      (prev.tokenCountSeen ?? 0) > 0 &&
       !plainTruncated &&
       meta.tokenCountRecords >= (prev.tokenCountSeen ?? 0)
         ? (prev.tokenCountSeen ?? 0)
         : 0;
+    // Re-reading from offset 0 happens after .jsonl -> .jsonl.zst compression or
+    // archived_sessions relocation because inode/encoding changes; verify that the
+    // prefix actually matches previously counted token_count lines so replacing an
+    // anonymous same-path file never skips its events.
+    let alreadyCountedRecords = 0;
+    if (candidatePrevCount > 0) {
+      if (prev?.countedHash) {
+        alreadyCountedRecords = (await prefixMatchesCountedHash(filePath, candidatePrevCount, prev.countedHash))
+          ? candidatePrevCount
+          : 0;
+      } else if (
+        (meta.sessionId != null && prev?.meta?.sessionId === meta.sessionId) ||
+        (prev?.encoding ?? 'jsonl') !== encoding ||
+        matchedPrev?.key !== logicalPath
+      ) {
+        alreadyCountedRecords = candidatePrevCount;
+      }
+    }
     let tokenCountSeen = sameInode && !truncated ? (prev.tokenCountSeen ?? 0) : 0;
+    let countedHash = sameInode && !truncated ? (prev?.countedHash ?? '') : '';
     const prevTotalMap = new Map<string, TokenUsage>(
       sameInode && !truncated && prev?.prevTotal
         ? Object.entries(prev.prevTotal).map(([k, v]) => [k, v as TokenUsage])
@@ -446,6 +489,7 @@ export async function parseCodexIncremental(
 
       const isReplayedHistory = tokenCountSeen < replayTokenCountToSkip;
       tokenCountSeen += 1;
+      countedHash = stepTokenCountHash(countedHash, line.trim());
 
       const snapshot = totalUsage
         ? [
@@ -587,6 +631,7 @@ export async function parseCodexIncremental(
       inode,
       offset: reader.nextOffset,
       tokenCountSeen,
+      ...(countedHash ? { countedHash } : {}),
       lastUsageSnapshot,
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,

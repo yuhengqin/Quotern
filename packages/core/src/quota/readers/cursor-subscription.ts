@@ -1,10 +1,11 @@
 import { quotaNodeFetch } from './quota-fetch-state.js';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { queryDbJson } from '../../parsers/sqlite.js';
-import { markQuotaIdentity } from './quota-identity.js';
+import { copyQuotaIdentity, markQuotaIdentity } from './quota-identity.js';
 import {
   isCursorWeeklyIncludedUsage,
   mapCursorGrokBotUsage,
@@ -53,7 +54,9 @@ class CursorCredentialError extends Error {
 }
 
 let lastSuccess: CursorSubscriptionSnapshot | null = null;
-let requestInFlight: Promise<CursorSubscriptionSnapshot> | null = null;
+let lastCredentialKey: string | null = null;
+let cacheGeneration = 0;
+let requestInFlight: { key: string; promise: Promise<CursorSubscriptionSnapshot> } | null = null;
 let credentialOptions: CursorSubscriptionReadOptions = {};
 
 function expandHome(value: string): string {
@@ -102,7 +105,14 @@ function unavailable(
 
 function staleFallback(message: string, hasAccount = false): CursorSubscriptionSnapshot {
   if (!lastSuccess) return unavailable('temporarily-unavailable', message, hasAccount);
-  return { ...lastSuccess, stale: true, message };
+  return copyQuotaIdentity(lastSuccess, { ...lastSuccess, stale: true, message });
+}
+
+function cursorCredentialKey(credentials: CursorCredentials): string {
+  const tokenFingerprint = extractCursorUserId(credentials.token)
+    ? 'sub'
+    : createHash('sha256').update(credentials.token).digest('hex');
+  return `${cursorBaseUrl()}|${credentials.userId}|${tokenFingerprint}`;
 }
 
 /** Extract the provider account subject without exposing any other JWT claims. */
@@ -294,34 +304,39 @@ export async function fetchCursorSubscription(
 }
 
 async function fetchFreshCursorSubscription(
+  credentials: CursorCredentials,
+  key: string,
+  generation: number,
   options: CursorSubscriptionReadOptions,
 ): Promise<CursorSubscriptionSnapshot> {
-  let credentials: CursorCredentials;
-  try {
-    credentials = await readCursorCredentials(options);
-  } catch (error) {
-    if (error instanceof CursorCredentialError) {
-      if (error.kind === 'not-installed') {
-        return unavailable('not-installed', '未检测到本机 Cursor');
-      }
-      if (error.kind === 'not-signed-in') {
-        return unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
-      }
-      if (error.kind === 'unavailable' && error.detail) {
-        return staleFallback(error.detail, true);
-      }
-    }
-    return staleFallback('暂时无法读取 Cursor 登录信息');
-  }
-
   try {
     const snapshot = await fetchCursorSubscription(credentials);
+    let currentKey: string | null = null;
+    try {
+      const currentCredentials = await readCursorCredentials(options);
+      currentKey = cursorCredentialKey(currentCredentials);
+    } catch {
+      currentKey = null;
+    }
+    if (generation !== cacheGeneration || key !== lastCredentialKey || currentKey !== key) {
+      if (currentKey && currentKey !== lastCredentialKey) {
+        lastSuccess = null;
+        lastCredentialKey = currentKey;
+        cacheGeneration += 1;
+      }
+      return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
+    }
     if (snapshot.status === 'ready') {
       markQuotaIdentity(snapshot, credentials);
       lastSuccess = snapshot;
+    } else if (snapshot.status === 'not-signed-in') {
+      lastSuccess = null;
     }
     return snapshot;
   } catch {
+    if (generation !== cacheGeneration || key !== lastCredentialKey) {
+      return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
+    }
     return staleFallback('暂时无法读取 Cursor 订阅配额', true);
   }
 }
@@ -336,16 +351,49 @@ export async function readCursorSubscription(
   options: CursorSubscriptionReadOptions = {},
 ): Promise<CursorSubscriptionSnapshot> {
   const merged = { ...credentialOptions, ...options };
+  let credentials: CursorCredentials;
+  try {
+    credentials = await readCursorCredentials(merged);
+  } catch (error) {
+    if (error instanceof CursorCredentialError) {
+      if (error.kind === 'not-installed' || error.kind === 'not-signed-in') {
+        lastSuccess = null;
+        lastCredentialKey = null;
+        requestInFlight = null;
+        cacheGeneration += 1;
+        return error.kind === 'not-installed'
+          ? unavailable('not-installed', '未检测到本机 Cursor')
+          : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
+      }
+      if (error.kind === 'unavailable' && error.detail) {
+        return staleFallback(error.detail, true);
+      }
+    }
+    return staleFallback('暂时无法读取 Cursor 登录信息');
+  }
+
+  const key = cursorCredentialKey(credentials);
+  if (key !== lastCredentialKey) {
+    lastSuccess = null;
+    requestInFlight = null;
+    lastCredentialKey = key;
+    cacheGeneration += 1;
+  }
+
   const cacheAge = lastSuccess?.fetchedAt
     ? Date.now() - lastSuccess.fetchedAt * 1_000
     : Number.POSITIVE_INFINITY;
   if (!merged.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight && !merged.forceRefresh) return requestInFlight;
-  if (requestInFlight && merged.forceRefresh) await requestInFlight.catch(() => {});
-  requestInFlight = fetchFreshCursorSubscription(merged);
+  if (requestInFlight && requestInFlight.key === key && !merged.forceRefresh) return requestInFlight.promise;
+  if (requestInFlight && requestInFlight.key === key && merged.forceRefresh) {
+    await requestInFlight.promise.catch(() => {});
+  }
+  const generation = cacheGeneration;
+  const pending = fetchFreshCursorSubscription(credentials, key, generation, merged);
+  requestInFlight = { key, promise: pending };
   try {
-    return await requestInFlight;
+    return await pending;
   } finally {
-    requestInFlight = null;
+    if (requestInFlight?.promise === pending) requestInFlight = null;
   }
 }

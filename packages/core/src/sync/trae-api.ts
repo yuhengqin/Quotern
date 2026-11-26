@@ -9,6 +9,20 @@ import { bucketKey } from '../queue/keys.js';
 import type { QueueBucket } from '../types.js';
 import type { SyncResult } from './index.js';
 
+/** Zero previous API rows when global ownership hands back to readable local SQLite. */
+export function retractTraeApiSnapshot(existing: QueueBucket[], since: string): QueueBucket[] {
+  const changed: QueueBucket[] = [];
+  for (const previous of existing) {
+    if (previous.source !== 'trae' || previous.collector !== TRAE_USAGE_COLLECTOR || previous.hour_start < since) continue;
+    const next: QueueBucket = {
+      ...previous, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, reported_cost_usd: 0, local_metrics: localEvidence(0),
+    };
+    if (JSON.stringify(next) !== JSON.stringify(previous)) changed.push(next);
+  }
+  return changed;
+}
+
 /** Absolute replacement (including retractions); queue append wins on replay. */
 export function replaceTraeSnapshot(existing: QueueBucket[], fresh: QueueBucket[], since: string): QueueBucket[] {
   const replacement = new Map(fresh.map(row => [bucketKey(row), row]));

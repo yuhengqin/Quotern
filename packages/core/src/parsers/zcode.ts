@@ -152,6 +152,7 @@ function parseFromUsageTable(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: ZcodeTotals }>,
   bucketState: BucketAccumulator,
+  legacyTrimmed: boolean,
 ): { eventsParsed: number; filesProcessed: number } {
   // model_usage is append-only and per-request; joining message gives the
   // project path without needing session lookup.
@@ -173,12 +174,8 @@ function parseFromUsageTable(
     WHERE u.computed_total_tokens > 0`;
 
   const rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, query));
-
-  let eventsParsed = 0;
-  for (const row of rows) {
+  const entries = rows.map((row) => {
     const currentTotals = totalsFromUsageRow(row);
-    if (!currentTotals) continue;
-
     const usageId = typeof row.id === 'string' ? row.id : null;
     const sessionId = typeof row.session_id === 'string' ? row.session_id : null;
     const messageKey = usageId
@@ -193,13 +190,43 @@ function parseFromUsageTable(
         : 'unknown';
     const timestampMs =
       coerceEpochMs(row.completed_at) || coerceEpochMs(row.started_at);
+    return { currentTotals, messageKey, model, project, timestampMs };
+  });
+
+  let lastSeenIndex = -1;
+  if (legacyTrimmed) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const key = entries[i]!.messageKey;
+      if (key && Object.prototype.hasOwnProperty.call(messageIndex, key)) {
+        lastSeenIndex = i;
+        break;
+      }
+    }
+  }
+
+  let eventsParsed = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (!entry.currentTotals) continue;
+    // Restore old rows evicted by the legacy 50k cap before the latest retained key without re-counting.
+    if (
+      legacyTrimmed &&
+      i < lastSeenIndex &&
+      entry.messageKey &&
+      !Object.prototype.hasOwnProperty.call(messageIndex, entry.messageKey)
+    ) {
+      if (entry.timestampMs && toUtcHalfHourStart(new Date(entry.timestampMs).toISOString())) {
+        messageIndex[entry.messageKey] = { lastTotals: entry.currentTotals };
+      }
+      continue;
+    }
 
     eventsParsed += ingestMessage({
-      messageKey,
-      currentTotals,
-      model,
-      project,
-      timestampMs,
+      messageKey: entry.messageKey,
+      currentTotals: entry.currentTotals,
+      model: entry.model,
+      project: entry.project,
+      timestampMs: entry.timestampMs,
       sinceMs,
       messageIndex,
       bucketState,
@@ -214,6 +241,7 @@ function parseFromSqlite(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: ZcodeTotals }>,
   bucketState: BucketAccumulator,
+  legacyTrimmed: boolean,
 ): { eventsParsed: number; filesProcessed: number } {
   const query = `SELECT
     id,
@@ -245,7 +273,13 @@ function parseFromSqlite(
     throw err;
   }
 
-  let eventsParsed = 0;
+  const entries: Array<{
+    currentTotals: ZcodeTotals;
+    messageKey: string | null;
+    model: string;
+    project: string;
+    timestampMs: number | null;
+  }> = [];
   for (const row of rows) {
     let data: Record<string, unknown> | null = null;
     try {
@@ -294,12 +328,41 @@ function parseFromSqlite(
         ? (data.time as { created?: unknown }).created
         : null);
 
+    entries.push({ currentTotals, messageKey, model, project, timestampMs });
+  }
+
+  let lastSeenIndex = -1;
+  if (legacyTrimmed) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const key = entries[i]!.messageKey;
+      if (key && Object.prototype.hasOwnProperty.call(messageIndex, key)) {
+        lastSeenIndex = i;
+        break;
+      }
+    }
+  }
+
+  let eventsParsed = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (
+      legacyTrimmed &&
+      i < lastSeenIndex &&
+      entry.messageKey &&
+      !Object.prototype.hasOwnProperty.call(messageIndex, entry.messageKey)
+    ) {
+      if (entry.timestampMs && toUtcHalfHourStart(new Date(entry.timestampMs).toISOString())) {
+        messageIndex[entry.messageKey] = { lastTotals: entry.currentTotals };
+      }
+      continue;
+    }
+
     eventsParsed += ingestMessage({
-      messageKey,
-      currentTotals,
-      model,
-      project,
-      timestampMs,
+      messageKey: entry.messageKey,
+      currentTotals: entry.currentTotals,
+      model: entry.model,
+      project: entry.project,
+      timestampMs: entry.timestampMs,
       sinceMs,
       messageIndex,
       bucketState,
@@ -308,6 +371,9 @@ function parseFromSqlite(
 
   return { eventsParsed, filesProcessed: rows.length > 0 ? 1 : 0 };
 }
+
+const ZCODE_CURSOR_VERSION = 2;
+const LEGACY_ZCODE_MESSAGE_CAP = 50_000;
 
 export interface ParseZcodeResult {
   buckets: QueueBucket[];
@@ -322,16 +388,26 @@ export async function parseZcodeIncremental(
   statsSince: string,
 ): Promise<{ result: ParseZcodeResult; cursors: CursorsFile }> {
   const sinceMs = new Date(statsSince).getTime();
-  const zcode = (cursors as CursorsFile & { zcode?: { messages: Record<string, { lastTotals: ZcodeTotals }> } })
-    .zcode;
+  const zcode = (cursors as CursorsFile & {
+    zcode?: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
+  }).zcode;
   if (!zcode) {
-    (cursors as CursorsFile & { zcode: { messages: Record<string, { lastTotals: ZcodeTotals }> } }).zcode = {
+    (cursors as CursorsFile & {
+      zcode: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
+    }).zcode = {
+      cursorVersion: ZCODE_CURSOR_VERSION,
       messages: {},
     };
   }
-  const messageIndex = (
-    cursors as CursorsFile & { zcode: { messages: Record<string, { lastTotals: ZcodeTotals }> } }
-  ).zcode.messages;
+  const zcodeCursor = (
+    cursors as CursorsFile & {
+      zcode: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
+    }
+  ).zcode;
+  const messageIndex = zcodeCursor.messages;
+  const legacyTrimmed =
+    zcodeCursor.cursorVersion !== ZCODE_CURSOR_VERSION &&
+    Object.keys(messageIndex).length >= LEGACY_ZCODE_MESSAGE_CAP;
   const bucketState: BucketAccumulator = new Map();
 
   const dbPath = zcodeDbPath();
@@ -346,8 +422,9 @@ export async function parseZcodeIncremental(
     // Newer ZCode builds log usage in a dedicated model_usage table; fall
     // back to assistant-message JSON for older versions.
     const parsed = sqliteTableExists(dbPath, 'model_usage')
-      ? parseFromUsageTable(dbPath, sinceMs, messageIndex, bucketState)
-      : parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState);
+      ? parseFromUsageTable(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed)
+      : parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed);
+    zcodeCursor.cursorVersion = ZCODE_CURSOR_VERSION;
     return {
       result: {
         buckets: bucketsFromState(bucketState, 'zcode'),

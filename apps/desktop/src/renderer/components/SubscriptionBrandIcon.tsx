@@ -18,7 +18,8 @@ import workBuddyIcon from '@/assets/brand-logos/workbuddy.svg';
 
 export type SubscriptionBrand =
   | 'antigravity' | 'claude' | 'codebuddy' | 'codex' | 'copilot' | 'cursor' | 'deepseek'
-  | 'gemini' | 'grok' | 'kimi' | 'minimax' | 'muse' | 'opencode' | 'qoder' | 'trae' | 'workbuddy' | 'zcode';
+  | 'gemini' | 'grok' | 'grokbot' | 'kimi' | 'minimax' | 'muse' | 'opencode' | 'qoder'
+  | 'trae' | 'trae-global' | 'trae-cn' | 'workbuddy' | 'zcode';
 
 const iconClassName = 'size-6 shrink-0';
 const monoIconClassName = `${iconClassName} text-foreground`;
@@ -34,7 +35,9 @@ export function SubscriptionBrandIcon({ brand }: { brand: SubscriptionBrand }) {
     case 'cursor': return <Cursor aria-hidden className={monoIconClassName} size={24} />;
     case 'deepseek': return <DeepSeek.Color aria-hidden className={iconClassName} size={24} />;
     case 'gemini': return <Gemini.Color aria-hidden className={iconClassName} size={24} />;
-    case 'grok': return <Grok aria-hidden className={monoIconClassName} size={24} />;
+    case 'grok':
+    case 'grokbot':
+      return <Grok aria-hidden className={monoIconClassName} size={24} />;
     case 'kimi': return <Kimi aria-hidden className={monoIconClassName} size={24} />;
     case 'minimax': return <Minimax.Color aria-hidden className={iconClassName} size={24} />;
     case 'muse':
@@ -50,7 +53,10 @@ export function SubscriptionBrandIcon({ brand }: { brand: SubscriptionBrand }) {
       );
     case 'opencode': return <OpenCode aria-hidden className={monoIconClassName} size={24} />;
     case 'qoder': return <Qoder.Color aria-hidden className={iconClassName} size={24} />;
-    case 'trae': return <Trae.Color aria-hidden className={iconClassName} size={24} />;
+    case 'trae':
+    case 'trae-global':
+    case 'trae-cn':
+      return <Trae.Color aria-hidden className={iconClassName} size={24} />;
     case 'workbuddy':
       return (
         <img

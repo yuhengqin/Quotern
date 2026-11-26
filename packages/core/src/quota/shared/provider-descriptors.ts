@@ -35,6 +35,9 @@ export const QUOTA_PROVIDER_DESCRIPTORS = [
   provider('minimax', 'MiniMax', ['oauth-cache', 'api-key'], http),
   provider('opencode', 'OpenCode', ['local-session'], http),
   provider('deepseek', 'DeepSeek', ['api-key'], http, 300, null, ['balance']),
+  provider('trae-global', 'Trae Global', ['local-session'], http),
+  provider('trae-cn', 'Trae CN', ['local-session'], http),
+  provider('grokbot', 'Grok Bot', ['local-session'], http),
 ] as const satisfies readonly QuotaProviderDescriptor[];
 export type QuotaProviderId = typeof QUOTA_PROVIDER_DESCRIPTORS[number]['id'];
 export function getQuotaProviderDescriptor(id: QuotaProviderId): QuotaProviderDescriptor {

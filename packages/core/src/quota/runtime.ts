@@ -20,6 +20,8 @@ import { readQoderSubscription } from './readers/qoder-subscription.js';
 import { readMiniMaxSubscription } from './readers/minimax-subscription.js';
 import { readDeepSeekSubscription } from './readers/deepseek-subscription.js';
 import { readOpenCodeSubscription } from './readers/opencode-subscription.js';
+import { readTraeGlobalSubscription, readTraeCnSubscription } from './readers/trae-subscription.js';
+import { readGrokBotSubscription } from './readers/grokbot-subscription.js';
 import { selectKimiSubscription } from './shared/kimi-selection.js';
 import { createOMPQuotaObservationReader, selectQuotaObservation, type OMPQuotaObservation } from './readers/quota-observations.js';
 import { createQuotaSnapshotPublisher } from './snapshot.js';
@@ -68,6 +70,9 @@ export async function createQuotaRuntime(options: {
     antigravity: () => readAntigravitySubscription(force), qoder: (readOptions?: { forceRefresh?: boolean }) => readQoderSubscription(readOptions),
     minimax: () => readMiniMaxSubscription(force), deepseek: () => readDeepSeekSubscription(force),
     opencode: () => readOpenCodeSubscription(force),
+    'trae-global': (readOptions?: { forceRefresh?: boolean }) => readTraeGlobalSubscription(readOptions),
+    'trae-cn': (readOptions?: { forceRefresh?: boolean }) => readTraeCnSubscription(readOptions),
+    grokbot: (readOptions?: { forceRefresh?: boolean }) => readGrokBotSubscription(readOptions),
   } satisfies Record<QuotaProviderId, (options?: { forceRefresh?: boolean }) => Promise<unknown>>;
   const readers: QuotaReader[] = SUBSCRIPTION_CHANNELS.map(channel => ({ ...channel,
     interval: getQuotaProviderDescriptor(channel.id).refreshIntervalSeconds,

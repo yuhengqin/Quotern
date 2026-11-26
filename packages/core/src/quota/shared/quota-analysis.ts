@@ -23,17 +23,27 @@ export function normalizeQuotaSnapshot(id: string, label: string, value: unknown
     const used = finite(row.usedPercent) ? row.usedPercent
       : finite(row.remainingPercent) ? 100 - row.remainingPercent : isBalance && finite(row.remaining) ? 0 : null;
     if (used === null || windows.some(window => window.id === key)) return;
+    const resetAt = timestamp(row.resetsAt);
+    const expireAt = resetAt === null ? timestamp(row.expiresAt) : null;
+    const amounts = record(row.amounts);
+    const usedValue = finite(row.used) ? row.used : finite(amounts.used) ? amounts.used : undefined;
+    const limitValue = finite(row.limit) ? row.limit : finite(amounts.total) ? amounts.total : undefined;
+    const rawUnit = row.unit ?? amounts.unit;
+    const usdText = rawUnit === 'USD' && usedValue !== undefined && limitValue !== undefined && limitValue > 0
+      ? `$${Math.max(0, limitValue - usedValue).toFixed(2)} / $${limitValue.toFixed(2)}`
+      : undefined;
     const window: QuotaWindow = { id: key, label: title, usedPercent: Math.max(0, Math.min(100, used)),
-      resetsAt: timestamp(row.resetsAt), durationSeconds: finite(row.durationSeconds) && row.durationSeconds > 0 ? row.durationSeconds : duration ?? null,
+      resetsAt: resetAt ?? expireAt, durationSeconds: expireAt !== null ? null : finite(row.durationSeconds) && row.durationSeconds > 0 ? row.durationSeconds : duration ?? null,
       ...(finite(row.periodSeconds) && row.periodSeconds > 0 ? { periodSeconds: row.periodSeconds } : {}),
-      ...(id === 'qoder' ? { timeKind: 'expiry' as const } : {}),
+      ...(id === 'qoder' || expireAt !== null ? { timeKind: 'expiry' as const } : {}),
       ...(typeof row.groupLabel === 'string' ? { groupLabel: row.groupLabel } : {}),
-      ...(row.analysisEligible === false ? { analysisEligible: false } : {}),
+      ...(row.analysisEligible === false || expireAt !== null ? { analysisEligible: false } : {}),
       ...(isBalance ? { valueText: finite(row.remaining) ? `${row.currency === 'USD' ? '$' : '¥'}${row.remaining.toFixed(2)}` : '余额未知',
         balance: { currency: row.currency === 'USD' ? 'USD' as const : 'CNY' as const,
-          remaining: finite(row.remaining) && row.remaining >= 0 ? row.remaining : null }, analysisEligible: false } : {}),
-      ...(finite(row.used) && finite(row.limit) && row.limit > 0 ? { used: row.used, limit: row.limit,
-        unit: row.unit === 'requests' || row.unit === 'credits' ? row.unit : 'tokens' } : {}),
+          remaining: finite(row.remaining) && row.remaining >= 0 ? row.remaining : null }, analysisEligible: false }
+        : usdText ? { valueText: usdText } : {}),
+      ...(usedValue !== undefined && limitValue !== undefined && limitValue > 0 ? { used: usedValue, limit: limitValue,
+        unit: rawUnit === 'requests' || rawUnit === 'credits' || rawUnit === 'USD' ? rawUnit : 'tokens' } : {}),
     };
     window.periodSeconds = quotaWindowPeriodSeconds(window);
     windows.push(window);
@@ -42,8 +52,13 @@ export function normalizeQuotaSnapshot(id: string, label: string, value: unknown
     for (const item of raw.windows) { const row = record(item); if (typeof row.id === 'string' && typeof row.label === 'string') add(row.id, row.label, row); }
   } else {
     add('five-hour', '5h', raw.fiveHour, 18000);
-    add('weekly', '7d', raw.weekly ?? raw.sevenDay, 604800);
-    for (const [key, title] of [['cursorModels', 'Cursor'], ['otherModels', 'Other'], ['plan', '套餐']] as const) add(key, title, raw[key]);
+    const weeklyRaw = record(raw.weekly ?? raw.sevenDay);
+    if (timestamp(weeklyRaw.expiresAt) !== null && timestamp(weeklyRaw.resetsAt) === null) {
+      add('weekly', '试用', raw.weekly);
+    } else {
+      add('weekly', '7d', raw.weekly ?? raw.sevenDay, 604800);
+    }
+    for (const [key, title] of [['cursorModels', 'Cursor'], ['otherModels', 'Other'], ['grokBot', 'Grok Bot'], ['plan', '套餐']] as const) add(key, title, raw[key]);
     if (Array.isArray(raw.limits)) for (const item of raw.limits) {
       const row = record(item);
       if (typeof row.id !== 'string' || typeof row.label !== 'string') continue;

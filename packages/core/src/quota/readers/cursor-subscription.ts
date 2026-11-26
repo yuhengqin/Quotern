@@ -6,6 +6,9 @@ import path from 'node:path';
 import { queryDbJson } from '../../parsers/sqlite.js';
 import { markQuotaIdentity } from './quota-identity.js';
 import {
+  isCursorWeeklyIncludedUsage,
+  mapCursorGrokBotUsage,
+  mapCursorPeriodUsage,
   mapCursorUsageSummary,
   type CursorSubscriptionSnapshot,
 } from '../shared/cursor-subscription.js';
@@ -184,34 +187,92 @@ async function readCursorCredentials(
   return { token, userId };
 }
 
+async function maybeApplyWeeklyPlanUsage(
+  mapped: ReturnType<typeof mapCursorUsageSummary>,
+  baseUrl: string,
+  headers: Record<string, string>,
+  fetchImpl: typeof fetch,
+): Promise<ReturnType<typeof mapCursorUsageSummary>> {
+  try {
+    const planInfoResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-plan-info`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: '{}',
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!planInfoResponse.ok) return mapped;
+    const planInfo = await planInfoResponse.json();
+    if (!isCursorWeeklyIncludedUsage(planInfo)) return mapped;
+
+    const periodResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-current-period-usage`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: '{}',
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!periodResponse.ok) return mapped;
+    const weekly = mapCursorPeriodUsage(await periodResponse.json());
+    if (!weekly) return mapped;
+    // Weekly Premium (and similar) expose a single period window; Auto/API pools
+    // on usage-summary stay at 0% and would mislead the card.
+    return {
+      planLabel: mapped.planLabel,
+      cursorModels: null,
+      otherModels: null,
+      plan: weekly,
+    };
+  } catch {
+    return mapped;
+  }
+}
+
 export async function fetchCursorSubscription(
   credentials: CursorCredentials,
   fetchImpl: typeof fetch = quotaNodeFetch,
 ): Promise<CursorSubscriptionSnapshot> {
   const baseUrl = cursorBaseUrl();
-  const response = await fetchImpl(`${baseUrl}/api/usage-summary`, {
-    method: 'GET',
-    headers: {
-      Accept: '*/*',
-      Cookie: buildCursorSessionCookie(credentials.userId, credentials.token),
-      Origin: baseUrl,
-      Referer: `${baseUrl}/dashboard?tab=usage`,
-      'User-Agent':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  const headers = {
+    Accept: '*/*',
+    Cookie: buildCursorSessionCookie(credentials.userId, credentials.token),
+    Origin: baseUrl,
+    Referer: `${baseUrl}/dashboard?tab=usage`,
+    'User-Agent':
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  };
+  const [response, grokBot] = await Promise.all([
+    fetchImpl(`${baseUrl}/api/usage-summary`, {
+      method: 'GET',
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    }),
+    // Optional same-account pool. Failure never invalidates the main usage reading.
+    fetchImpl(`${baseUrl}/api/dashboard/get-sand-usage-status`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: '{}',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    })
+      .then(async (result) => result.ok ? mapCursorGrokBotUsage(await result.json()) : null)
+      .catch(() => null),
+  ]);
   if (response.status === 401 || response.status === 403) {
     return unavailable('not-signed-in', '请先登录 Cursor');
   }
   if (!response.ok) throw new Error(`Cursor usage API returned ${response.status}`);
-  const mapped = mapCursorUsageSummary(await response.json());
-  if (!mapped.cursorModels && !mapped.otherModels && !mapped.plan) {
+  let mapped = mapCursorUsageSummary(await response.json());
+  mapped = await maybeApplyWeeklyPlanUsage(mapped, baseUrl, headers, fetchImpl);
+  if (!mapped.cursorModels && !mapped.otherModels && !mapped.plan && !grokBot) {
     throw new Error('Cursor usage response contained no supported quota');
   }
   return {
     status: 'ready',
+    hasAccount: true,
     ...mapped,
+    ...(grokBot ? { grokBot } : {}),
     fetchedAt: Math.floor(Date.now() / 1_000),
     stale: false,
     message: null,

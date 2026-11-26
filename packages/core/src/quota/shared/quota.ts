@@ -30,7 +30,7 @@ export interface QuotaWindow {
   periodSeconds?: number | null;
   used?: number;
   limit?: number;
-  unit?: 'tokens' | 'requests' | 'credits';
+  unit?: 'tokens' | 'requests' | 'credits' | 'USD';
   valueText?: string;
   /** Structured monetary balance; the legacy ring percentage is not a quota ratio. */
   balance?: { currency: 'CNY' | 'USD'; remaining: number | null };

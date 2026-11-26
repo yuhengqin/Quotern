@@ -46,7 +46,7 @@ test('startup queries official CLIs with no saved consent and reports their actu
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(calls.sort(), ['claude', 'codex', 'copilot', 'minimax', 'muse']);
     const { providers } = manager.getState();
-    assert.equal(providers.length, 14);
+    assert.equal(providers.length, 17);
     const provider = (id: string) => providers.find(row => row.id === id);
     assert.equal(provider('codex')?.status, 'ready');
     assert.equal(provider('codex')?.access?.connected, true);

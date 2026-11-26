@@ -22,6 +22,9 @@ export const officialProviders = {
   minimax: {method:'official-cli',url:'https://github.com/MiniMax-AI/cli#mmx-config--mmx-quota',destination:'guide'},
   opencode: {method:'api-key',url:'https://opencode.ai/console',destination:'usage'},
   deepseek: {method:'api-key',url:'https://api-docs.deepseek.com/api/get-user-balance/',destination:'guide'},
+  'trae-global': {method:'official-page',url:'https://www.trae.ai/account-setting#usage',destination:'usage'},
+  'trae-cn': {method:'official-page',url:'https://www.trae.cn/account-setting#usage',destination:'usage'},
+  grokbot: {method:'official-page',url:'https://cursor.com/dashboard/spending',destination:'usage'},
 } as const satisfies Record<QuotaProviderId, Provider>;
 
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;

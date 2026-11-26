@@ -74,7 +74,7 @@ const timeout=setTimeout(()=>child.kill(),90000);
 try {
   assert.equal((await send('locale:get')).preference,'system');
   let quota=await send('quota:get');
-  assert.equal(quota.providers.length,14);
+  assert.equal(quota.providers.length,17);
   assert.ok(quota.providers.every(p=>p.access?.url.startsWith('https://')));
   assert.ok(quota.providers.filter(p=>p.access.method!=='official-cli').every(p=>!p.access.connected&&p.fetchedAt===null));
   const quotaDeadline = Date.now() + 20_000;

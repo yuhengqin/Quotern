@@ -7,6 +7,8 @@ import test, { type TestContext } from 'node:test';
 import { decodeTraeAuth, parseTraeAccount, readTraeAccount, traeAccountRequest, TRAE_USAGE_COLLECTOR } from '../src/parsers/trae-account.js';
 import { fetchTraeUsage, traeUsageBuckets } from '../src/parsers/trae-usage.js';
 import { syncTraeApi, replaceTraeSnapshot } from '../src/sync/trae-api.js';
+import { mapTraeCnEntitlements, mapTraeGlobalEntitlements } from '../src/quota/shared/trae-subscription.js';
+import { createTraeSubscriptionReader } from '../src/quota/readers/trae-subscription.js';
 import { aggregateForIngest } from '../src/aggregate.js';
 import { computeRowCost, computeTokens } from '../src/pricing/index.js';
 import { appendBuckets, loadBucketsForRange } from '../src/queue/index.js';
@@ -180,4 +182,107 @@ test('sync persists replaceable snapshots, throttles polls, preserves failures, 
   const queued = await loadBucketsForRange(directory, since);
   assert.equal(queued.reduce((sum, row) => sum + computeTokens(row), 0), 1020);
   assert.ok(!(await readFile(join(directory, 'trae-usage-state.json'), 'utf8')).includes(auth.token));
+});
+
+test('maps Trae Global USD entitlements and Trae CN credits including unlimited packs', () => {
+  const future = Math.floor(now / 1000) + 86400;
+  const globalMapped = mapTraeGlobalEntitlements({
+    user_entitlement_pack_list: [
+      {
+        is_hide: false,
+        entitlement_base_info: {
+          product_type: 1,
+          end_time: future,
+          product_extra: { subscription_extra: { quota: { basic_usage_limit: 50, bonus_usage_limit: 10 } } },
+        },
+        usage: { basic_usage_amount: 12.5, bonus_usage_amount: 2.5 },
+      },
+      {
+        is_hide: true,
+        entitlement_base_info: { product_type: 6, end_time: future, product_extra: { subscription_extra: { quota: { basic_usage_limit: 100 } } } },
+        usage: { basic_usage_amount: 0 },
+      },
+    ],
+  }, now);
+  assert.equal(globalMapped.planLabel, 'Pro');
+  assert.equal(globalMapped.limits.length, 2);
+  assert.deepEqual(globalMapped.limits[0], {
+    id: '0-basic',
+    label: '基础额度',
+    usedPercent: 25,
+    resetsAt: future,
+    amounts: { used: 12.5, total: 50, unit: 'USD' },
+  });
+  assert.deepEqual(globalMapped.limits[1], {
+    id: '0-bonus',
+    label: '奖励额度',
+    usedPercent: 25,
+    resetsAt: future,
+    amounts: { used: 2.5, total: 10, unit: 'USD' },
+  });
+
+  const cnMapped = mapTraeCnEntitlements({
+    user_entitlement_pack_list: [
+      {
+        entitlement_base_info: { product_type: 4, end_time: future, quota: { credits_limit: 600 } },
+        usage: { credits_amount: 150 },
+      },
+      {
+        entitlement_base_info: { product_type: 5, end_time: future, quota: { credits_limit: -1 } },
+        usage: { credits_amount: 33 },
+      },
+    ],
+  }, now);
+  assert.equal(cnMapped.planLabel, 'Pro+');
+  assert.deepEqual(cnMapped.limits[0], {
+    id: 'cn-0',
+    label: '基础积分',
+    usedPercent: 25,
+    resetsAt: future,
+    amounts: { used: 150, total: 600, unit: 'credits' },
+  });
+  assert.deepEqual(cnMapped.limits[1], {
+    id: 'cn-1',
+    label: '额外积分',
+    usedPercent: 0,
+    resetsAt: future,
+    unlimited: true,
+    amounts: { used: 33, unit: 'credits' },
+  });
+});
+
+test('createTraeSubscriptionReader caches per identity and surfaces expired auth', async (t) => {
+  await fixture(t);
+  const future = Math.floor(Date.now() / 1000) + 86400;
+  let calls = 0;
+  let expire = false;
+  const reader = createTraeSubscriptionReader('global', async () => {
+    calls += 1;
+    if (expire) return new Response('', { status: 401 });
+    return Response.json({
+      user_entitlement_pack_list: [{
+        entitlement_base_info: {
+          product_type: 1,
+          end_time: future,
+          product_extra: { subscription_extra: { quota: { basic_usage_limit: 20 } } },
+        },
+        usage: { basic_usage_amount: 5 },
+      }],
+    });
+  });
+
+  const first = await reader();
+  assert.equal(first.status, 'ready');
+  assert.equal(first.planLabel, 'Pro');
+  assert.equal(first.limits[0]?.usedPercent, 25);
+  assert.equal(calls, 1);
+
+  const cached = await reader();
+  assert.equal(cached.status, 'ready');
+  assert.equal(calls, 1);
+
+  expire = true;
+  const expired = await reader({ forceRefresh: true });
+  assert.equal(expired.status, 'expired');
+  assert.equal(calls, 2);
 });

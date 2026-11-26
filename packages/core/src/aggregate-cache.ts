@@ -37,10 +37,10 @@ import type {
 } from './types.js';
 
 /**
- * v7: sealed daily/summary rows gain optional localMetrics + daily.sources.
- * Bump required so pre-v7 seals (missing fields) are not read as requestCount=0.
+ * v8: sealed daily/hourly rows preserve unpricedTokens alongside priced costs.
+ * Bump required so pre-v8 seals (missing unpricedTokens) are rebuilt on load.
  */
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 /** Epoch lower bound so single-day aggregates are not clipped by statsSince. */
 const EPOCH_SINCE = '1970-01-01T00:00:00.000Z';
 

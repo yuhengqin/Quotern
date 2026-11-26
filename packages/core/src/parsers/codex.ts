@@ -339,11 +339,7 @@ export async function parseCodexIncremental(
         alreadyCountedRecords = (await prefixMatchesCountedHash(filePath, candidatePrevCount, prev.countedHash))
           ? candidatePrevCount
           : 0;
-      } else if (
-        (meta.sessionId != null && prev?.meta?.sessionId === meta.sessionId) ||
-        (prev?.encoding ?? 'jsonl') !== encoding ||
-        matchedPrev?.key !== logicalPath
-      ) {
+      } else if (meta.sessionId != null && prev?.meta?.sessionId === meta.sessionId) {
         alreadyCountedRecords = candidatePrevCount;
       }
     }
@@ -356,7 +352,29 @@ export async function parseCodexIncremental(
         : [],
     );
 
-    if (sameInode && !truncated && startOffset >= st.size) continue;
+    if (sameInode && !truncated && startOffset >= st.size) {
+      if (matchedPrev?.key === logicalPath && (prev?.tokenCountSeen ?? 0) > 0 && !prev?.countedHash) {
+        const prefix = createCodexLineReader(filePath, 0);
+        let prefixSeen = 0;
+        let prefixHash = '';
+        for await (const line of prefix) {
+          if (prefix.nextOffset > startOffset) break;
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const event = JSON.parse(trimmed) as Record<string, unknown>;
+            if (extractTokenCount(event)?.info) {
+              prefixHash = stepTokenCountHash(prefixHash, trimmed);
+              prefixSeen += 1;
+            }
+          } catch { /* malformed row */ }
+        }
+        if (prefixSeen === prev!.tokenCountSeen && prefixHash) {
+          prev!.countedHash = prefixHash;
+        }
+      }
+      continue;
+    }
 
     const scan: CodexRolloutScan = {
       emitted: 0,

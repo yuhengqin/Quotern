@@ -30,6 +30,7 @@ function cursorBaseUrl(): string {
 interface CursorCredentials {
   token: string;
   userId: string;
+  rawTokenHash?: string;
 }
 
 export type CursorSubscriptionReadOptions = {
@@ -48,6 +49,7 @@ class CursorCredentialError extends Error {
   constructor(
     readonly kind: 'not-installed' | 'not-signed-in' | 'unavailable',
     readonly detail?: string,
+    readonly rawTokenHash?: string | null,
   ) {
     super(detail ?? kind);
   }
@@ -55,9 +57,18 @@ class CursorCredentialError extends Error {
 
 let lastSuccess: CursorSubscriptionSnapshot | null = null;
 let lastCredentialKey: string | null = null;
+let lastRawTokenHash: string | null = null;
 let cacheGeneration = 0;
 let requestInFlight: { key: string; promise: Promise<CursorSubscriptionSnapshot> } | null = null;
 let credentialOptions: CursorSubscriptionReadOptions = {};
+
+function clearCursorCache(): void {
+  lastSuccess = null;
+  lastCredentialKey = null;
+  lastRawTokenHash = null;
+  requestInFlight = null;
+  cacheGeneration += 1;
+}
 
 function expandHome(value: string): string {
   if (value === '~') return homedir();
@@ -160,10 +171,11 @@ async function readCursorCredentials(
     const row = queryDbJson(dbPath, `SELECT value FROM ItemTable WHERE key = '${ACCESS_TOKEN_KEY}' LIMIT 1`, { readOnly: true, timeout: 5000, maxBuffer: 1024 * 1024 })[0];
     rawToken = typeof row?.value === 'string' && row.value.trim() ? row.value.trim() : null;
   } catch {
-    throw new CursorCredentialError('unavailable');
+    throw new CursorCredentialError('unavailable', undefined, null);
   }
   if (!rawToken) throw new CursorCredentialError('not-signed-in');
 
+  const rawTokenHash = createHash('sha256').update(dbPath).update('\0').update(rawToken).digest('hex');
   let token: string;
   try {
     const allowKeychainPrompt = options.forceRefresh === true;
@@ -185,18 +197,18 @@ async function readCursorCredentials(
         || error.kind === 'decrypt-failed'
         || error.kind === 'unsupported-platform'
       ) {
-        throw new CursorCredentialError('unavailable', error.message);
+        throw new CursorCredentialError('unavailable', error.message, rawTokenHash);
       }
       throw new CursorCredentialError('not-signed-in', error.message);
     }
-    throw new CursorCredentialError('unavailable', '暂时无法读取 Cursor 登录信息');
+    throw new CursorCredentialError('unavailable', '暂时无法读取 Cursor 登录信息', rawTokenHash);
   }
 
   // JWT subject first. cli-config.json can hold a different Cursor CLI account;
   // pairing that id with the desktop access token is a persistent 401.
   const userId = extractCursorUserId(token) ?? await readCursorCliUserId();
   if (!userId) throw new CursorCredentialError('not-signed-in');
-  return { token, userId };
+  return { token, userId, rawTokenHash };
 }
 
 async function maybeApplyWeeklyPlanUsage(
@@ -311,22 +323,31 @@ async function verifyDiskCredentials(
     const currentCredentials = await readCursorCredentials(options);
     const currentKey = cursorCredentialKey(currentCredentials);
     if (currentKey !== expectedKey) {
-      lastSuccess = null;
+      clearCursorCache();
       lastCredentialKey = currentKey;
-      cacheGeneration += 1;
+      lastRawTokenHash = currentCredentials.rawTokenHash ?? null;
       return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度') };
     }
     return { ok: true };
   } catch (error) {
     if (error instanceof CursorCredentialError && (error.kind === 'not-installed' || error.kind === 'not-signed-in')) {
-      lastSuccess = null;
-      lastCredentialKey = null;
-      cacheGeneration += 1;
+      clearCursorCache();
       return {
         ok: false,
         snapshot: error.kind === 'not-installed'
           ? unavailable('not-installed', '未检测到本机 Cursor')
           : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor'),
+      };
+    }
+    if (
+      error instanceof CursorCredentialError &&
+      error.kind === 'unavailable' &&
+      (!error.rawTokenHash || error.rawTokenHash !== lastRawTokenHash)
+    ) {
+      clearCursorCache();
+      return {
+        ok: false,
+        snapshot: unavailable('temporarily-unavailable', error.detail ?? '暂时无法读取 Cursor 订阅配额', Boolean(error.rawTokenHash)),
       };
     }
     return { ok: false, snapshot: unavailable('temporarily-unavailable', '暂时无法读取 Cursor 订阅配额', true) };
@@ -379,19 +400,25 @@ export async function readCursorSubscription(
   } catch (error) {
     if (error instanceof CursorCredentialError) {
       if (error.kind === 'not-installed' || error.kind === 'not-signed-in') {
-        lastSuccess = null;
-        lastCredentialKey = null;
-        requestInFlight = null;
-        cacheGeneration += 1;
+        clearCursorCache();
         return error.kind === 'not-installed'
           ? unavailable('not-installed', '未检测到本机 Cursor')
           : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
       }
-      if (error.kind === 'unavailable' && error.detail) {
-        return staleFallback(error.detail, true);
+      if (error.kind === 'unavailable') {
+        if (!error.rawTokenHash || !lastRawTokenHash || error.rawTokenHash !== lastRawTokenHash) {
+          clearCursorCache();
+          return unavailable(
+            'temporarily-unavailable',
+            error.detail ?? '暂时无法读取 Cursor 登录信息',
+            Boolean(error.rawTokenHash),
+          );
+        }
+        return staleFallback(error.detail ?? '暂时无法读取 Cursor 登录信息', true);
       }
     }
-    return staleFallback('暂时无法读取 Cursor 登录信息');
+    clearCursorCache();
+    return unavailable('temporarily-unavailable', '暂时无法读取 Cursor 登录信息');
   }
 
   const key = cursorCredentialKey(credentials);
@@ -401,6 +428,7 @@ export async function readCursorSubscription(
     lastCredentialKey = key;
     cacheGeneration += 1;
   }
+  lastRawTokenHash = credentials.rawTokenHash ?? null;
 
   const cacheAge = lastSuccess?.fetchedAt
     ? Date.now() - lastSuccess.fetchedAt * 1_000

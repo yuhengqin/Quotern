@@ -8,7 +8,7 @@ import test from 'node:test';
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 import { parseZcodeIncremental } from '../src/parsers/zcode.js';
 import { computeTokens } from '../src/pricing/index.js';
-import { loadBucketsForRange } from '../src/queue/index.js';
+import { appendBuckets, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
 import { syncZcode } from '../src/sync/index.js';
 
 function zstdFrame(text: string): Buffer {
@@ -85,37 +85,43 @@ test('ZCode with 50,001 static records does not re-emit evicted records across r
     assert.equal(sumTokens(round3.result.buckets), 0);
 
     // Upgrade from a legacy 50,000-entry capped cursor (u-0 dropped, u-1..u-50000 kept):
-    // round1 after upgrade must emit 0 tokens instead of jumping to 500,020, while new row u-50001 still emits +10.
-    const legacyTrimmedMessages: Record<string, { lastTotals: { input_tokens: number; cached_input_tokens: number; cache_creation_input_tokens: number; output_tokens: number; reasoning_output_tokens: number; total_tokens: number } }> = {};
-    for (let i = 1; i < 50_001; i++) {
-      legacyTrimmedMessages[`usage|s-${i}|u-${i}`] = {
-        lastTotals: {
-          input_tokens: 6,
-          cached_input_tokens: 0,
-          cache_creation_input_tokens: 0,
-          output_tokens: 4,
-          reasoning_output_tokens: 0,
-          total_tokens: 10,
-        },
-      };
-    }
-    const upgraded = await parseZcodeIncremental(
-      { zcode: { messages: legacyTrimmedMessages } } as never,
-      '2026-01-01T00:00:00Z',
-    );
-    assert.equal(sumTokens(upgraded.result.buckets), 0);
+    // via syncZcode fullRescan replacement, queue stays 500,010 instead of jumping to 500,020, while new row u-50001 still emits +10.
+    const upgradeDataDir = await mkdtemp(join(tmpdir(), 'quotern-zcode-upgrade-sync-'));
+    try {
+      const since = '2026-01-01T00:00:00Z';
+      const cfg = { deviceId: 'test', hostname: 'test-host', dataDir: upgradeDataDir, statsSince: since, localCollectSince: since };
+      await appendBuckets(upgradeDataDir, round1.result.buckets);
+      const legacyTrimmedMessages: Record<string, { lastTotals: { input_tokens: number; cached_input_tokens: number; cache_creation_input_tokens: number; output_tokens: number; reasoning_output_tokens: number; total_tokens: number } }> = {};
+      for (let i = 1; i < 50_001; i++) {
+        legacyTrimmedMessages[`usage|s-${i}|u-${i}`] = {
+          lastTotals: {
+            input_tokens: 6,
+            cached_input_tokens: 0,
+            cache_creation_input_tokens: 0,
+            output_tokens: 4,
+            reasoning_output_tokens: 0,
+            total_tokens: 10,
+          },
+        };
+      }
+      await saveCursors(upgradeDataDir, { zcode: { messages: legacyTrimmedMessages } } as never);
+      await syncZcode(upgradeDataDir, cfg);
+      assert.equal((await loadBucketsForRange(upgradeDataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 500_010);
 
-    const dbAppend = new DatabaseSync(join(dbDir, 'db.sqlite'));
-    dbAppend.prepare('INSERT INTO model_usage VALUES (?, ?, NULL, ?, ?, ?, 6, 4, 0, 0, 0, 10)').run(
-      'u-50001',
-      's-50001',
-      'glm-4.7',
-      ts,
-      ts,
-    );
-    dbAppend.close();
-    const afterNewRow = await parseZcodeIncremental(upgraded.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(sumTokens(afterNewRow.result.buckets), 10);
+      const dbAppend = new DatabaseSync(join(dbDir, 'db.sqlite'));
+      dbAppend.prepare('INSERT INTO model_usage VALUES (?, ?, NULL, ?, ?, ?, 6, 4, 0, 0, 0, 10)').run(
+        'u-50001',
+        's-50001',
+        'glm-4.7',
+        ts,
+        ts,
+      );
+      dbAppend.close();
+      await syncZcode(upgradeDataDir, cfg);
+      assert.equal((await loadBucketsForRange(upgradeDataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 500_020);
+    } finally {
+      await rm(upgradeDataDir, { recursive: true, force: true });
+    }
   } finally {
     if (previousZcodeHome === undefined) delete process.env.ZCODE_HOME;
     else process.env.ZCODE_HOME = previousZcodeHome;
@@ -369,6 +375,183 @@ test('Codex upgrading from legacy cursor without countedHash avoids double-count
     await rm(filePath);
     const compressedRound = await parseCodexIncremental(tailRound.cursors, '2026-01-01T00:00:00Z');
     assert.equal(sumTokens(compressedRound.result.buckets), 0);
+  } finally {
+    for (const key of keys) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('ZCode legacy 50k cursor captures an earlier message backfilled with +10 tokens on upgrade', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-zcode-legacy-backfill-'));
+  const previousZcodeHome = process.env.ZCODE_HOME;
+  try {
+    const dbDir = join(root, 'zcode', 'cli', 'db');
+    const dataDir = join(root, 'data');
+    await mkdir(dbDir, { recursive: true });
+    await mkdir(dataDir, { recursive: true });
+    const db = new DatabaseSync(join(dbDir, 'db.sqlite'));
+    db.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
+    const ts = Date.parse('2026-10-01T10:00:00Z');
+    db.exec('BEGIN');
+    const insert = db.prepare('INSERT INTO message VALUES (?, ?, ?)');
+    // Earlier row (rowid 1) initially had 0 tokens; rows 1..50,000 had 10 tokens each (500,000 total).
+    insert.run(
+      'm-early',
+      's-early',
+      JSON.stringify({
+        id: 'm-early',
+        sessionID: 's-early',
+        role: 'assistant',
+        modelID: 'glm-4.7',
+        providerID: 'zhipu',
+        time: { created: ts, completed: ts },
+        tokens: {},
+      }),
+    );
+    const seedCursorMessages: Record<string, { lastTotals: { input_tokens: number; cached_input_tokens: number; cache_creation_input_tokens: number; output_tokens: number; reasoning_output_tokens: number; total_tokens: number } }> = {};
+    for (let i = 1; i <= 50_000; i++) {
+      insert.run(
+        `m-${i}`,
+        `s-${i}`,
+        JSON.stringify({
+          id: `m-${i}`,
+          sessionID: `s-${i}`,
+          role: 'assistant',
+          modelID: 'glm-4.7',
+          providerID: 'zhipu',
+          time: { created: ts, completed: ts },
+          tokens: { input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 }, total: 10 },
+        }),
+      );
+      seedCursorMessages[`s-${i}|m-${i}`] = {
+        lastTotals: {
+          input_tokens: 6,
+          cached_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          output_tokens: 4,
+          reasoning_output_tokens: 0,
+          total_tokens: 10,
+        },
+      };
+    }
+    db.exec('COMMIT');
+
+    process.env.ZCODE_HOME = join(root, 'zcode');
+    const since = '2026-01-01T00:00:00Z';
+    const cfg = { deviceId: 'test', hostname: 'test-host', dataDir, statsSince: since, localCollectSince: since };
+
+    // Initial queue holds the 500,000 tokens matching legacy 50k cursor.
+    await syncZcode(dataDir, cfg);
+    assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 500_000);
+
+    // Put legacy cursor (50,000 entries, no cursorVersion) in place and backfill m-early with 10 tokens.
+    await saveCursors(dataDir, { zcode: { messages: seedCursorMessages } } as never);
+    db.prepare('UPDATE message SET data = ? WHERE id = ?').run(
+      JSON.stringify({
+        id: 'm-early',
+        sessionID: 's-early',
+        role: 'assistant',
+        modelID: 'glm-4.7',
+        providerID: 'zhipu',
+        time: { created: ts, completed: ts },
+        tokens: { input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 }, total: 10 },
+      }),
+      'm-early',
+    );
+    db.close();
+
+    await syncZcode(dataDir, cfg);
+    assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 500_010);
+
+    await syncZcode(dataDir, cfg);
+    assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 500_010);
+  } finally {
+    if (previousZcodeHome === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = previousZcodeHome;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Codex legacy cursor without countedHash ingests a different replacement .zst file and backfills idle .jsonl hash', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-codex-legacy-zst-replace-'));
+  const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'AI_USAGE_CODEX_HOME'] as const;
+  const savedEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  process.env.CODEX_HOME = join(root, '.codex');
+  delete process.env.AI_USAGE_CODEX_HOME;
+
+  const sumTokens = (buckets: Array<{ total_tokens: number }>) =>
+    buckets.reduce((sum, bucket) => sum + bucket.total_tokens, 0);
+
+  try {
+    const sessionsDir = join(root, '.codex', 'sessions');
+    await mkdir(sessionsDir, { recursive: true });
+    const fileA = join(sessionsDir, 'legacy-anon-replace.jsonl');
+    const lineA = JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-10-01T10:00:00Z',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 7, output_tokens: 3 } } },
+    }) + '\n';
+    await writeFile(fileA, lineA, 'utf8');
+    const stA = await stat(fileA);
+
+    const fileB = join(sessionsDir, 'legacy-anon-idle.jsonl');
+    await writeFile(fileB, lineA, 'utf8');
+    const stB = await stat(fileB);
+
+    const makeLegacyFileCursor = (s: typeof stA, raw: string) => ({
+      encoding: 'jsonl' as const,
+      physicalSize: s.size,
+      mtimeMs: s.mtimeMs,
+      inode: s.ino,
+      offset: Buffer.byteLength(raw, 'utf8'),
+      tokenCountSeen: 1,
+      prevTotal: {},
+      lastModel: 'gpt-5.4',
+      meta: {
+        sessionId: null,
+        forkedFromId: null,
+        sessionProject: 'unknown',
+        tokenCountRecords: 1,
+        size: s.size,
+      },
+    });
+
+    const legacyCursors = {
+      codex: {
+        meteringVersion: 2 as const,
+        seenHashes: [],
+        sessionIndex: {},
+        files: {
+          [fileA]: makeLegacyFileCursor(stA, lineA),
+          [fileB]: makeLegacyFileCursor(stB, lineA),
+        },
+      },
+    };
+
+    // Replace fileA with a completely different .jsonl.zst (20 tokens) WITHOUT an intermediate poll: must emit all 20 tokens.
+    const replacementLine = JSON.stringify({
+      type: 'event_msg',
+      timestamp: '2026-10-01T11:00:00Z',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 12, output_tokens: 8 } } },
+    }) + '\n';
+    await writeFile(`${fileA}.zst`, zstdFrame(replacementLine));
+    await rm(fileA);
+
+    // Keep fileB untouched so the same round backfills fileB's countedHash.
+    const round1 = await parseCodexIncremental(legacyCursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(round1.result.buckets), 20);
+    assert.ok(round1.cursors.codex?.files[fileB]?.countedHash);
+
+    // Subsequent compression of untouched fileB must emit 0 tokens thanks to backfilled countedHash.
+    await writeFile(`${fileB}.zst`, zstdFrame(lineA));
+    await rm(fileB);
+    const round2 = await parseCodexIncremental(round1.cursors, '2026-01-01T00:00:00Z');
+    assert.equal(sumTokens(round2.result.buckets), 0);
   } finally {
     for (const key of keys) {
       if (savedEnv[key] === undefined) delete process.env[key];

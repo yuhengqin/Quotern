@@ -556,7 +556,7 @@ function normalizeDailyRow(
     outputTokens,
     // 总 Token 用 API 五类之和；有真实 I/O 时输入/输出可小于总（cache 等不进两卡）。
     totalTokens: row.tokens,
-    costUsd: roundCurrency(row.costUsd),
+    costUsd: roundCostPrecision(row.costUsd),
     ...(row.unpricedTokens && row.unpricedTokens > 0 ? { unpricedTokens: row.unpricedTokens } : {}),
     durationMinutes: 0,
     ...(row.localMetrics
@@ -784,8 +784,8 @@ function slugify(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
-function roundCurrency(value: number) {
-  return Math.round(value * 100) / 100;
+function roundCostPrecision(value: number) {
+  return Math.round(value * 1e8) / 1e8;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   mapCursorPeriodUsage,
 } from '../src/quota/shared/cursor-subscription.js';
 import { fetchCursorSubscription, readCursorSubscription, configureCursorSubscriptionReader } from '../src/quota/readers/cursor-subscription.js';
+import { CURSOR_SAFE_STORAGE_PREFIX, CursorSafeStorageError } from '../src/quota/readers/cursor-safe-storage.js';
 import { quotaIdentity } from '../src/quota/readers/quota-identity.js';
 import { normalizeQuotaSnapshot } from '../src/quota/shared/quota-analysis.js';
 
@@ -318,4 +319,39 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
   assert.equal(midFlightFailed.stale, false);
   assert.equal(midFlightFailed.cursorModels, null);
   assert.equal(quotaIdentity(midFlightFailed), null);
+
+  // Switch A -> encrypted B whose token cannot be decrypted (decrypt-failed / keychain-required):
+  // must NEVER return A's 62% stale cache or identity.
+  for (const kind of ['decrypt-failed', 'keychain-required'] as const) {
+    writeToken(jwtA);
+    const freshA = await readCursorSubscription({ forceRefresh: true });
+    assert.equal(freshA.status, 'ready');
+    assert.equal(freshA.cursorModels?.usedPercent, 62);
+    assert.ok(quotaIdentity(freshA));
+
+    const encryptedB = `${CURSOR_SAFE_STORAGE_PREFIX}${Buffer.from(`v10_account_B_${kind}`).toString('base64')}`;
+    writeToken(encryptedB);
+    const lockedB = await readCursorSubscription({
+      platform: 'darwin',
+      readKeychainPassword: async () => {
+        if (kind === 'keychain-required') {
+          throw new CursorSafeStorageError('keychain-required', '请点击刷新并允许访问钥匙串');
+        }
+        return 'fixture-key';
+      },
+      ...(kind === 'decrypt-failed'
+        ? {
+            decryptString: () => {
+              throw new CursorSafeStorageError('decrypt-failed', '无法解密 decrypt-failed');
+            },
+          }
+        : {}),
+    });
+    assert.equal(lockedB.status, 'temporarily-unavailable');
+    assert.equal(lockedB.stale, false);
+    assert.equal(lockedB.plan, null);
+    assert.equal(lockedB.cursorModels, null);
+    assert.equal(lockedB.otherModels, null);
+    assert.equal(quotaIdentity(lockedB), null);
+  }
 });

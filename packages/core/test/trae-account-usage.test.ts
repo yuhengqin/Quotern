@@ -492,3 +492,82 @@ test('syncTrae retracts API snapshot on sign-out only when local global SQLite i
     100,
   );
 });
+
+test('syncTrae preserves older non-overlapping API day on logout and stays idempotent if interrupted before retraction', async (t) => {
+  const { directory, login } = await fixture(t);
+  const prevEnv = process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  t.after(() => {
+    if (prevEnv === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_IDE = prevEnv;
+  });
+
+  // Case 1A: API holds Day 1 (100 tokens / $2) + Day 2 (100 tokens / $1); local DB only keeps Day 2.
+  const day1Iso = '2026-11-04T04:00:00.000Z';
+  const day2Iso = '2026-11-05T04:00:00.000Z';
+  const day1ApiTurn = {
+    session_id: 'session-day1',
+    model_name: 'Claude Sonnet 4.5',
+    usage_time: Math.floor(Date.parse(day1Iso) / 1000),
+    dollar_float: 2,
+    extra_info: { input_token: 80, output_token: 20, cache_read_token: 0, cache_write_token: 0 },
+  };
+  const day2ApiTurn = {
+    session_id: 'session-day2',
+    model_name: 'Claude Sonnet 4.5',
+    usage_time: Math.floor(Date.parse(day2Iso) / 1000),
+    dollar_float: 1,
+    extra_info: { input_token: 80, output_token: 20, cache_read_token: 0, cache_write_token: 0 },
+  };
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ total: 2, user_usage_group_by_sessions: [day1ApiTurn, day2ApiTurn] }),
+  );
+  const cfg = { deviceId: 'test', hostname: 'test-host', dataDir: directory, statsSince: since, localCollectSince: since };
+  await syncTrae(directory, cfg);
+
+  const initialBuckets = await loadBucketsForRange(directory, since);
+  assert.equal(initialBuckets.reduce((s, r) => s + computeTokens(r), 0), 200);
+  assert.equal(initialBuckets.reduce((s, r) => s + computeRowCost(r), 0), 3);
+
+  const dbPath = join(directory, 'trae-day2-only.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT, project_path TEXT)');
+  db.prepare('INSERT INTO chat_turn VALUES (?, ?, ?, ?)').run(
+    'turn-day2',
+    JSON.stringify({
+      token_usage: { prompt_tokens: 80, completion_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_tokens: 0 },
+      model_info: { model: 'Claude Sonnet 4.5' },
+    }),
+    day2Iso,
+    '/demo/project',
+  );
+  db.close();
+
+  await login(null);
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = dbPath;
+  await syncTrae(directory, cfg);
+  await syncTrae(directory, cfg);
+
+  const afterLogout = await loadBucketsForRange(directory, since);
+  assert.equal(afterLogout.reduce((s, r) => s + computeTokens(r), 0), 200);
+  const day1Remaining = afterLogout.filter((r) => r.hour_start.startsWith('2026-11-04'));
+  assert.equal(day1Remaining.reduce((s, r) => s + computeTokens(r), 0), 100);
+  assert.equal(day1Remaining.reduce((s, r) => s + computeRowCost(r), 0), 2);
+  const day2Remaining = afterLogout.filter((r) => r.hour_start.startsWith('2026-11-05'));
+  assert.equal(day2Remaining.reduce((s, r) => s + computeTokens(r), 0), 100);
+
+  // Case 1B: Crash between writing local trae-ide bucket and retracting API bucket; retry keeps total at 100 (never 200).
+  const retryDir = await mkdtemp(join(tmpdir(), 'quotern-trae-crash-retry-'));
+  t.after(() => rm(retryDir, { recursive: true, force: true }));
+  const cfgRetry = { deviceId: 'test', hostname: 'test-host', dataDir: retryDir, statsSince: since, localCollectSince: since };
+  const apiBuckets = traeUsageBuckets([day2ApiTurn], 0, now / 1000);
+  const localAlreadyWritten = apiBuckets.map((b) => ({
+    ...b,
+    collector: 'trae-ide',
+    project: 'project',
+  }));
+  await appendBuckets(retryDir, [...apiBuckets, ...localAlreadyWritten]);
+  await syncTrae(retryDir, cfgRetry);
+  await syncTrae(retryDir, cfgRetry);
+  const afterRetry = await loadBucketsForRange(retryDir, since);
+  assert.equal(afterRetry.reduce((s, r) => s + computeTokens(r), 0), 100);
+});

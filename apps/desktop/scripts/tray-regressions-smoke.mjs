@@ -53,6 +53,7 @@ async function main() {
   applyRemotePricingOverlay({
     exact: {
       'fixture-one': { input: 10_000, output: 10_000 },
+      'fixture-millicent': { input: 100, output: 0 },
       'fixture-nine': { input: 90_000, output: 90_000 },
       'unpriced-regression-model': {},
     },
@@ -428,7 +429,61 @@ async function main() {
     'Tray cost chart displays partial unpriced footnote',
   );
 
-  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, Tray unknown cost, and Tray partial-unpriced cost.');
+  // 10. Sub-cent ($0.001) + 12 unpriced tokens renders <$0.01 on BOTH main card and daily cost chart tooltip (never $0)
+  store.apply([
+    { ...rows[0], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
+    {
+      source: 'claude',
+      model: 'fixture-millicent',
+      project: 'Demo',
+      hour_start: hourIso,
+      input_tokens: 10,
+      output_tokens: 0,
+      cached_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 10,
+      conversation_count: 1,
+    },
+  ]);
+  await panel.loadURL(panel.webContents.getURL());
+  await panel.webContents.insertCSS('*, *::before, *::after { animation-duration: 0s !important; transition: none !important; }');
+  await until(
+    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 <$0.01 · 部分用量未计价"]\'))'),
+    'Tray card displays <$0.01 with partial unpriced indicator',
+  );
+  await tray.click('[...document.querySelectorAll(\'[role="tab"]\')].find(el => el.textContent.trim() === "费用")');
+  await until(
+    () => tray.evaluate('document.body.innerText.includes("部分用量未计价；费用显示已知小计") && Boolean(document.querySelector(".recharts-surface"))'),
+    'Daily cost chart renders for $0.001 + unpriced day',
+  );
+  // Move pointer across today's bar at the right edge of the 7D cost chart to verify tooltip shows <$0.01 rather than $0.
+  const chartBox = await tray.evaluate(`(() => {
+    const svg = document.querySelector('.recharts-wrapper svg.recharts-surface');
+    if (!svg) return null;
+    svg.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const r = svg.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  })()`);
+  assert.ok(chartBox && chartBox.width > 0, 'Daily cost chart SVG bounds present');
+  let sawSubCentTooltip = false;
+  for (const frac of [0.95, 0.92, 0.88, 0.85, 0.80]) {
+    await tray.call('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: chartBox.left + chartBox.width * frac,
+      y: chartBox.top + chartBox.height * 0.5,
+    });
+    await wait(80);
+    const tipText = await tray.evaluate('document.querySelector(".recharts-tooltip-wrapper")?.innerText ?? ""');
+    if (tipText.includes('<$0.01')) {
+      assert.equal(/(^|\s)\$0(\s|$)/.test(tipText), false, `tooltip must never show $0 for $0.001: ${tipText}`);
+      sawSubCentTooltip = true;
+      break;
+    }
+  }
+  assert.ok(sawSubCentTooltip, 'hovering today point on daily cost chart must display <$0.01 in tooltip');
+
+  console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, Tray unknown cost, Tray partial-unpriced cost, and $0.001 chart tooltip.');
   for (const client of clients) assert.deepEqual(client.errors, []);
 }
 

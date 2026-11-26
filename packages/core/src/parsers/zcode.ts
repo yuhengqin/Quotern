@@ -152,7 +152,6 @@ function parseFromUsageTable(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: ZcodeTotals }>,
   bucketState: BucketAccumulator,
-  legacyTrimmed: boolean,
 ): { eventsParsed: number; filesProcessed: number } {
   // model_usage is append-only and per-request; joining message gives the
   // project path without needing session lookup.
@@ -174,8 +173,10 @@ function parseFromUsageTable(
     WHERE u.computed_total_tokens > 0`;
 
   const rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, query));
-  const entries = rows.map((row) => {
+  let eventsParsed = 0;
+  for (const row of rows) {
     const currentTotals = totalsFromUsageRow(row);
+    if (!currentTotals) continue;
     const usageId = typeof row.id === 'string' ? row.id : null;
     const sessionId = typeof row.session_id === 'string' ? row.session_id : null;
     const messageKey = usageId
@@ -190,43 +191,13 @@ function parseFromUsageTable(
         : 'unknown';
     const timestampMs =
       coerceEpochMs(row.completed_at) || coerceEpochMs(row.started_at);
-    return { currentTotals, messageKey, model, project, timestampMs };
-  });
-
-  let lastSeenIndex = -1;
-  if (legacyTrimmed) {
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const key = entries[i]!.messageKey;
-      if (key && Object.prototype.hasOwnProperty.call(messageIndex, key)) {
-        lastSeenIndex = i;
-        break;
-      }
-    }
-  }
-
-  let eventsParsed = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]!;
-    if (!entry.currentTotals) continue;
-    // Restore old rows evicted by the legacy 50k cap before the latest retained key without re-counting.
-    if (
-      legacyTrimmed &&
-      i < lastSeenIndex &&
-      entry.messageKey &&
-      !Object.prototype.hasOwnProperty.call(messageIndex, entry.messageKey)
-    ) {
-      if (entry.timestampMs && toUtcHalfHourStart(new Date(entry.timestampMs).toISOString())) {
-        messageIndex[entry.messageKey] = { lastTotals: entry.currentTotals };
-      }
-      continue;
-    }
 
     eventsParsed += ingestMessage({
-      messageKey: entry.messageKey,
-      currentTotals: entry.currentTotals,
-      model: entry.model,
-      project: entry.project,
-      timestampMs: entry.timestampMs,
+      messageKey,
+      currentTotals,
+      model,
+      project,
+      timestampMs,
       sinceMs,
       messageIndex,
       bucketState,
@@ -241,7 +212,6 @@ function parseFromSqlite(
   sinceMs: number,
   messageIndex: Record<string, { lastTotals: ZcodeTotals }>,
   bucketState: BucketAccumulator,
-  legacyTrimmed: boolean,
 ): { eventsParsed: number; filesProcessed: number } {
   const query = `SELECT
     id,
@@ -273,13 +243,7 @@ function parseFromSqlite(
     throw err;
   }
 
-  const entries: Array<{
-    currentTotals: ZcodeTotals;
-    messageKey: string | null;
-    model: string;
-    project: string;
-    timestampMs: number | null;
-  }> = [];
+  let eventsParsed = 0;
   for (const row of rows) {
     let data: Record<string, unknown> | null = null;
     try {
@@ -328,41 +292,12 @@ function parseFromSqlite(
         ? (data.time as { created?: unknown }).created
         : null);
 
-    entries.push({ currentTotals, messageKey, model, project, timestampMs });
-  }
-
-  let lastSeenIndex = -1;
-  if (legacyTrimmed) {
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const key = entries[i]!.messageKey;
-      if (key && Object.prototype.hasOwnProperty.call(messageIndex, key)) {
-        lastSeenIndex = i;
-        break;
-      }
-    }
-  }
-
-  let eventsParsed = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i]!;
-    if (
-      legacyTrimmed &&
-      i < lastSeenIndex &&
-      entry.messageKey &&
-      !Object.prototype.hasOwnProperty.call(messageIndex, entry.messageKey)
-    ) {
-      if (entry.timestampMs && toUtcHalfHourStart(new Date(entry.timestampMs).toISOString())) {
-        messageIndex[entry.messageKey] = { lastTotals: entry.currentTotals };
-      }
-      continue;
-    }
-
     eventsParsed += ingestMessage({
-      messageKey: entry.messageKey,
-      currentTotals: entry.currentTotals,
-      model: entry.model,
-      project: entry.project,
-      timestampMs: entry.timestampMs,
+      messageKey,
+      currentTotals,
+      model,
+      project,
+      timestampMs,
       sinceMs,
       messageIndex,
       bucketState,
@@ -379,6 +314,7 @@ export interface ParseZcodeResult {
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
+  fullRescan?: boolean;
   skipped?: boolean;
   error?: string;
 }
@@ -416,15 +352,19 @@ export async function parseZcodeIncremental(
   const legacyTrimmed =
     zcodeCursor.cursorVersion !== ZCODE_CURSOR_VERSION &&
     Object.keys(messageIndex).length >= LEGACY_ZCODE_MESSAGE_CAP;
+  const targetMessageIndex = legacyTrimmed ? {} : messageIndex;
   const bucketState: BucketAccumulator = new Map();
 
   try {
     // Newer ZCode builds log usage in a dedicated model_usage table; fall
     // back to assistant-message JSON for older versions.
     const parsed = sqliteTableExists(dbPath, 'model_usage')
-      ? parseFromUsageTable(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed)
-      : parseFromSqlite(dbPath, sinceMs, messageIndex, bucketState, legacyTrimmed);
-    if (Object.keys(messageIndex).length > 0) {
+      ? parseFromUsageTable(dbPath, sinceMs, targetMessageIndex, bucketState)
+      : parseFromSqlite(dbPath, sinceMs, targetMessageIndex, bucketState);
+    if (legacyTrimmed) {
+      zcodeCursor.messages = targetMessageIndex;
+      zcodeCursor.cursorVersion = ZCODE_CURSOR_VERSION;
+    } else if (Object.keys(messageIndex).length > 0) {
       zcodeCursor.cursorVersion = ZCODE_CURSOR_VERSION;
     }
     return {
@@ -432,6 +372,7 @@ export async function parseZcodeIncremental(
         buckets: bucketsFromState(bucketState, 'zcode'),
         eventsParsed: parsed.eventsParsed,
         filesProcessed: parsed.filesProcessed,
+        ...(legacyTrimmed ? { fullRescan: true } : {}),
       },
       cursors,
     };

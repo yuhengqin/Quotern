@@ -6,14 +6,22 @@ import { readTraeAccount, hasTraeGlobalStorage, TRAE_USAGE_COLLECTOR } from '../
 import { fetchTraeUsage } from '../parsers/trae-usage.js';
 import { appendBuckets, loadBucketsForRange } from '../queue/index.js';
 import { bucketKey } from '../queue/keys.js';
+import { localDateAndHour } from '../timezone.js';
 import type { QueueBucket } from '../types.js';
 import type { SyncResult } from './index.js';
 
-/** Zero previous API rows when global ownership hands back to readable local SQLite. */
-export function retractTraeApiSnapshot(existing: QueueBucket[], since: string): QueueBucket[] {
+/** Zero previous API rows whose local date overlaps the local SQLite recovery. */
+export function retractTraeApiSnapshot(
+  existing: QueueBucket[],
+  since: string,
+  coveredDates?: ReadonlySet<string>,
+  timeZone?: string,
+): QueueBucket[] {
+  if (coveredDates && coveredDates.size === 0) return [];
   const changed: QueueBucket[] = [];
   for (const previous of existing) {
     if (previous.source !== 'trae' || previous.collector !== TRAE_USAGE_COLLECTOR || previous.hour_start < since) continue;
+    if (coveredDates && !coveredDates.has(localDateAndHour(previous.hour_start, timeZone).date)) continue;
     const next: QueueBucket = {
       ...previous, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
       reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, reported_cost_usd: 0, local_metrics: localEvidence(0),

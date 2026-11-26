@@ -13,7 +13,7 @@ import {
 import type { SyncResult } from '../src/sync/index.js';
 import { addLocalDays, localDateNow } from '../src/timezone.js';
 import type { QueueBucket } from '../src/types.js';
-import { applyManualPricing, resetPricingRuntime } from '../src/pricing/index.js';
+import { applyManualPricing, applyRemotePricingOverlay, resetPricingRuntime } from '../src/pricing/index.js';
 
 function makeRow(
   hourStart: string,
@@ -126,7 +126,7 @@ test('AggregateCache seals history and serves daily without rescanning today-onl
     assert.equal(cache.sealedDayCount(), before);
 
     const raw = await readFile(join(dir, 'cache', 'daily-sealed.json'), 'utf8');
-    assert.ok(raw.includes('"version":7'));
+    assert.ok(raw.includes('"version":8'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -341,6 +341,54 @@ test('empty sync leaves days already sealed through today in place', async () =>
     assert.equal(daily.days.find((day) => day.date === yesterday)?.tokens, 200);
     assert.equal(cache.needsCalendarSeal(), false);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('AggregateCache invalidates legacy v7 sealed cache so historical daily and hourly responses keep unpricedTokens', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-agg-v7-upgrade-'));
+  try {
+    applyRemotePricingOverlay({
+      exact: {
+        'priced-millicent-model': { input: 100, output: 0 },
+        'unpriced-cache-model': {},
+      },
+    });
+    const today = localDateNow();
+    const yesterday = addLocalDays(today, -1);
+    const rows: QueueBucket[] = [
+      makeRow(`${yesterday}T04:00:00.000Z`, 10, 'claude', 'priced-millicent-model'),
+      makeRow(`${yesterday}T04:00:00.000Z`, 12, 'claude', 'unpriced-cache-model'),
+    ];
+
+    // Seed a legacy version 7 cache file missing unpricedTokens.
+    const bootstrap = new AggregateCache(dir);
+    await bootstrap.rebuildFromRows(rows);
+    const path = join(dir, 'cache', 'daily-sealed.json');
+    const staleV7 = JSON.parse(await readFile(path, 'utf8')) as {
+      version: number;
+      days: Record<string, { daily: { unpricedTokens?: number }; hourly: Array<{ unpricedTokens?: number }> }>;
+    };
+    staleV7.version = 7;
+    if (staleV7.days[yesterday]) {
+      delete staleV7.days[yesterday].daily.unpricedTokens;
+      for (const h of staleV7.days[yesterday].hourly) delete h.unpricedTokens;
+    }
+    await writeFile(path, JSON.stringify(staleV7));
+
+    const upgraded = await createAggregateCache(dir, rows);
+    const daily = upgraded.getDaily(rows, 7, '1970-01-01T00:00:00.000Z');
+    const hourly = upgraded.getHourly(rows, 7, '1970-01-01T00:00:00.000Z');
+    const yDaily = daily.days.find((d) => d.date === yesterday);
+    const yHourly = hourly.hours.find((h) => h.date === yesterday);
+    assert.equal(yDaily?.unpricedTokens, 12);
+    assert.equal(yDaily?.costUsd, 0.001);
+    assert.equal(yHourly?.unpricedTokens, 12);
+
+    const saved = JSON.parse(await readFile(path, 'utf8')) as { version: number };
+    assert.equal(saved.version, 8);
+  } finally {
+    resetPricingRuntime();
     await rm(dir, { recursive: true, force: true });
   }
 });

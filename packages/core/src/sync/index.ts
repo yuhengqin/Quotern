@@ -2,6 +2,7 @@ import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
 import { mergePricingRequests } from '../pricing/request-pricing.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
+import { localDateAndHour } from '../timezone.js';
 import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
 import { CURSOR_POLL_MIN_FETCH_INTERVAL_MS, SYNC_SOURCE_GAP_MS, syncLogPath } from '../paths.js';
 import { measureCpuPhase } from '../debug-log.js';
@@ -195,12 +196,20 @@ async function syncSourceBuckets(
       buckets: QueueBucket[];
       eventsParsed: number;
       filesProcessed: number;
+      fullRescan?: boolean;
       skipped?: boolean;
       error?: string;
     };
     cursors: Awaited<ReturnType<typeof loadCursors>>;
   }>,
-  options?: { sharedCursors?: CursorsFile },
+  options?: {
+    sharedCursors?: CursorsFile;
+    snapshotCollectors?: ReadonlySet<string>;
+    extraBuckets?: (ctx: {
+      buckets: QueueBucket[];
+      existingMap: Map<string, QueueBucket>;
+    }) => QueueBucket[];
+  },
 ): Promise<SyncResult> {
   const collectSince = resolveLocalCollectSince(config);
   const shared = options?.sharedCursors;
@@ -248,17 +257,18 @@ async function syncSourceBuckets(
   );
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
-  // Widening the local range (7D → 90D) clears cursors so parsers backfill.
-  // Their output then repeats rows the queue already has, so adding it on top
-  // would count every already ingested event twice. Snapshot rows replace.
-  const snapshot = parsedFullRescan(statefulBefore, cursors);
+  // Widening the local range (7D → 90D) or running a one-shot cursor upgrade
+  // re-reads from the beginning, so output is a full snapshot rather than a delta.
+  const snapshot = result.fullRescan === true || parsedFullRescan(statefulBefore, cursors);
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
   for (const delta of result.buckets) {
     const key = bucketKey(delta);
     const prev = working.get(key);
-    working.set(key, snapshot ? delta : prev ? mergeBuckets(prev, delta) : delta);
+    const replaceBucket =
+      snapshot || Boolean(delta.collector && options?.snapshotCollectors?.has(delta.collector));
+    working.set(key, replaceBucket ? delta : prev ? mergeBuckets(prev, delta) : delta);
   }
   const touched = new Set(result.buckets.map((bucket) => unknownAlignGroupKey(bucket)));
   const everyCodeUnknownGroups = new Set<string>();
@@ -288,6 +298,9 @@ async function syncSourceBuckets(
       toAppend.push(bucket);
       existingMap.set(key, bucket);
     }
+  }
+  if (options?.extraBuckets) {
+    toAppend.push(...options.extraBuckets({ buckets: result.buckets, existingMap }));
   }
 
   if (toAppend.length > 0) {
@@ -345,6 +358,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
   const hasActiveApiGlobal = existingTrae.some(
     (b) => b.source === 'trae' && b.collector === TRAE_USAGE_COLLECTOR && (b.total_tokens > 0 || (b.reported_cost_usd ?? 0) > 0),
   );
+  const resetGlobalCursor = !remote.ownsGlobal && (hasActiveApiGlobal || remote.relinquishedGlobal === true);
   let globalLocalProcessed = false;
   let globalLocalEvents = 0;
   const local = await syncSourceBuckets(
@@ -355,27 +369,36 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
       const parsed = await parseTraeIncremental(c, statsSince, {
         dataDir,
         skipGlobal: remote.ownsGlobal,
-        resetGlobalCursor: !remote.ownsGlobal && (hasActiveApiGlobal || remote.relinquishedGlobal === true),
+        resetGlobalCursor,
       });
       globalLocalProcessed = Boolean(parsed.result.globalProcessed);
       globalLocalEvents = parsed.result.globalEventsParsed ?? 0;
       return parsed;
     },
-    { sharedCursors: cursors },
+    {
+      sharedCursors: cursors,
+      snapshotCollectors: resetGlobalCursor ? new Set([TRAE_COLLECTOR_IDE]) : undefined,
+      extraBuckets: ({ buckets }) => {
+        if (remote.ownsGlobal || !hasActiveApiGlobal || !globalLocalProcessed || globalLocalEvents <= 0) {
+          return [];
+        }
+        const coveredDates = new Set(
+          buckets
+            .filter((bucket) => bucket.collector === TRAE_COLLECTOR_IDE)
+            .map((bucket) => localDateAndHour(bucket.hour_start).date),
+        );
+        return retractTraeApiSnapshot(existingTrae, collectSince, coveredDates);
+      },
+    },
   );
-  let retractions: QueueBucket[] = [];
-  if (!remote.ownsGlobal && hasActiveApiGlobal && globalLocalProcessed && globalLocalEvents > 0) {
-    retractions = retractTraeApiSnapshot(existingTrae, collectSince);
-    if (retractions.length > 0) await appendBuckets(dataDir, retractions);
-  }
   if (!opts?.sharedCursors) await saveCursors(dataDir, cursors);
   const errorParts = [local.error, remote.result.error].filter(Boolean);
   return {
     source: 'trae',
     eventsParsed: local.eventsParsed + remote.result.eventsParsed,
     filesProcessed: local.filesProcessed + remote.result.filesProcessed,
-    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten + retractions.length,
-    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets, ...retractions],
+    bucketsWritten: local.bucketsWritten + remote.result.bucketsWritten,
+    writtenBuckets: [...local.writtenBuckets, ...remote.result.writtenBuckets],
     ...(errorParts.length > 0 ? { error: errorParts.join('; ') } : {}),
   };
 }

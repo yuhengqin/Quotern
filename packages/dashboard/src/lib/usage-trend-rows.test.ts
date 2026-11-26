@@ -5,6 +5,8 @@ import test from 'node:test';
 import ts from 'typescript';
 import { aggregateDaily, aggregateHourly, aggregateUsageTrend, applyRemotePricingOverlay, resetPricingRuntime, type QueueBucket } from 'quotern-core';
 import { buildUsageTrendChartRows } from 'quotern-core/dashboard-trend';
+import { buildDashboardDataFromDataset } from './dashboard-data.ts';
+import { formatUsd } from './format.ts';
 import { projectSourceFilteredTrend } from './usage-trend-rows.ts';
 import { summarizeTrendRows } from './usage-filter.ts';
 
@@ -207,4 +209,41 @@ test('fetchUsageDataset rejects instead of returning empty today hours when fetc
     },
   });
   await assert.rejects(exports.fetchUsageDataset(1), /500/);
+});
+
+test('buildDashboardDataFromDataset preserves sub-cent daily cost alongside unpricedTokens so chart tooltip formats <$0.01', () => {
+  const dataset = {
+    summary: {
+      statsSince: '2026-10-01',
+      totalTokens: 22,
+      totalCostUsd: 0.001,
+      todayTokens: 22,
+      todayCostUsd: 0.001,
+      bySource: [{ source: 'claude', tokens: 22, costUsd: 0.001, pct: 100, models: [] }],
+    },
+    dailyRows: [
+      {
+        date: '2026-10-08',
+        tokens: 22,
+        costUsd: 0.001,
+        unpricedTokens: 12,
+        inputTokens: 17,
+        outputTokens: 5,
+        models: {},
+      },
+    ],
+    hourlyRows: [],
+    modelRows: [],
+    projectRows: [],
+    syncStatus: null,
+  };
+  const view = buildDashboardDataFromDataset(dataset, 7, { start: '2026-10-02', end: '2026-10-08' });
+  const targetDay = view.dailyUsage.find((row) => row.date === '2026-10-08');
+  assert.equal(targetDay?.costUsd, 0.001);
+  assert.equal(targetDay?.unpricedTokens, 12);
+  const chartPoints = buildUsageTrendChartRows({ dailyRows: view.dailyUsage, hourly: false, hourlyRows: [] });
+  const point = chartPoints.find((p) => p.label === '2026-10-08');
+  assert.equal(point?.costUsd, 0.001);
+  assert.equal(point?.unpricedTokens, 12);
+  assert.equal(formatUsd(point?.costUsd), '<$0.01');
 });

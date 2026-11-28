@@ -193,3 +193,23 @@ test('DevEco supports XDG data roots and an explicit collector override', () => 
     else process.env.XDG_DATA_HOME = xdg;
   }
 });
+
+test('DevEco falls back to a SQLite snapshot when the database is locked', async () => {
+  const f = await fixture();
+  let lockDb: DatabaseSync | null = null;
+  try {
+    f.db.exec('PRAGMA journal_mode = WAL');
+    message(f.db, 'msg_locked', sample);
+    lockDb = new DatabaseSync(join(f.dir, 'deveco.db'));
+    lockDb.exec('BEGIN EXCLUSIVE');
+
+    const result = await parseDevecoIncremental({}, SINCE);
+    assert.equal(result.result.skipped, undefined);
+    assert.equal(result.result.eventsParsed, 1);
+    assert.equal(result.result.buckets[0]!.total_tokens, 26253);
+  } finally {
+    try { lockDb?.exec('ROLLBACK'); } catch { /* already rolled back */ }
+    try { lockDb?.close(); } catch { /* ignore */ }
+    await f.close();
+  }
+});

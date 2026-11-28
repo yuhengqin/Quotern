@@ -33,7 +33,7 @@ async function fixture(run: (context: {
   }
 }
 
-test('startup queries official CLIs with no saved consent and reports their actual status', async () => {
+test('startup queries official CLIs and local-session channels with no saved consent and reports their actual status', async () => {
   await fixture(async ({ create }) => {
     const calls: string[] = [];
     const manager = await create(async id => {
@@ -44,17 +44,36 @@ test('startup queries official CLIs with no saved consent and reports their actu
     });
     manager.start();
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(calls.sort(), ['claude', 'codex', 'copilot', 'minimax', 'muse']);
+    assert.deepEqual(calls.sort(), [
+      'antigravity',
+      'claude',
+      'codex',
+      'copilot',
+      'cursor',
+      'gemini',
+      'grok',
+      'grokbot',
+      'minimax',
+      'muse',
+      'qoder',
+      'trae-cn',
+      'trae-global',
+      'zcode',
+    ]);
     const { providers } = manager.getState();
     assert.equal(providers.length, 17);
     const provider = (id: string) => providers.find(row => row.id === id);
     assert.equal(provider('codex')?.status, 'ready');
     assert.equal(provider('codex')?.access?.connected, true);
+    assert.equal(provider('cursor')?.status, 'ready');
+    assert.equal(provider('cursor')?.access?.method, 'local-session');
+    assert.equal(provider('cursor')?.access?.connected, true);
     assert.equal(provider('claude')?.status, 'not-signed-in');
     assert.equal(provider('claude')?.access?.connected, false);
     assert.equal(provider('copilot')?.status, 'not-installed');
-    assert.equal(provider('cursor')?.access?.connected, false);
     assert.equal(provider('deepseek')?.access?.connected, false);
+    assert.equal(provider('kimi')?.access?.connected, false);
+    assert.equal(provider('opencode')?.access?.connected, false);
   });
 });
 

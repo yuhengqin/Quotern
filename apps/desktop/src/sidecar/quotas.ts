@@ -18,6 +18,8 @@ import { officialProviders, readOfficialProvider } from './official-providers';
 
 type Emit = (channel: string, ...args: unknown[]) => void;
 
+const isAutomaticMethod = (method: string) => method === 'official-cli' || method === 'local-session';
+
 export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnlocked: () => Promise<boolean>, read = readOfficialProvider, dataDir = resolveDataDir()) {
   const directory = join(profile, 'quota');
   const store = await openQuotaStore(directory);
@@ -33,7 +35,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
       const id = provider.providerId ?? provider.id;
       if (!isSubscriptionChannelId(id)) return provider;
       const source = officialProviders[id];
-      if (source.method === 'official-cli') {
+      if (isAutomaticMethod(source.method)) {
         return { ...provider, access: { ...source, connected: provider.status === 'ready' } };
       }
       const access = { ...source, connected: connections.has(id) };
@@ -46,7 +48,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
     const key=profile ? provider.id+'@'+profile.id : provider.id;
     return { id: provider.id, key, profileId:profile?.id, profileLabel:profile?.label, label: provider.label, interval: provider.refreshIntervalSeconds, statusUrl: provider.statusPage?.url,
       async read(options) {
-        if (officialProviders[provider.id].method === 'official-cli') return read(provider.id, undefined, profile?.directory, options);
+        if (isAutomaticMethod(officialProviders[provider.id].method)) return read(provider.id, undefined, profile?.directory, options);
         const connection = connections.get(provider.id);
         if (!connection) return { status: 'not-signed-in' };
         if (connection.first !== undefined) {

@@ -1,10 +1,17 @@
-use std::sync::Mutex;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 
 const WIDTH: f64 = 446.0;
 const MIN_HEIGHT: f64 = 216.0;
 const MAX_HEIGHT: f64 = 716.0;
 const MARGIN: f64 = 6.0;
+const IDLE_LIFETIME: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bounds {
@@ -70,12 +77,68 @@ fn physical_bounds(icon: Bounds, work: Bounds, scale: f64, height: f64) -> Bound
 struct State {
     anchor: Option<(tauri::Rect, PhysicalPosition<f64>)>,
     height: f64,
+    hidden_at: Option<Instant>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     anchor: None,
     height: MIN_HEIGHT,
+    hidden_at: None,
 });
+
+static CLEANUP_SCHEDULED: AtomicBool = AtomicBool::new(false);
+
+fn cleanup_delay(hidden_at: Option<Instant>, now: Instant) -> Option<Duration> {
+    hidden_at.map(|hidden| IDLE_LIFETIME.saturating_sub(now.saturating_duration_since(hidden)))
+}
+
+fn schedule_cleanup(app: &AppHandle, delay: Duration) {
+    if CLEANUP_SCHEDULED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(delay).await;
+        let ui = handle.clone();
+        if handle
+            .run_on_main_thread(move || {
+                CLEANUP_SCHEDULED.store(false, Ordering::SeqCst);
+                let hidden_at = STATE
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .hidden_at;
+                let Some(remaining) = cleanup_delay(hidden_at, Instant::now()) else {
+                    return;
+                };
+                let Some(window) = ui.get_webview_window("tray") else {
+                    return;
+                };
+                if window.is_visible().unwrap_or(true)
+                    || ui
+                        .state::<crate::host::HostState>()
+                        .dialog
+                        .load(Ordering::SeqCst)
+                {
+                    return;
+                }
+                if remaining.is_zero() {
+                    STATE
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .hidden_at = None;
+                    if let Err(error) = window.destroy() {
+                        eprintln!("[quotern-desktop] Could not destroy idle tray window: {error}");
+                    }
+                } else {
+                    schedule_cleanup(&ui, remaining);
+                }
+            })
+            .is_err()
+        {
+            CLEANUP_SCHEDULED.store(false, Ordering::SeqCst);
+        }
+    });
+}
 
 fn apply(app: &AppHandle, state: State) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("tray") else {
@@ -157,6 +220,54 @@ pub fn resize(app: &AppHandle, height: f64) -> tauri::Result<()> {
     apply(app, state)
 }
 
+/// Clear the idle timer deadline when the tray popover becomes visible.
+pub fn mark_shown() {
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .hidden_at = None;
+}
+
+/// Clear any pending idle timer deadline after the tray window is destroyed.
+pub fn mark_destroyed() {
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .hidden_at = None;
+}
+
+/// True when the tray popover was hidden within the given duration.
+pub fn recently_hidden(window: Duration) -> bool {
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .hidden_at
+        .is_some_and(|hidden| hidden.elapsed() < window)
+}
+
+/// Hide the tray popover and schedule idle destruction if it stays hidden.
+pub fn hide(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("tray") else {
+        return Ok(());
+    };
+    if !window.is_visible().unwrap_or(false) {
+        return Ok(());
+    }
+    window.hide()?;
+    crate::host::desktop_event(
+        app,
+        "tray",
+        "appearance:visibility",
+        serde_json::json!([false]),
+    );
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .hidden_at = Some(Instant::now());
+    schedule_cleanup(app, IDLE_LIFETIME);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,5 +334,21 @@ mod tests {
         assert_eq!(bounded_height(100.0), Some(216.0));
         assert_eq!(bounded_height(320.5), Some(321.0));
         assert_eq!(bounded_height(900.0), Some(716.0));
+    }
+
+    #[test]
+    fn cleanup_respects_reopen_and_new_hide_time() {
+        let first_hide = Instant::now();
+        let deadline = first_hide + IDLE_LIFETIME;
+        assert_eq!(
+            cleanup_delay(Some(first_hide), deadline),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(cleanup_delay(None, deadline), None);
+        let second_hide = first_hide + Duration::from_secs(90);
+        assert_eq!(
+            cleanup_delay(Some(second_hide), deadline),
+            Some(Duration::from_secs(90))
+        );
     }
 }

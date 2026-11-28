@@ -232,16 +232,17 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   const commonReset = commonQuotaResetAt(provider.windows);
   const access = provider.access;
   const automaticCli = access?.method === 'official-cli';
-  const firstRead = automaticCli && provider.queriedAt === null && !hasReading;
+  const automatic = automaticCli || access?.method === 'local-session';
+  const firstRead = automatic && provider.queriedAt === null && !hasReading;
   const message = firstRead ? (provider.refreshing ? t('usage.quota.refreshing') : null)
     : automaticCli && provider.status === 'not-installed' ? t('quotaAccess.cliMissing')
     : automaticCli && provider.status === 'not-signed-in' ? t('quotaAccess.cliSignIn')
-    : access && !automaticCli && !hasReading && ['expired', 'not-signed-in'].includes(provider.status) && !access.connected ? null
+    : access && !automatic && !hasReading && ['expired', 'not-signed-in'].includes(provider.status) && !access.connected ? null
     : provider.status === 'custom-provider' ? t('usage.quota.customProvider')
     : provider.status === 'expired' ? t('usage.quota.expired')
       : provider.stale ? t('usage.quota.stale')
         : provider.message ? locale === 'zh-CN' ? provider.message : t('usage.quota.noReading')
-          : compact && (!access || automaticCli) ? t('usage.quota.noReading') : null;
+          : compact && (!access || automatic) ? t('usage.quota.noReading') : null;
   const errorMessage = error ? t(error === 'refreshFailed' ? 'usage.quota.refreshFailed' : 'usage.quota.saveFailed') : null;
   const retryable = !firstRead && (['unavailable', 'temporarily-unavailable'].includes(provider.status) || (provider.stale && provider.status === 'ready'));
   const busy = provider.refreshing || refreshing;
@@ -389,7 +390,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
             {(message || error) && <p role={firstRead && !error ? undefined : 'status'} className="text-sm text-muted">{errorMessage ?? message}</p>}
             {compact && provider.status === 'expired' && !access && <p className="text-xs text-muted">{t('usage.quota.signIn', { provider: provider.label })}</p>}
             {compact && provider.status === 'custom-provider' && <p className="text-xs text-muted">{t('usage.quota.customModelNote')}</p>}
-            {(!access || automaticCli || access.connected) && <QuotaRecoveryActions provider={provider} preferences={preferences} />}
+            {(!access || automatic || access.connected) && <QuotaRecoveryActions provider={provider} preferences={preferences} />}
             {detailsOpen && access && <QuotaConnectionActions provider={provider} onAuthorize={onAuthorize} onDisconnect={onDisconnect} onOpenExternal={onOpenExternal} />}
             {onSave && windows.length > 1 && <Select aria-label={t('island.quota.preferredWindow')} value={windows.some(window => window.id === preferredWindow) ? `window:${preferredWindow}` : 'automatic'} aria-busy={saving}
               onChange={key => { if (key !== null) void apply({ preferredWindows: { [provider.id]: String(key).startsWith('window:') ? String(key).slice(7) : '' } }); }}>

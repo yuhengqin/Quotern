@@ -74,6 +74,9 @@ fn show_from_event(app: &AppHandle, label: &'static str) {
 
 fn show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(label) {
+        if label == "tray" {
+            popover::mark_shown();
+        }
         window.show()?;
         window.unminimize()?;
         return window.set_focus();
@@ -121,6 +124,7 @@ fn show(app: &AppHandle, label: &str) -> tauri::Result<()> {
     }
     let window = builder.build()?;
     if label == "tray" {
+        popover::mark_shown();
         popover::resize(app, 216.)?;
     }
     window.show()?;
@@ -365,7 +369,7 @@ async fn desktop_request(
         }
         "tray-popover:hide" if label == "tray" => {
             if !state.dialog.load(Ordering::SeqCst) {
-                window.hide()
+                popover::hide(&app)
             } else {
                 Ok(())
             }
@@ -429,7 +433,7 @@ async fn desktop_request(
         "window:close" => window.close(),
         "window:show" => {
             if label == "tray" {
-                let _ = window.hide();
+                let _ = popover::hide(&app);
             }
             show(&app, "main")
         }
@@ -750,7 +754,10 @@ fn main() {
                     if let TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,rect,position,..} = event {
                         let app = tray.app_handle();
                         if let Some(w) = app.get_webview_window("tray") {
-                            if w.is_visible().unwrap_or(false) { let _ = w.hide(); return; }
+                            if w.is_visible().unwrap_or(false) { let _ = popover::hide(app); return; }
+                        }
+                        if popover::recently_hidden(std::time::Duration::from_millis(200)) {
+                            return;
                         }
                         let _ = popover::anchor(app,rect,position);show_from_event(app,"tray");
                     }
@@ -779,11 +786,13 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "tray" && !window.state::<Quitting>().ready.load(Ordering::SeqCst) {
                     api.prevent_close();
-                    let _ = window.hide();
-                    host::desktop_event(window.app_handle(), "tray", "appearance:visibility", json!([false]));
+                    let _ = popover::hide(window.app_handle());
                 }
             }
             if matches!(event, WindowEvent::Destroyed) {
+                if window.label() == "tray" {
+                    popover::mark_destroyed();
+                }
                 let mut children = Vec::new();
                 {
                     let state = window.state::<HostState>();
@@ -804,7 +813,7 @@ fn main() {
                 }
             }
             if window.label() == "tray" && matches!(event,WindowEvent::Focused(false)) && !window.state::<HostState>().dialog.load(Ordering::SeqCst) {
-                let _ = window.hide();
+                let _ = popover::hide(window.app_handle());
             }
             if matches!(event,WindowEvent::Focused(_)|WindowEvent::Resized(_)) {
                 let _ = window.emit_to(window.label(), "desktop-event", json!({"channel":"appearance:visibility","args":[window.is_visible().unwrap_or(false)&&!window.is_minimized().unwrap_or(false)]}));

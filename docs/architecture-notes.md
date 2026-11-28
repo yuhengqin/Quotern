@@ -30,7 +30,7 @@ Agent 日志或数据库 / 需要登录状态的数据源
       └─ Desktop IPC → Renderer / 托盘
 ```
 
-订阅额度走另一条链路，`QuotaManager` 调度并保存有效额度采样。CLI 经 `/functions/tud-quota` HTTP 提供查询、刷新及偏好操作。Desktop 自动调用已开启渠道的官方 CLI，也支持会话内输入密钥和打开官方用量入口。具体渠道及凭据有效期见 [订阅额度管理](quota-management.md)。额度余额和已采集 Token 总量分别计算。
+订阅额度走另一条链路，`QuotaManager` 调度并保存有效额度采样。CLI 经 `/functions/tud-quota` HTTP 提供查询、刷新及偏好操作。Desktop 启动时自动查询已开启的官方 CLI 与本地登录态渠道，也支持会话内输入 API 密钥和打开官方用量入口。具体渠道及凭据有效期见 [订阅额度管理](quota-management.md)。额度余额和已采集 Token 总量分别计算。
 
 ## Desktop 响应性约束
 

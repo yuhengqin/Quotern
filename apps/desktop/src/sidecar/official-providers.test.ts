@@ -2,15 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mapMiniMaxOfficialQuota, officialProviders, readOfficialProvider } from './official-providers.js';
 
-test('DeepSeek requires an explicit key and never requests a page-only provider', async () => {
+test('DeepSeek requires an explicit key and local-session routes to its Core reader', async () => {
   const old = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw new Error('unexpected request'); };
+  const oldTraeHome = process.env.TRAE_HOME;
+  process.env.TRAE_HOME = 'Z:\\nonexistent-trae-home-for-test';
   try {
     assert.equal((await readOfficialProvider('deepseek') as { status: string }).status, 'not-signed-in');
-    assert.equal((await readOfficialProvider('cursor') as { status: string }).status, 'unsupported-account');
+    assert.equal((await readOfficialProvider('trae-global') as { status: string }).status, 'not-installed');
     assert.equal(calls, 0);
-  } finally { globalThis.fetch = old; }
+  } finally {
+    globalThis.fetch = old;
+    if (oldTraeHome === undefined) delete process.env.TRAE_HOME;
+    else process.env.TRAE_HOME = oldTraeHome;
+  }
 });
 
 test('DeepSeek preserves currencies and uses only the fixed official endpoint', async () => {
@@ -49,8 +55,11 @@ test('MiniMax projects only valid documented remaining percentages', () => {
   assert.notEqual(mapMiniMaxOfficialQuota({model_remains:'bad'}).status, 'ready');
 });
 
-test('provider destinations include API guides and official usage pages', () => {
+test('provider destinations include API guides, local sessions, and official usage pages', () => {
   assert.equal(officialProviders.deepseek.destination, 'guide');
   assert.equal(officialProviders.minimax.method, 'official-cli');
   assert.equal(officialProviders.codex.destination, 'usage');
+  for (const id of ['gemini', 'cursor', 'grok', 'zcode', 'antigravity', 'qoder', 'trae-global', 'trae-cn', 'grokbot'] as const) {
+    assert.equal(officialProviders[id].method, 'local-session');
+  }
 });

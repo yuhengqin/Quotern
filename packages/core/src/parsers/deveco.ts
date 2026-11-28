@@ -6,7 +6,7 @@ import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
 import { accumulateBucket, bucketsFromState, type BucketAccumulator } from './shared.js';
 import { deriveOpencodeMessageKey, normalizeOpencodeTokens, opencodeModelName } from './opencode.js';
-import { queryDbJson } from './sqlite.js';
+import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
 
 export const DEVECO_COLLECTOR = 'deveco-code';
@@ -108,7 +108,7 @@ export async function parseDevecoIncremental(
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0 }, cursors };
   }
   try {
-    rows = queryDbJson(dbPath, usageQuery(dbPath));
+    rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, usageQuery(snap)));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: message }, cursors };

@@ -76,9 +76,9 @@ try {
   let quota=await send('quota:get');
   assert.equal(quota.providers.length,17);
   assert.ok(quota.providers.every(p=>p.access?.url.startsWith('https://')));
-  assert.ok(quota.providers.filter(p=>p.access.method!=='official-cli').every(p=>!p.access.connected&&p.fetchedAt===null));
+  assert.ok(quota.providers.filter(p=>p.access.method==='api-key').every(p=>!p.access.connected&&p.fetchedAt===null));
   const quotaDeadline = Date.now() + 20_000;
-  while (quota.providers.some(p => p.access.method === 'official-cli' && p.queriedAt === null) && Date.now() < quotaDeadline) {
+  while (quota.providers.some(p => (p.access.method === 'official-cli' || p.access.method === 'local-session') && p.queriedAt === null) && Date.now() < quotaDeadline) {
     await wait(100);
     quota = await send('quota:get');
   }
@@ -105,7 +105,7 @@ try {
   assert.equal(cursorSync.status, 200);
   const cursorUsage = await send('tud:api-request', '/functions/tud-usage-summary?source=cursor');
   assert.equal(cursorUsage.body.data.totalTokens, 2500, 'bundled Desktop must collect Cursor usage');
-  assert.equal(quota.providers.find(provider => provider.id === 'cursor')?.access?.method, 'official-page');
+  assert.equal(quota.providers.find(provider => provider.id === 'cursor')?.access?.method, 'local-session');
   assert.equal(JSON.parse(await readFile(join(data,'tud.pid'),'utf8')).pid,child.pid);
   const heartbeat = async () => JSON.parse(await readFile(join(data, 'tud.heartbeat'), 'utf8'));
   const initialHeartbeat = await heartbeat();

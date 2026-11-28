@@ -6,25 +6,25 @@ import { proxyAwareFetch, quotaNodeFetch, recordQuotaAttempt } from 'quotern-cor
 import { markQuotaIdentity } from 'quotern-core/quota/readers/quota-identity';
 import { homedir, tmpdir } from 'node:os';
 
-type Provider = { method: 'api-key' | 'official-cli' | 'official-page'; url: string; destination: 'guide' | 'usage' };
+type Provider = { method: 'api-key' | 'official-cli' | 'local-session' | 'official-page'; url: string; destination: 'guide' | 'usage' };
 export const officialProviders = {
   codex: {method:'official-cli',url:'https://chatgpt.com/codex/settings/usage',destination:'usage'},
   claude: {method:'official-cli',url:'https://claude.ai/settings/usage',destination:'usage'},
-  gemini: {method:'official-page',url:'https://geminicli.com/docs/reference/commands/#stats',destination:'guide'},
+  gemini: {method:'local-session',url:'https://geminicli.com/docs/reference/commands/#stats',destination:'guide'},
   muse: {method:'official-cli',url:'https://dev.meta.ai/docs/muse-code/changelog',destination:'guide'},
-  cursor: {method:'official-page',url:'https://cursor.com/dashboard/spending',destination:'usage'},
+  cursor: {method:'local-session',url:'https://cursor.com/dashboard/spending',destination:'usage'},
   copilot: {method:'official-cli',url:'https://github.com/settings/billing',destination:'usage'},
-  grok: {method:'official-page',url:'https://grok.com/?_s=usage',destination:'usage'},
+  grok: {method:'local-session',url:'https://grok.com/?_s=usage',destination:'usage'},
   kimi: {method:'api-key',url:'https://www.kimi.com/code/console',destination:'usage'},
-  zcode: {method:'official-page',url:'https://z.ai/manage-apikey/coding-plan/personal/my-plan',destination:'usage'},
-  antigravity: {method:'official-page',url:'https://antigravity.google/docs/cli/commands/usage',destination:'guide'},
-  qoder: {method:'official-page',url:'https://qoder.com/account/usage',destination:'usage'},
+  zcode: {method:'local-session',url:'https://z.ai/manage-apikey/coding-plan/personal/my-plan',destination:'usage'},
+  antigravity: {method:'local-session',url:'https://antigravity.google/docs/cli/commands/usage',destination:'guide'},
+  qoder: {method:'local-session',url:'https://qoder.com/account/usage',destination:'usage'},
   minimax: {method:'official-cli',url:'https://github.com/MiniMax-AI/cli#mmx-config--mmx-quota',destination:'guide'},
   opencode: {method:'api-key',url:'https://opencode.ai/console',destination:'usage'},
   deepseek: {method:'api-key',url:'https://api-docs.deepseek.com/api/get-user-balance/',destination:'guide'},
-  'trae-global': {method:'official-page',url:'https://www.trae.ai/account-setting#usage',destination:'usage'},
-  'trae-cn': {method:'official-page',url:'https://www.trae.cn/account-setting#usage',destination:'usage'},
-  grokbot: {method:'official-page',url:'https://cursor.com/dashboard/spending',destination:'usage'},
+  'trae-global': {method:'local-session',url:'https://www.trae.ai/account-setting#usage',destination:'usage'},
+  'trae-cn': {method:'local-session',url:'https://www.trae.cn/account-setting#usage',destination:'usage'},
+  grokbot: {method:'local-session',url:'https://cursor.com/dashboard/spending',destination:'usage'},
 } as const satisfies Record<QuotaProviderId, Provider>;
 
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -121,7 +121,25 @@ async function readMiniMax(): Promise<unknown> {
   } catch { return unavailable('temporarily-unavailable', 'MiniMax CLI 查询失败'); }
 }
 
-export async function readOfficialProvider(provider: QuotaProviderId, secret?: string, directory?: string, _options?: { forceRefresh?: boolean }): Promise<unknown> {
+const geminiReaders = new Map<string, () => Promise<unknown>>();
+async function readGemini(): Promise<unknown> {
+  const envKey = JSON.stringify([
+    process.env.GEMINI_CLI_HOME ?? '',
+    process.env.GOOGLE_CLOUD_PROJECT ?? '',
+    process.env.GOOGLE_CLOUD_PROJECT_ID ?? '',
+    process.env.GEMINI_FORCE_ENCRYPTED_FILE_STORAGE ?? '',
+  ]);
+  let reader = geminiReaders.get(envKey);
+  if (!reader) {
+    const { createDefaultGeminiSubscriptionReader } = await import('quotern-core/quota/readers/gemini-subscription');
+    const created = createDefaultGeminiSubscriptionReader();
+    reader = () => created({ forceRefresh: true });
+    geminiReaders.set(envKey, reader);
+  }
+  return reader();
+}
+
+export async function readOfficialProvider(provider: QuotaProviderId, secret?: string, directory?: string, options?: { forceRefresh?: boolean }): Promise<unknown> {
   if (provider === 'codex') return (await import('./codex-official.js')).readCodexOfficial(directory);
   if (provider === 'deepseek') return readDeepSeek(secret);
   if (provider === 'opencode') return readOpenCodeGo(secret);
@@ -136,5 +154,14 @@ export async function readOfficialProvider(provider: QuotaProviderId, secret?: s
     return result.status === 'ok' ? { ...result, status: 'ready' } : result;
   }
   if (provider === 'minimax') return readMiniMax();
+  if (provider === 'gemini') return readGemini();
+  if (provider === 'cursor') return (await import('quotern-core/quota/readers/cursor-subscription')).readCursorSubscription(options);
+  if (provider === 'grok') return (await import('quotern-core/quota/readers/grok-subscription')).readGrokSubscription({ forceRefresh: true });
+  if (provider === 'zcode') return (await import('quotern-core/quota/readers/zcode-subscription')).readZcodeSubscription({ forceRefresh: true });
+  if (provider === 'antigravity') return (await import('quotern-core/quota/readers/antigravity-subscription')).readAntigravitySubscription({ forceRefresh: true });
+  if (provider === 'qoder') return (await import('quotern-core/quota/readers/qoder-subscription')).readQoderSubscription(options);
+  if (provider === 'trae-global') return (await import('quotern-core/quota/readers/trae-subscription')).readTraeGlobalSubscription(options);
+  if (provider === 'trae-cn') return (await import('quotern-core/quota/readers/trae-subscription')).readTraeCnSubscription(options);
+  if (provider === 'grokbot') return (await import('quotern-core/quota/readers/grokbot-subscription')).readGrokBotSubscription(options);
   return unavailable('unsupported-account', '请查看官方用量页面');
 }

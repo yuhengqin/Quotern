@@ -4,7 +4,7 @@ Tauri 2 桌面客户端，与 CLI 共用默认 `~/.quotern` 数据目录。原�
 
 同一数据目录的 `tud.pid` 标识唯一采集 owner；Desktop 接管该目录后，CLI 以 observer 提供面板。隔离开发使用现有入口 `corepack pnpm dev:desktop`，数据与服务归属见[worktree 开发规范](../../docs/worktree-development.md)。
 
-桌面版启动时自动通过已登录的官方 CLI 查询 Codex、Claude、Copilot、Muse Code 和 MiniMax 的额度。在「设置 → 订阅」关闭渠道可暂停查询。Kimi 本地服务令牌、DeepSeek 和 OpenCode Go API 密钥通过卡片连接，随当前应用会话结束而清除。其余来源提供官方用量页或使用指南。
+桌面版启动时自动通过已登录的官方 CLI（Codex、Claude、Copilot、Muse Code、MiniMax）和本机客户端/会话登录态（Gemini CLI、Cursor、Grok、ZCode、Antigravity、Qoder、Trae Global/CN、Grok Bot）查询已开启渠道的额度。在「设置 → 订阅」关闭渠道可暂停查询。Kimi 本地服务令牌、DeepSeek 和 OpenCode Go API 密钥通过卡片连接，随当前应用会话结束而清除。各来源详情均保留官方用量页或使用指南入口。
 
 ## 启动、构建与验收
 
@@ -86,4 +86,4 @@ Windows 构建 x64 和 ARM64 安装包与便携版。macOS 提供 ad-hoc 与正�
 
 ## 桌面订阅额度
 
-17 个来源各保留一张卡片。可接入的来源由用户在卡片上主动授权。其他卡片提供官方用量页或官方查询命令说明。各类授权的有效期与设置见 [订阅额度管理](../../docs/quota-management.md)。托盘弹出窗（`TrayPopoverView`）除订阅摘要与 Agent 活动外，还支持定制开关、范围切换和紧凑用量概览。
+17 个来源各保留一张卡片，自动接入本机已登录的官方 CLI 与客户端会话，其余 API 密钥来源由用户在卡片上主动授权；各卡片详情提供官方用量页或使用指南入口。各类授权的有效期与设置见 [订阅额度管理](../../docs/quota-management.md)。托盘弹出窗（`TrayPopoverView`）除订阅摘要与 Agent 活动外，还支持定制开关、范围切换和紧凑用量概览。

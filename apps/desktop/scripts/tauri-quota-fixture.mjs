@@ -23,7 +23,7 @@ export async function prepareQuotaCliFixture(directory, env) {
 
   // Keep the quota probes on the fixture and system binaries.
   for (const key of Object.keys(env)) {
-    if (/^(?:path$|pnpm_home$|claude_|anthropic_|muse_cli_path$|gh_token$|github_token$|copilot_github_token$)/i.test(key)) delete env[key];
+    if (/^(?:path$|pnpm_home$|claude_|anthropic_|muse_cli_path$|gh_token$|github_token$|copilot_github_token$|gemini_|google_cloud_project|ai_usage_grok_|grok_|xai_|cli_chat_proxy_|zcode_|trae_)/i.test(key)) delete env[key];
   }
   env.PATH = windows
     ? [join(env.SystemRoot, 'System32'), join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0')].join(delimiter)

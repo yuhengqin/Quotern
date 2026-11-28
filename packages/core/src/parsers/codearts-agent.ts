@@ -11,7 +11,7 @@ import {
   bucketsFromState,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot, sqliteTableExists } from './sqlite.js';
+import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
 import {
   deriveOpencodeMessageKey,
@@ -145,13 +145,20 @@ function messageSelect(alias: string, origin: string): string {
  * its legacy row.
  */
 function usageQuery(dbPath: string): string | null {
+  const rows = queryDbJson(
+    dbPath,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('session_message', 'message')",
+  );
+  const tables = new Set(
+    rows.map((row) => (typeof row.name === 'string' ? row.name : '')),
+  );
   const queries: string[] = [];
-  if (sqliteTableExists(dbPath, 'session_message')) {
+  if (tables.has('session_message')) {
     queries.push(`SELECT ${messageSelect('sm', 'v2')}
       FROM session_message sm
       WHERE sm.type IN ('assistant', 'compaction')`);
   }
-  if (sqliteTableExists(dbPath, 'message')) {
+  if (tables.has('message')) {
     queries.push(`SELECT ${messageSelect('m', 'legacy')}
       FROM message m
       WHERE json_extract(m.data, '$.role') = 'assistant'`);
@@ -174,12 +181,12 @@ function parseFromSqlite(
   messageIndex: Record<string, { lastTotals: CodeartsAgentTotals }>,
   bucketState: BucketAccumulator,
 ): { eventsParsed: number; filesProcessed: number } {
-  const query = usageQuery(dbPath);
-  if (!query) return { eventsParsed: 0, filesProcessed: 0 };
-
   let rows: Record<string, unknown>[];
   try {
-    rows = readSqliteWithSnapshot(dbPath, (snap) => queryDbJson(snap, query));
+    rows = readSqliteWithSnapshot(dbPath, (snap) => {
+      const query = usageQuery(snap);
+      return query ? queryDbJson(snap, query) : [];
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/ENOENT|sqlite3 CLI not found/i.test(msg)) {

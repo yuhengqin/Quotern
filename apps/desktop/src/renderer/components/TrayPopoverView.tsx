@@ -160,7 +160,7 @@ export function TrayPopoverView() {
         void reloadSyncStatus();
       }, 250);
     };
-    // The popover stays mounted while hidden. Refresh when it regains focus.
+    // Refresh sync status on mount (including rebuild after idle destroy) and focus.
     const onFocus = () => { void reloadSyncStatus(); };
     window.addEventListener(DATA_SYNCED_EVENT, onSynced);
     window.addEventListener('focus', onFocus);

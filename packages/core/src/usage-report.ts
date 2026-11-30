@@ -1,29 +1,22 @@
 import { readFile } from 'node:fs/promises';
-import { inTimeBounds, validTimeBounds, type UsageBounds } from './usage-window.js';
+import { selectUsageBuckets, type UsageScope, type UsageSelectionQuery, type UsageReportContext } from './usage-selection.js';
 import type { QueueBucket } from './types.js';
 import type { TokenQuality } from './token-quality.js';
 import { aggregateLocalMetrics, type LocalUsageMetrics } from './local-metrics.js';
 import { normalizeProjectName } from './project-label.js';
-import { normalizeSyncSource } from './sync/index.js';
 import { configPath } from './paths.js';
 import { loadUsageSnapshot } from './queue/index.js';
 import {
   applyRemotePricingOverlay, computeRowCost, explainRowCost,
   loadCachedPricingOverlay, roundCostUsd, type RowCostExplanation,
 } from './pricing/index.js';
-import { addLocalDays, DEFAULT_STATS_TIMEZONE, localDateAndHour, localDateDaysAgo, localDateNow } from './timezone.js';
+import { addLocalDays, localDateAndHour } from './timezone.js';
 import { explainUsage, type UsageInsights } from './usage-insights.js';
 
 export const USAGE_REPORT_PERIODS = ['summary', 'overview', 'daily', 'weekly', 'monthly', 'models', 'projects'] as const;
 export type UsageReportPeriod = typeof USAGE_REPORT_PERIODS[number];
-export interface UsageReportQuery extends UsageBounds {
+export interface UsageReportQuery extends UsageSelectionQuery {
   period?: UsageReportPeriod;
-  days?: number;
-  fromDate?: string;
-  toDate?: string;
-  sources?: readonly string[];
-  model?: string;
-  project?: string;
 }
 
 export interface CostExplanation {
@@ -66,36 +59,14 @@ export interface UsageReportBreakdowns {
   models: UsageReportRow[];
   projects: UsageReportRow[];
 }
-export interface UsageReport {
+export interface UsageReport extends UsageScope {
   insights?: UsageInsights;
   schemaVersion: 1;
   period: UsageReportPeriod;
-  timeZone: string;
-  fromDate: string;
-  toDate: string;
-  fromTime?: string;
-  toTime?: string;
-  filters: { sources: string[]; model: string | null; project: string | null };
-  coverage: {
-    collectSince: string;
-    fromDate: string;
-    toDate: string;
-    limited: boolean;
-    snapshot: 'persisted' | 'runtime';
-    lastSyncAt: string | null;
-    readAt: string;
-    invalidRows: number;
-  };
   summary: UsageReportTotals;
   rows: UsageReportRow[];
   /** Overview dimensions share the selected buckets, pricing and coverage above. Never add their totals together. */
   breakdowns?: UsageReportBreakdowns;
-}
-export interface UsageReportContext {
-  collectSince: string;
-  lastSyncAt?: string | null;
-  snapshot?: 'persisted' | 'runtime';
-  now?: Date;
 }
 
 export function aggregateCostExplanation(rows: readonly QueueBucket[]): CostExplanation {
@@ -152,56 +123,12 @@ function totals(rows: readonly QueueBucket[]): UsageReportTotals {
   };
 }
 
-export function isUsageReportDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const stamp = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value;
-}
-
-function validBucket(row: QueueBucket): boolean {
-  return !!row && typeof row.source === 'string' && typeof row.model === 'string' && typeof row.project === 'string'
-    && Number.isFinite(Date.parse(row.hour_start))
-    && [row.input_tokens, row.output_tokens, row.cached_input_tokens, row.cache_creation_input_tokens, row.reasoning_output_tokens ?? 0, row.conversation_count ?? 0]
-      .every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
-}
-
 /** Pure query over the same local buckets as the UI. Does not widen collection or read raw conversations. */
 function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, context: UsageReportContext, includeInsights: boolean): UsageReport {
-  const now = context.now ?? new Date();
   const period = query.period ?? 'summary';
   if (!(USAGE_REPORT_PERIODS as readonly string[]).includes(period)) throw new Error('无效的报表类型');
-  if (!Number.isFinite(Date.parse(context.collectSince))) throw new Error('本地配置的采集起点无效');
-  if (query.days !== undefined && (!Number.isInteger(query.days) || query.days < 1 || query.days > 3660)) throw new Error('days 必须是 1 到 3660 的整数');
-  const explicitRange = query.fromDate !== undefined || query.toDate !== undefined;
-  const timeRange = query.fromTime !== undefined || query.toTime !== undefined;
-  if (timeRange && (explicitRange || query.days !== undefined || !validTimeBounds(query))) throw new Error('时间须同时提供有效的 fromTime/toTime，且不能同时指定日期或 days');
-  if (explicitRange && (query.days !== undefined || !isUsageReportDate(query.fromDate) || !isUsageReportDate(query.toDate))) {
-    throw new Error('日期须同时提供有效的 fromDate/toDate，且不能同时指定 days');
-  }
-  const fromDate = query.fromTime ? localDateAndHour(query.fromTime).date : query.fromDate ?? localDateDaysAgo(query.days ?? 7, DEFAULT_STATS_TIMEZONE, now);
-  const toDate = query.toTime ? localDateAndHour(new Date(Date.parse(query.toTime) - 1)).date : query.toDate ?? localDateNow(DEFAULT_STATS_TIMEZONE, now);
-  if (fromDate > toDate || toDate > localDateNow(DEFAULT_STATS_TIMEZONE, now)) throw new Error('日期范围无效或晚于今天');
-  const sources = [...new Set((query.sources ?? []).map((source) => {
-    const normalized = normalizeSyncSource(source);
-    if (!source.trim() || normalized === null) throw new Error(`未知的数据源: ${source}`);
-    return normalized;
-  }))];
-  if (sources.includes(undefined) && sources.length > 1) throw new Error('all 不能与其他数据源同时使用');
-  const selectedSources: string[] = sources.filter((source) => source !== undefined);
-  const model = query.model?.trim() ?? null;
-  const project = query.project === undefined ? null : normalizeProjectName(query.project.trim());
-  if (query.model !== undefined && !model || query.project !== undefined && !query.project.trim()) throw new Error('模型和项目筛选不能为空');
-  const floorDate = localDateAndHour(context.collectSince).date;
-  const effectiveFrom = floorDate > fromDate ? floorDate : fromDate;
-  let invalidRows = 0;
-  const selected = rows.filter((row) => {
-    if (!validBucket(row)) { invalidRows++; return false; }
-    const date = localDateAndHour(row.hour_start).date;
-    return date >= effectiveFrom && date <= toDate && inTimeBounds(row.hour_start, query)
-      && (!selectedSources.length || selectedSources.includes(row.source))
-      && (!model || row.model === model)
-      && (!project || normalizeProjectName(row.project || 'unknown') === project);
-  });
+  const { selected, scope, now } = selectUsageBuckets(rows, query, context);
+  const { fromDate, toDate, coverage, filters } = scope;
   const summary = totals(selected);
   const groupRows = (dimension: Exclude<UsageReportPeriod, 'overview'>): UsageReportRow[] => {
     const groups = new Map<string, { identity: Omit<UsageReportRow, keyof UsageReportTotals>; rows: QueueBucket[] }>();
@@ -221,7 +148,7 @@ function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, cont
         const start = dimension === 'monthly' ? `${key}-01` : key;
         const end = dimension === 'weekly' ? addLocalDays(start, 6) : dimension === 'monthly'
           ? new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).toISOString().slice(0, 10) : date;
-        identity = { key, label: key, fromDate: start < effectiveFrom ? effectiveFrom : start, toDate: end > toDate ? toDate : end };
+        identity = { key, label: key, fromDate: start < coverage.fromDate ? coverage.fromDate : start, toDate: end > toDate ? toDate : end };
       }
       const group = groups.get(key) ?? { identity, rows: [] };
       group.rows.push(row);
@@ -236,22 +163,15 @@ function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, cont
   const breakdowns = period === 'overview'
     ? { daily: groupRows('daily'), models: groupRows('models'), projects: groupRows('projects') } : undefined;
   const report: UsageReport = {
-    schemaVersion: 1, period, timeZone: DEFAULT_STATS_TIMEZONE, fromDate, toDate,
-    ...(timeRange ? { fromTime: query.fromTime, toTime: query.toTime } : {}),
-    filters: { sources: selectedSources, model, project },
-    coverage: {
-      collectSince: context.collectSince, fromDate: effectiveFrom, toDate,
-      limited: Date.parse(context.collectSince) > Date.parse(query.fromTime ?? `${fromDate}T00:00:00+08:00`),
-      snapshot: context.snapshot ?? 'runtime', lastSyncAt: context.lastSyncAt ?? null, readAt: now.toISOString(), invalidRows,
-    }, summary, rows: reportRows, ...(breakdowns ? { breakdowns } : {}),
+    ...scope, schemaVersion: 1, period, summary, rows: reportRows, ...(breakdowns ? { breakdowns } : {}),
   };
   if (includeInsights && period === 'overview') {
     const start = Date.parse(query.fromTime ?? `${fromDate}T00:00:00+08:00`);
     const end = Math.min(now.getTime(), Date.parse(query.toTime ?? `${addLocalDays(toDate, 1)}T00:00:00+08:00`));
     const previousStart = start - (end - start);
-    const comparable = end > start && previousStart >= Date.parse(context.collectSince) && !report.coverage.limited && !invalidRows;
+    const comparable = end > start && previousStart >= Date.parse(context.collectSince) && !coverage.limited && !coverage.invalidRows;
     const previous = comparable ? buildReport(rows, { period: 'overview', fromTime: new Date(previousStart).toISOString(), toTime: new Date(start).toISOString(),
-      sources: selectedSources, ...(model ? { model } : {}), ...(project ? { project } : {}) }, context, false) : null;
+      sources: filters.sources, ...(filters.model ? { model: filters.model } : {}), ...(filters.project ? { project: filters.project } : {}) }, context, false) : null;
     report.insights = explainUsage(report, previous);
   }
   return report;

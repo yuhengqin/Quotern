@@ -12,6 +12,18 @@ const trend = (...args: any[]): any => {
 };
 afterEach(() => core.resetPricingRuntime());
 
+test('report and trend exclude the same invalid buckets when projecting costs and models', () => {
+  const rows = [bucket(), bucket({ model: 'invalid-count', conversation_count: -1 })];
+  const query = { fromDate: '2026-10-18', toDate: '2026-10-18' };
+  const report = core.buildUsageReport(rows, query, context);
+  const series = core.aggregateUsageTrend(rows, query, context);
+  assert.equal(report.coverage.invalidRows, 1);
+  assert.deepEqual(series.coverage, report.coverage);
+  assert.equal(series.points[0].tokens, report.summary.tokens);
+  assert.equal(series.points[0].knownCostUsd, report.summary.knownCostUsd);
+  assert.deepEqual(series.models, ['trend-a']);
+});
+
 test('trend uses actual model prices and source filters, never token proportions', () => {
   core.applyRemotePricingOverlay({ exact: { 'trend-a': { input: 1 }, 'trend-b': { input: 10 } } });
   const report = trend([bucket(), bucket({ model: 'trend-b' }), bucket({ source: 'codex' })], { fromDate: '2026-10-18', toDate: '2026-10-18', sources: ['claude'], granularity: 'daily' }, context);

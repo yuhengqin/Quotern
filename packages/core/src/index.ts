@@ -12,6 +12,7 @@ export * from './runtime-pid.js';
 export * from './runtime-supervisor.js';
 export * from './aggregate.js';
 export * from './usage-report.js';
+export { isUsageReportDate, type UsageReportContext } from './usage-selection.js';
 export * from './usage-trend.js';
 export type { PerformanceReport, PerformanceMetrics, PerformanceSample, PerformanceFilters, PerformanceGroup } from './performance-analysis.js';
 export * from './token-quality.js';

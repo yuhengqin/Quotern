@@ -683,7 +683,7 @@ export function explainRowCost(row: QueueBucket): RowCostExplanation {
     ...(match.source === 'manual' ? { manualPricing: true } : {}),
     matchMethod: match.source, priceTable: match.table ?? null, priceUpdatedAt,
     costKind: entirelyUnpriced || !match.value ? 'unpriced' : match.source === 'default' ? 'default_estimate' : 'model_estimate',
-    costUsd: entirelyUnpriced || !match.value ? null : computeRowCost(row),
+    costUsd: entirelyUnpriced || !match.value ? null : requestCost?.cost ?? computeRowCost(row),
     tokens, unpricedTokens,
     items: requestCost?.items ?? [
       tokenCostItem('input', row.input_tokens ?? 0, match.value?.input),

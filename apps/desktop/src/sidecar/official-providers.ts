@@ -163,5 +163,7 @@ export async function readOfficialProvider(provider: QuotaProviderId, secret?: s
   if (provider === 'trae-global') return (await import('quotern-core/quota/readers/trae-subscription')).readTraeGlobalSubscription(options);
   if (provider === 'trae-cn') return (await import('quotern-core/quota/readers/trae-subscription')).readTraeCnSubscription(options);
   if (provider === 'grokbot') return (await import('quotern-core/quota/readers/grokbot-subscription')).readGrokBotSubscription(options);
+  // Every declared provider needs a reader. Older hosts can still pass an unknown ID.
+  provider satisfies never;
   return unavailable('unsupported-account', '请查看官方用量页面');
 }

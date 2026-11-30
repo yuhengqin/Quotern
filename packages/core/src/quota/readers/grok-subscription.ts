@@ -47,15 +47,17 @@ let lastSuccess: { key: string; snapshot: GrokSubscriptionSnapshot } | null = nu
 let lastCredentialKey: string | null = null;
 let cacheGeneration = 0;
 let credentialReadSeq = 0;
-let latestCommittedReadOrder = 0;
+let latestObservedOrder = 0;
+let latestNegativeSnapshot: GrokSubscriptionSnapshot | null = null;
 let requestInFlight: { key: string; promise: Promise<GrokSubscriptionSnapshot> } | null = null;
 const activeChildren = new Set<ChildProcessWithoutNullStreams>();
 
-function clearGrokCache(): void {
+function clearGrokCache(negativeSnapshot: GrokSubscriptionSnapshot | null = null): void {
   lastSuccess = null;
   lastCredentialKey = null;
   requestInFlight = null;
   cacheGeneration += 1;
+  latestNegativeSnapshot = negativeSnapshot;
 }
 
 function grokHomeDirectory(): string {
@@ -341,11 +343,12 @@ async function verifyGrokAuth(
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度') };
   }
   if (!current) {
-    clearGrokCache();
-    return { ok: false, snapshot: unavailable('not-signed-in', '请先登录 Grok Build') };
+    const snap = unavailable('not-signed-in', '请先登录 Grok Build');
+    clearGrokCache(snap);
+    return { ok: false, snapshot: snap };
   }
   if (current.key !== expectedKey) {
-    clearGrokCache();
+    clearGrokCache(null);
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度') };
   }
   return { ok: true, identity: current.identity };
@@ -395,34 +398,52 @@ async function fetchFreshGrokSubscription(
   }
 }
 
+function recordNegativeGrokRead(
+  readOrder: number,
+  snapshot: GrokSubscriptionSnapshot,
+): GrokSubscriptionSnapshot {
+  if (readOrder >= latestObservedOrder) {
+    latestObservedOrder = readOrder;
+    clearGrokCache(snapshot);
+    return snapshot;
+  }
+  return lastCredentialKey === null
+    ? (latestNegativeSnapshot ?? snapshot)
+    : unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
+}
+
 export async function readGrokSubscription(
   options: { forceRefresh?: boolean } = {},
 ): Promise<GrokSubscriptionSnapshot> {
   const readOrder = ++credentialReadSeq;
   if (hasCustomGrokConfiguration(process.env)) {
-    if (readOrder >= latestCommittedReadOrder) clearGrokCache();
-    return unavailable('custom-provider', '自定义模型无法获取配额');
+    return recordNegativeGrokRead(readOrder, unavailable('custom-provider', '自定义模型无法获取配额'));
   }
   const grokHome = grokHomeDirectory();
   const command = resolveGrokCommand();
   if (!command) {
-    if (readOrder >= latestCommittedReadOrder) clearGrokCache();
-    return unavailable('not-installed', '未检测到本机 Grok Build CLI');
+    return recordNegativeGrokRead(readOrder, unavailable('not-installed', '未检测到本机 Grok Build CLI'));
   }
   const auth = await readGrokAuthContent(grokHome);
   if (!auth) {
-    if (readOrder >= latestCommittedReadOrder) clearGrokCache();
-    return unavailable('not-signed-in', '请先登录 Grok Build');
+    return recordNegativeGrokRead(readOrder, unavailable('not-signed-in', '请先登录 Grok Build'));
   }
-  if (readOrder < latestCommittedReadOrder) {
-    return unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
-  }
-  latestCommittedReadOrder = readOrder;
-  if (auth.key !== lastCredentialKey) {
-    lastSuccess = null;
-    requestInFlight = null;
-    lastCredentialKey = auth.key;
-    cacheGeneration += 1;
+  if (readOrder < latestObservedOrder) {
+    if (lastCredentialKey === null) {
+      return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Grok Build');
+    }
+    if (auth.key !== lastCredentialKey) {
+      return unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
+    }
+  } else {
+    latestObservedOrder = readOrder;
+    latestNegativeSnapshot = null;
+    if (auth.key !== lastCredentialKey) {
+      lastSuccess = null;
+      requestInFlight = null;
+      lastCredentialKey = auth.key;
+      cacheGeneration += 1;
+    }
   }
   const cached = lastSuccess && lastSuccess.key === auth.key ? lastSuccess.snapshot : null;
   const cacheAge = cached?.fetchedAt
@@ -433,7 +454,10 @@ export async function readGrokSubscription(
   if (requestInFlight && requestInFlight.key === auth.key && options.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
   }
-  if (auth.key !== lastCredentialKey || readOrder < latestCommittedReadOrder) {
+  if (lastCredentialKey === null) {
+    return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Grok Build');
+  }
+  if (auth.key !== lastCredentialKey) {
     return unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
   }
   const generation = cacheGeneration;

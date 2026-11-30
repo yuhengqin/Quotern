@@ -80,16 +80,18 @@ let lastCredentialKey: string | null = null;
 let lastRawTokenHash: string | null = null;
 let cacheGeneration = 0;
 let credentialReadSeq = 0;
-let latestCommittedReadOrder = 0;
+let latestObservedOrder = 0;
+let latestNegativeSnapshot: CursorSubscriptionSnapshot | null = null;
 let requestInFlight: { key: string; promise: Promise<CursorSubscriptionSnapshot> } | null = null;
 let credentialOptions: CursorSubscriptionReadOptions = {};
 
-function clearCursorCache(): void {
+function clearCursorCache(negativeSnapshot: CursorSubscriptionSnapshot | null = null): void {
   lastSuccess = null;
   lastCredentialKey = null;
   lastRawTokenHash = null;
   requestInFlight = null;
   cacheGeneration += 1;
+  latestNegativeSnapshot = negativeSnapshot;
 }
 
 function expandHome(value: string): string {
@@ -365,12 +367,13 @@ async function verifyDiskCredentials(
       return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度') };
     }
     if (error instanceof CursorCredentialError && (error.kind === 'not-installed' || error.kind === 'not-signed-in')) {
-      clearCursorCache();
+      const snap = error.kind === 'not-installed'
+        ? unavailable('not-installed', '未检测到本机 Cursor')
+        : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
+      clearCursorCache(snap);
       return {
         ok: false,
-        snapshot: error.kind === 'not-installed'
-          ? unavailable('not-installed', '未检测到本机 Cursor')
-          : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor'),
+        snapshot: snap,
       };
     }
     if (
@@ -378,10 +381,11 @@ async function verifyDiskCredentials(
       error.kind === 'unavailable' &&
       (!error.rawTokenHash || error.rawTokenHash !== lastRawTokenHash)
     ) {
-      clearCursorCache();
+      const snap = unavailable('temporarily-unavailable', error.detail ?? '暂时无法读取 Cursor 订阅配额', Boolean(error.rawTokenHash));
+      clearCursorCache(snap);
       return {
         ok: false,
-        snapshot: unavailable('temporarily-unavailable', error.detail ?? '暂时无法读取 Cursor 订阅配额', Boolean(error.rawTokenHash)),
+        snapshot: snap,
       };
     }
     return { ok: false, snapshot: unavailable('temporarily-unavailable', '暂时无法读取 Cursor 订阅配额', true) };
@@ -423,6 +427,20 @@ export function configureCursorSubscriptionReader(
   credentialOptions = options;
 }
 
+function recordNegativeCursorRead(
+  readOrder: number,
+  snapshot: CursorSubscriptionSnapshot,
+): CursorSubscriptionSnapshot {
+  if (readOrder >= latestObservedOrder) {
+    latestObservedOrder = readOrder;
+    clearCursorCache(snapshot);
+    return snapshot;
+  }
+  return lastCredentialKey === null
+    ? (latestNegativeSnapshot ?? snapshot)
+    : unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
+}
+
 export async function readCursorSubscription(
   options: CursorSubscriptionReadOptions = {},
 ): Promise<CursorSubscriptionSnapshot> {
@@ -430,51 +448,69 @@ export async function readCursorSubscription(
   const merged = { ...credentialOptions, ...options };
   const baseUrl = resolveOfficialCursorBaseUrl();
   if (!baseUrl) {
-    if (readOrder >= latestCommittedReadOrder) clearCursorCache();
-    return unavailable('custom-provider', '自定义 Cursor 地址无法获取订阅配额');
+    return recordNegativeCursorRead(readOrder, unavailable('custom-provider', '自定义 Cursor 地址无法获取订阅配额'));
   }
   let credentials: CursorCredentials;
   try {
     credentials = await readCursorCredentials(merged);
   } catch (error) {
-    if (readOrder < latestCommittedReadOrder) {
-      return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
-    }
     if (error instanceof CursorCredentialError) {
       if (error.kind === 'not-installed' || error.kind === 'not-signed-in') {
-        clearCursorCache();
-        return error.kind === 'not-installed'
-          ? unavailable('not-installed', '未检测到本机 Cursor')
-          : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor');
+        return recordNegativeCursorRead(
+          readOrder,
+          error.kind === 'not-installed'
+            ? unavailable('not-installed', '未检测到本机 Cursor')
+            : unavailable('not-signed-in', error.detail ?? '请先登录 Cursor'),
+        );
       }
       if (error.kind === 'unavailable') {
         if (!error.rawTokenHash || !lastRawTokenHash || error.rawTokenHash !== lastRawTokenHash || !lastCredentialKey) {
-          clearCursorCache();
-          return unavailable(
-            'temporarily-unavailable',
-            error.detail ?? '暂时无法读取 Cursor 登录信息',
-            Boolean(error.rawTokenHash),
+          return recordNegativeCursorRead(
+            readOrder,
+            unavailable(
+              'temporarily-unavailable',
+              error.detail ?? '暂时无法读取 Cursor 登录信息',
+              Boolean(error.rawTokenHash),
+            ),
           );
+        }
+        if (readOrder < latestObservedOrder) {
+          if (lastCredentialKey === null) {
+            return latestNegativeSnapshot ?? unavailable(
+              'temporarily-unavailable',
+              error.detail ?? '暂时无法读取 Cursor 登录信息',
+              Boolean(error.rawTokenHash),
+            );
+          }
+        } else {
+          latestObservedOrder = readOrder;
+          latestNegativeSnapshot = null;
         }
         return staleFallback(lastCredentialKey, error.detail ?? '暂时无法读取 Cursor 登录信息', true);
       }
     }
-    clearCursorCache();
-    return unavailable('temporarily-unavailable', '暂时无法读取 Cursor 登录信息');
+    return recordNegativeCursorRead(readOrder, unavailable('temporarily-unavailable', '暂时无法读取 Cursor 登录信息'));
   }
-  if (readOrder < latestCommittedReadOrder) {
-    return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
-  }
-  latestCommittedReadOrder = readOrder;
 
   const key = cursorCredentialKey(credentials, baseUrl);
-  if (key !== lastCredentialKey) {
-    lastSuccess = null;
-    requestInFlight = null;
-    lastCredentialKey = key;
-    cacheGeneration += 1;
+  if (readOrder < latestObservedOrder) {
+    if (lastCredentialKey === null) {
+      return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Cursor');
+    }
+    if (key !== lastCredentialKey) {
+      return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
+    }
+  } else {
+    latestObservedOrder = readOrder;
+    latestNegativeSnapshot = null;
+    if (key !== lastCredentialKey) {
+      lastSuccess = null;
+      requestInFlight = null;
+      lastCredentialKey = key;
+      cacheGeneration += 1;
+    }
+    lastRawTokenHash = credentials.rawTokenHash ?? null;
   }
-  lastRawTokenHash = credentials.rawTokenHash ?? null;
 
   const cached = lastSuccess && lastSuccess.key === key ? lastSuccess.snapshot : null;
   const cacheAge = cached?.fetchedAt
@@ -485,7 +521,10 @@ export async function readCursorSubscription(
   if (requestInFlight && requestInFlight.key === key && merged.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
   }
-  if (key !== lastCredentialKey || readOrder < latestCommittedReadOrder) {
+  if (lastCredentialKey === null) {
+    return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Cursor');
+  }
+  if (key !== lastCredentialKey) {
     return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
   }
   const generation = cacheGeneration;

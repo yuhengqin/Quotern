@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -205,6 +214,84 @@ function recoverTempSnapshot(snapshotPath: string): void {
   });
 }
 
+const SQLITE_HEADER_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
+const ROLLBACK_JOURNAL_MAGIC = Buffer.from([0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]);
+const WAL_MAGIC_1 = 0x377f0682;
+const WAL_MAGIC_2 = 0x377f0683;
+
+function readFilePrefix(filePath: string, length: number): Buffer | null {
+  try {
+    const fd = openSync(filePath, 'r');
+    try {
+      const buf = Buffer.allocUnsafe(length);
+      let total = 0;
+      while (total < length) {
+        const bytesRead = readSync(fd, buf, total, length - total, total);
+        if (bytesRead <= 0) break;
+        total += bytesRead;
+      }
+      return buf.subarray(0, total);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function isPowerOfTwoInRange(value: number, min: number, max: number): boolean {
+  return Number.isInteger(value) && value >= min && value <= max && (value & (value - 1)) === 0;
+}
+
+/**
+ * Only snapshot locked SQLite DBs when their header and companion file prove
+ * uncommitted writes are governed by an active on-disk journal or WAL rather
+ * than a stale PERSIST/TRUNCATE leftover while another writer uses MEMORY/OFF.
+ */
+function hasRecoverableCompanion(dbFilePath: string): boolean {
+  const header = readFilePrefix(dbFilePath, 20);
+  if (!header || header.length < 20 || !header.subarray(0, 16).equals(SQLITE_HEADER_MAGIC)) {
+    return false;
+  }
+  const writeVersion = header[18];
+  const readVersion = header[19];
+  if (writeVersion === 2 && readVersion === 2) {
+    const walPath = `${dbFilePath}-wal`;
+    if (!existsSync(walPath)) return false;
+    try {
+      const st = statSync(walPath);
+      if (st.size === 0) return true;
+      if (st.size < 32) return false;
+    } catch {
+      return false;
+    }
+    const walHeader = readFilePrefix(walPath, 32);
+    if (!walHeader || walHeader.length < 32) return false;
+    const magic = walHeader.readUInt32BE(0);
+    return magic === WAL_MAGIC_1 || magic === WAL_MAGIC_2;
+  }
+  if (writeVersion === 1 && readVersion === 1) {
+    const rawDbPageSize = header.readUInt16BE(16);
+    const dbPageSize = rawDbPageSize === 1 ? 65536 : rawDbPageSize;
+    if (!isPowerOfTwoInRange(dbPageSize, 512, 65536)) return false;
+    const journalPath = `${dbFilePath}-journal`;
+    if (!existsSync(journalPath)) return false;
+    const journalHeader = readFilePrefix(journalPath, 28);
+    if (!journalHeader || journalHeader.length < 28) return false;
+    const magic = journalHeader.subarray(0, 8);
+    const journalSectorSize = journalHeader.readUInt32BE(20);
+    const journalPageSize = journalHeader.readUInt32BE(24);
+    if (journalPageSize !== dbPageSize || !isPowerOfTwoInRange(journalSectorSize, 512, 65536)) {
+      return false;
+    }
+    if (magic.equals(ROLLBACK_JOURNAL_MAGIC)) return true;
+    // Before dirty-page cache spill, SQLite keeps the 8-byte magic zeroed while
+    // populating non-zero header fields (nonce, sector size, page size); PERSIST zeroes all 28 bytes.
+    return magic.every((byte) => byte === 0) && journalHeader.readUInt32BE(12) !== 0;
+  }
+  return false;
+}
+
 export function readSqliteWithSnapshot<T>(
   dbPath: string,
   query: (snapshotPath: string) => T,
@@ -215,9 +302,7 @@ export function readSqliteWithSnapshot<T>(
     if (!isSqliteLockError(err)) throw err;
     const before = snapshotSourceInfo(dbPath);
     if (!before || before.totalBytes > MAX_SNAPSHOT_BYTES) throw err;
-    const hasJournal = existsSync(`${dbPath}-journal`);
-    const hasWal = existsSync(`${dbPath}-wal`);
-    if (!hasJournal && !hasWal) throw err;
+    if (!hasRecoverableCompanion(dbPath)) throw err;
     const snapshotDir = mkdtempSync(join(tmpdir(), 'quotern-sqlite-'));
     const snapshotPath = join(snapshotDir, 'state.vscdb');
     try {
@@ -232,6 +317,7 @@ export function readSqliteWithSnapshot<T>(
       }
       const after = snapshotSourceInfo(dbPath);
       if (!after || after.stamp !== before.stamp || !copiedCompanion) throw err;
+      if (!hasRecoverableCompanion(snapshotPath)) throw err;
       try {
         recoverTempSnapshot(snapshotPath);
       } catch {

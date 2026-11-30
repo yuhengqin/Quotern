@@ -191,3 +191,95 @@ test('Antigravity discards local IDE quota when the IDE server or account switch
   assert.equal(settledC.planLabel, 'Ultra');
   assert.equal(settledC.limits[0]?.usedPercent, 15);
 });
+
+test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503 on same account without claiming account switch', async (t) => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'antigravity-confirm-'));
+  const geminiDir = join(fakeHome, '.gemini');
+  mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
+    rmSync(fakeHome, { recursive: true, force: true });
+  });
+  process.env.HOME = fakeHome;
+  process.env.USERPROFILE = fakeHome;
+
+  writeFileSync(join(geminiDir, 'oauth_creds.json'), JSON.stringify({
+    access_token: 'unchanged-gemini-oauth-token-2',
+    expiry_date: Date.now() + 300_000,
+  }));
+
+  const resetIso = new Date(Date.now() + 3600_000).toISOString();
+  const statusPayload = (email: string, planName: string, remainingFraction: number) => ({
+    userStatus: {
+      email,
+      planStatus: { planInfo: { planName } },
+      cascadeModelConfigData: {
+        clientModelConfigs: [{
+          label: 'Gemini Pro',
+          modelOrAlias: { model: 'gemini-pro' },
+          quotaInfo: { remainingFraction, resetTime: resetIso },
+        }],
+      },
+    },
+  });
+
+  // Case A: First GetUserStatus on A succeeds; while 2nd confirmation probe is in flight, IDE switches to B.
+  let currentServer = { baseUrl: 'http://127.0.0.1:43001', csrfToken: 'csrf-a' };
+  let serverACalls = 0;
+  const fetchSwitchOnSecondProbe: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.startsWith('http://127.0.0.1:43001')) {
+      serverACalls++;
+      if (serverACalls === 2) {
+        currentServer = { baseUrl: 'http://127.0.0.1:43002', csrfToken: 'csrf-b' };
+      }
+      return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+    }
+    if (url.startsWith('http://127.0.0.1:43002')) {
+      return Response.json(statusPayload('b@example.test', 'Free', 0.80));
+    }
+    throw new Error(`unexpected URL: ${url}`);
+  };
+
+  const switchedSecond = await readAntigravitySubscription({
+    forceRefresh: true,
+    fetch: fetchSwitchOnSecondProbe,
+    findLocalLanguageServer: async () => currentServer,
+  });
+  assert.notEqual(switchedSecond.status, 'ready');
+  assert.deepEqual(switchedSecond.limits, []);
+
+  const settledB = await readAntigravitySubscription({
+    fetch: fetchSwitchOnSecondProbe,
+    findLocalLanguageServer: async () => currentServer,
+  });
+  assert.equal(settledB.status, 'ready');
+  assert.equal(settledB.planLabel, 'Free');
+  assert.equal(settledB.limits[0]?.usedPercent, 20);
+
+  // Case B: 2nd confirmation probe returns HTTP 503 on same IDE server; must report temporarily-unavailable without claiming account switch.
+  const sameServer = { baseUrl: 'http://127.0.0.1:43003', csrfToken: 'csrf-same' };
+  let probeCalls = 0;
+  const fetch503OnSecondProbe: typeof fetch = async (input) => {
+    const url = String(input);
+    if (!url.startsWith(sameServer.baseUrl)) throw new Error(`unexpected URL: ${url}`);
+    probeCalls++;
+    if (probeCalls === 1) return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+    return new Response('upstream busy', { status: 503 });
+  };
+
+  const transient503 = await readAntigravitySubscription({
+    forceRefresh: true,
+    fetch: fetch503OnSecondProbe,
+    findLocalLanguageServer: async () => sameServer,
+  });
+  assert.equal(transient503.status, 'temporarily-unavailable');
+  assert.deepEqual(transient503.limits, []);
+  assert.doesNotMatch(transient503.message ?? '', /切换/);
+  assert.match(transient503.message ?? '', /暂时无法读取/);
+});

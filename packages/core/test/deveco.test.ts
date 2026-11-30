@@ -340,3 +340,96 @@ test('DevEco skips locked MEMORY-journal databases without reading uncommitted d
   assert.equal(afterRollback.result.eventsParsed, 48);
   assert.equal(afterRollback.result.buckets[0]!.total_tokens, 7104);
 });
+
+test('DevEco ignores stale PERSIST and TRUNCATE journals when a second connection writes in MEMORY mode', async (t) => {
+  for (const priorMode of ['PERSIST', 'TRUNCATE'] as const) {
+    const dir = await mkdtemp(join(tmpdir(), `tud-deveco-${priorMode.toLowerCase()}-mem-`));
+    const previous = process.env.QUOTERN_DEVECO_HOME;
+    const previousLegacy = process.env.AI_USAGE_DEVECO_HOME;
+    delete process.env.QUOTERN_DEVECO_HOME;
+    process.env.AI_USAGE_DEVECO_HOME = dir;
+    let lockDb: DatabaseSync | null = null;
+    t.after(async () => {
+      try { lockDb?.exec('ROLLBACK'); } catch { /* already rolled back */ }
+      try { lockDb?.close(); } catch { /* ignore */ }
+      if (previous === undefined) delete process.env.QUOTERN_DEVECO_HOME;
+      else process.env.QUOTERN_DEVECO_HOME = previous;
+      if (previousLegacy === undefined) delete process.env.AI_USAGE_DEVECO_HOME;
+      else process.env.AI_USAGE_DEVECO_HOME = previousLegacy;
+      resetSqliteQueryCache();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    resetSqliteQueryCache();
+    const dbPath = join(dir, 'deveco.db');
+    const seedDb = new DatabaseSync(dbPath);
+    seedDb.exec('PRAGMA page_size = 1024');
+    seedDb.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
+    for (let i = 0; i < 48; i++) {
+      seedDb.prepare('INSERT INTO message VALUES (?, ?, ?)').run(
+        `msg_${priorMode}_${String(i).padStart(3, '0')}`,
+        'ses_a',
+        JSON.stringify({
+          role: 'assistant',
+          modelID: 'deepseek-flash',
+          time: { created, completed: created + 1000 },
+          tokens: { input: 148, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          pad: 'a'.repeat(400),
+        }),
+      );
+    }
+    // Open the second connection in MEMORY mode first, then let the first connection commit with
+    // PERSIST/TRUNCATE so its inactive -journal file remains on disk while MEMORY writes occur.
+    lockDb = new DatabaseSync(dbPath);
+    lockDb.exec('PRAGMA journal_mode = MEMORY');
+    lockDb.exec('PRAGMA cache_size = 2');
+
+    seedDb.exec(`PRAGMA journal_mode = ${priorMode}`);
+    seedDb.exec('BEGIN IMMEDIATE');
+    seedDb.prepare('INSERT OR REPLACE INTO message VALUES (?, ?, ?)').run(
+      `msg_${priorMode}_000`,
+      'ses_a',
+      JSON.stringify({
+        role: 'assistant',
+        modelID: 'deepseek-flash',
+        time: { created, completed: created + 1000 },
+        tokens: { input: 148, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        pad: 'a'.repeat(400),
+      }),
+    );
+    seedDb.exec('COMMIT');
+    seedDb.close();
+    assert.equal(existsSync(`${dbPath}-journal`), true);
+
+    // Second connection writes dirty uncommitted pages using MEMORY journal mode.
+    lockDb.exec('BEGIN EXCLUSIVE');
+    for (let i = 0; i < 48; i++) {
+      const input = i < 47 ? 1185 : 1179; // 56,874 uncommitted
+      lockDb.prepare('UPDATE message SET data = ? WHERE id = ?').run(
+        JSON.stringify({
+          role: 'assistant',
+          modelID: 'deepseek-flash',
+          time: { created, completed: created + 1000 },
+          tokens: { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          pad: 'b'.repeat(400),
+        }),
+        `msg_${priorMode}_${String(i).padStart(3, '0')}`,
+      );
+    }
+    assert.equal(existsSync(`${dbPath}-journal`), true);
+
+    const lockedResult = await parseDevecoIncremental({}, SINCE);
+    assert.equal(lockedResult.result.skipped, true);
+    assert.equal(lockedResult.result.eventsParsed, 0);
+    assert.equal(lockedResult.result.buckets.length, 0);
+
+    lockDb.exec('ROLLBACK');
+    lockDb.close();
+    lockDb = null;
+
+    const afterRollback = await parseDevecoIncremental(lockedResult.cursors, SINCE);
+    assert.equal(afterRollback.result.skipped, undefined);
+    assert.equal(afterRollback.result.eventsParsed, 48);
+    assert.equal(afterRollback.result.buckets[0]!.total_tokens, 7104);
+  }
+});

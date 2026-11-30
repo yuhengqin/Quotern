@@ -38,14 +38,16 @@ let lastSuccess: { key: string; snapshot: ZcodeSubscriptionSnapshot } | null = n
 let lastCredentialKey: string | null = null;
 let cacheGeneration = 0;
 let credentialReadSeq = 0;
-let latestCommittedReadOrder = 0;
+let latestObservedOrder = 0;
+let latestNegativeSnapshot: ZcodeSubscriptionSnapshot | null = null;
 let requestInFlight: { key: string; promise: Promise<ZcodeSubscriptionSnapshot> } | null = null;
 
-function clearZcodeCache(): void {
+function clearZcodeCache(negativeSnapshot: ZcodeSubscriptionSnapshot | null = null): void {
   lastSuccess = null;
   lastCredentialKey = null;
   requestInFlight = null;
   cacheGeneration += 1;
+  latestNegativeSnapshot = negativeSnapshot;
 }
 
 function zcodeCredentialKey(credentials: ZcodeAccountCredentials): string {
@@ -139,9 +141,12 @@ function extractBillingPlan(value: unknown): string | null {
   return zcodePlanLabel(plan?.plan_id ?? plan?.name);
 }
 
-async function readZcodeCredentials(): Promise<ZcodeAccountCredentials | null> {
+type ZcodeReadFile = (filePath: string) => Promise<string>;
+const defaultReadTextFile: ZcodeReadFile = (filePath) => readFile(filePath, 'utf8');
+
+async function readZcodeCredentials(readText: ZcodeReadFile = defaultReadTextFile): Promise<ZcodeAccountCredentials | null> {
   try {
-    const root = asRecord(JSON.parse(await readFile(credentialsPath(), 'utf8')));
+    const root = asRecord(JSON.parse(await readText(credentialsPath())));
     const active = decryptZcodeCredential(root?.['oauth:active_provider']);
     if (active !== 'zai' && active !== 'bigmodel') return null;
     const token = decryptZcodeCredential(root?.zcodejwttoken);
@@ -166,9 +171,12 @@ async function readZcodeCredentials(): Promise<ZcodeAccountCredentials | null> {
   }
 }
 
-async function hasBuiltinAccountProvider(provider: ZcodeAccountCredentials['provider']): Promise<boolean> {
+async function hasBuiltinAccountProvider(
+  provider: ZcodeAccountCredentials['provider'],
+  readText: ZcodeReadFile = defaultReadTextFile,
+): Promise<boolean> {
   try {
-    const root = asRecord(JSON.parse(await readFile(configPath(), 'utf8')));
+    const root = asRecord(JSON.parse(await readText(configPath())));
     const providers = asRecord(root?.provider);
     if (!providers) return false;
     return [...BUILTIN_PROVIDER_IDS].some((id) =>
@@ -200,34 +208,38 @@ function quotaUrl(provider: ZcodeAccountCredentials['provider']): string {
 async function verifyZcodeCredentials(
   expectedKey: string,
   generation: number,
+  readText: ZcodeReadFile,
 ): Promise<{ ok: true } | { ok: false; snapshot: ZcodeSubscriptionSnapshot }> {
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
   if (!existsSync(zcodeHome())) {
-    clearZcodeCache();
-    return { ok: false, snapshot: unavailable('not-installed', '未检测到本机 ZCode') };
+    const snap = unavailable('not-installed', '未检测到本机 ZCode');
+    clearZcodeCache(snap);
+    return { ok: false, snapshot: snap };
   }
-  const current = await readZcodeCredentials();
+  const current = await readZcodeCredentials(readText);
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
   if (!current) {
-    clearZcodeCache();
-    return { ok: false, snapshot: unavailable('not-signed-in', '请先通过 ZCode 账号授权登录') };
+    const snap = unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
+    clearZcodeCache(snap);
+    return { ok: false, snapshot: snap };
   }
   const currentKey = zcodeCredentialKey(current);
   if (currentKey !== expectedKey) {
-    clearZcodeCache();
+    clearZcodeCache(null);
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
-  const builtin = await hasBuiltinAccountProvider(current.provider);
+  const builtin = await hasBuiltinAccountProvider(current.provider, readText);
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
   if (!builtin) {
-    clearZcodeCache();
-    return { ok: false, snapshot: unavailable('custom-provider', '自定义模型无法获取配额') };
+    const snap = unavailable('custom-provider', '自定义模型无法获取配额');
+    clearZcodeCache(snap);
+    return { ok: false, snapshot: snap };
   }
   return { ok: true };
 }
@@ -237,13 +249,14 @@ async function fetchFreshZcodeSubscription(
   key: string,
   generation: number,
   fetchImpl: typeof fetch,
+  readText: ZcodeReadFile,
 ): Promise<ZcodeSubscriptionSnapshot> {
   try {
     const [billing, quota] = await Promise.all([
       fetchJson(ZCODE_BILLING_URL, credentials.token, fetchImpl),
       fetchJson(quotaUrl(credentials.provider), credentials.quotaToken ?? credentials.token, fetchImpl),
     ]);
-    const verified = await verifyZcodeCredentials(key, generation);
+    const verified = await verifyZcodeCredentials(key, generation, readText);
     if (!verified.ok) return verified.snapshot;
     // BigModel wraps auth failures in an HTTP 200 body (`code: 401`), so the
     // body-level signal has to participate in the expiry decision.
@@ -280,40 +293,59 @@ async function fetchFreshZcodeSubscription(
     }
     return snapshot;
   } catch {
-    const verified = await verifyZcodeCredentials(key, generation);
+    const verified = await verifyZcodeCredentials(key, generation, readText);
     if (!verified.ok) return verified.snapshot;
     return staleFallback(key, '网络异常，暂时无法读取 ZCode 配额');
   }
 }
 
+function recordNegativeZcodeRead(
+  readOrder: number,
+  snapshot: ZcodeSubscriptionSnapshot,
+): ZcodeSubscriptionSnapshot {
+  if (readOrder >= latestObservedOrder) {
+    latestObservedOrder = readOrder;
+    clearZcodeCache(snapshot);
+    return snapshot;
+  }
+  return lastCredentialKey === null
+    ? (latestNegativeSnapshot ?? snapshot)
+    : unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
+}
+
 /** Read-only ZCode account subscription lookup; manual API-key and third-party auth files are excluded. */
 export async function readZcodeSubscription(
-  options: { forceRefresh?: boolean; fetch?: typeof fetch } = {},
+  options: { forceRefresh?: boolean; fetch?: typeof fetch; readFile?: ZcodeReadFile } = {},
 ): Promise<ZcodeSubscriptionSnapshot> {
   const readOrder = ++credentialReadSeq;
+  const readText = options.readFile ?? defaultReadTextFile;
   if (!existsSync(zcodeHome())) {
-    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
-    return unavailable('not-installed', '未检测到本机 ZCode');
+    return recordNegativeZcodeRead(readOrder, unavailable('not-installed', '未检测到本机 ZCode'));
   }
-  const credentials = await readZcodeCredentials();
+  const credentials = await readZcodeCredentials(readText);
   if (!credentials) {
-    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
-    return unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
+    return recordNegativeZcodeRead(readOrder, unavailable('not-signed-in', '请先通过 ZCode 账号授权登录'));
   }
-  if (!await hasBuiltinAccountProvider(credentials.provider)) {
-    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
-    return unavailable('custom-provider', '自定义模型无法获取配额');
+  if (!await hasBuiltinAccountProvider(credentials.provider, readText)) {
+    return recordNegativeZcodeRead(readOrder, unavailable('custom-provider', '自定义模型无法获取配额'));
   }
-  if (readOrder < latestCommittedReadOrder) {
-    return unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
-  }
-  latestCommittedReadOrder = readOrder;
   const key = zcodeCredentialKey(credentials);
-  if (key !== lastCredentialKey) {
-    lastSuccess = null;
-    requestInFlight = null;
-    lastCredentialKey = key;
-    cacheGeneration += 1;
+  if (readOrder < latestObservedOrder) {
+    if (lastCredentialKey === null) {
+      return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
+    }
+    if (key !== lastCredentialKey) {
+      return unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
+    }
+  } else {
+    latestObservedOrder = readOrder;
+    latestNegativeSnapshot = null;
+    if (key !== lastCredentialKey) {
+      lastSuccess = null;
+      requestInFlight = null;
+      lastCredentialKey = key;
+      cacheGeneration += 1;
+    }
   }
   const cached = lastSuccess && lastSuccess.key === key ? lastSuccess.snapshot : null;
   const cacheAge = cached?.fetchedAt
@@ -324,11 +356,14 @@ export async function readZcodeSubscription(
   if (requestInFlight && requestInFlight.key === key && options.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
   }
-  if (key !== lastCredentialKey || readOrder < latestCommittedReadOrder) {
+  if (lastCredentialKey === null) {
+    return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
+  }
+  if (key !== lastCredentialKey) {
     return unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
   }
   const generation = cacheGeneration;
-  const pending = fetchFreshZcodeSubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch);
+  const pending = fetchFreshZcodeSubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch, readText);
   requestInFlight = { key, promise: pending };
   try {
     return await pending;

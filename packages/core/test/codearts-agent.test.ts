@@ -252,3 +252,94 @@ test('CodeArts Agent skips locked MEMORY-journal databases without reading uncom
   assert.equal(afterRollback.result.eventsParsed, 48);
   assert.equal(afterRollback.result.buckets[0]?.total_tokens, 7104);
 });
+
+test('CodeArts Agent ignores stale PERSIST and TRUNCATE journals when a second connection writes in MEMORY mode', async (t) => {
+  for (const priorMode of ['PERSIST', 'TRUNCATE'] as const) {
+    const dir = await mkdtemp(join(tmpdir(), `quotern-codearts-${priorMode.toLowerCase()}-mem-`));
+    const dbPath = join(dir, 'opencode.db');
+    const prevDb = process.env.CODEARTS_AGENT_DB;
+    process.env.CODEARTS_AGENT_DB = dbPath;
+    let lockDb: DatabaseSync | null = null;
+    t.after(async () => {
+      try { lockDb?.exec('ROLLBACK'); } catch { /* ignore */ }
+      try { lockDb?.close(); } catch { /* ignore */ }
+      if (prevDb === undefined) delete process.env.CODEARTS_AGENT_DB;
+      else process.env.CODEARTS_AGENT_DB = prevDb;
+      resetSqliteQueryCache();
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    writeDb(dbPath, (db) => {
+      db.exec('PRAGMA page_size = 1024');
+      db.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
+      for (let i = 0; i < 48; i++) {
+        db.prepare('INSERT INTO message VALUES (?, ?, ?)').run(
+          `m_${priorMode}_${String(i).padStart(3, '0')}`,
+          'ses1',
+          JSON.stringify({
+            role: 'assistant',
+            modelID: 'deepseek-r1',
+            time: { created: CREATED, completed: CREATED },
+            tokens: { input: 148, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            path: { root: ROOT },
+            pad: 'a'.repeat(400),
+          }),
+        );
+      }
+    });
+
+    lockDb = new DatabaseSync(dbPath);
+    lockDb.exec('PRAGMA journal_mode = MEMORY');
+    lockDb.exec('PRAGMA cache_size = 2');
+
+    writeDb(dbPath, (db) => {
+      db.exec(`PRAGMA journal_mode = ${priorMode}`);
+      db.exec('BEGIN IMMEDIATE');
+      db.prepare('INSERT OR REPLACE INTO message VALUES (?, ?, ?)').run(
+        `m_${priorMode}_000`,
+        'ses1',
+        JSON.stringify({
+          role: 'assistant',
+          modelID: 'deepseek-r1',
+          time: { created: CREATED, completed: CREATED },
+          tokens: { input: 148, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          path: { root: ROOT },
+          pad: 'a'.repeat(400),
+        }),
+      );
+      db.exec('COMMIT');
+    });
+    assert.equal(existsSync(`${dbPath}-journal`), true);
+
+    lockDb.exec('BEGIN EXCLUSIVE');
+    for (let i = 0; i < 48; i++) {
+      const input = i < 47 ? 1185 : 1179; // 56,874 uncommitted
+      lockDb.prepare('UPDATE message SET data = ? WHERE id = ?').run(
+        JSON.stringify({
+          role: 'assistant',
+          modelID: 'deepseek-r1',
+          time: { created: CREATED, completed: CREATED },
+          tokens: { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          path: { root: ROOT },
+          pad: 'b'.repeat(400),
+        }),
+        `m_${priorMode}_${String(i).padStart(3, '0')}`,
+      );
+    }
+    assert.equal(existsSync(`${dbPath}-journal`), true);
+
+    const locked = await parseCodeartsAgentIncremental({}, SINCE);
+    assert.equal(locked.result.skipped, true);
+    assert.equal(locked.result.eventsParsed, 0);
+    assert.equal(locked.result.buckets.length, 0);
+
+    lockDb.exec('ROLLBACK');
+    lockDb.close();
+    lockDb = null;
+
+    const afterRollback = await parseCodeartsAgentIncremental(locked.cursors, SINCE);
+    assert.equal(afterRollback.result.skipped, undefined);
+    assert.equal(afterRollback.result.eventsParsed, 48);
+    assert.equal(afterRollback.result.buckets[0]?.total_tokens, 7104);
+  }
+});

@@ -34,7 +34,7 @@ import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useTrayOverviewVisibility } from '@/hooks/useTrayOverviewVisibility';
 import { fetchSyncStatus } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
 import { scheduleAfterPaint } from '../../../../../packages/dashboard/src/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';

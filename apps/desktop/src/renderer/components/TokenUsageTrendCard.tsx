@@ -23,8 +23,8 @@ import {
 import type {
   DashboardDailyUsageRow,
 } from '@/lib/dashboard-mock-data';
-import { formatTokens } from '@/lib/format';
-import { cn } from '@/lib/utils';
+import { formatTokens } from '../../../../../packages/dashboard/src/lib/format';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 
 const SERIES_KEYS = [
   'inputTokens',

@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#demo-runtime": "./src/lib/demo-runtime.ts"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yuhengqin/Quotern.git",

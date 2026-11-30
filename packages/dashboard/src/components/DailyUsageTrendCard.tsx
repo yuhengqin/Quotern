@@ -26,8 +26,8 @@ import type {
   DashboardDailyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
-import { formatTokens, formatUsd } from '@/lib/format';
-import { cn } from '@/lib/utils';
+import { formatTokens, formatUsd } from '../lib/format';
+import { cn } from '../lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
 type TrendMetric = (typeof METRICS)[number];

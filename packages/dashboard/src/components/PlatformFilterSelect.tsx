@@ -4,7 +4,7 @@ import { Button, Popover } from '@heroui/react';
 import { FilterMenuPopover } from './FilterMenu';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { sourceLabel } from '../lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { useTranslation } from 'quotern-i18n/react';
 
 /**

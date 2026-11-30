@@ -37,6 +37,36 @@ test('international abbreviations remain available', () => {
   assert.equal(formatCompactTokenCount(3_300_000_000, 'international'), '3.3B');
 });
 
+test('changing Token units in a demo leaves the normal preference intact', () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const exportedAt = '2026-10-22T09:00:00Z';
+  const metadata = JSON.stringify({ schemaVersion: 1, readOnly: true, exportedAt, referenceTime: exportedAt });
+  const key = 'quotern-token-unit-mode';
+  const values = new Map([[key, 'international']]);
+  try {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true, value: { getElementById: () => ({ textContent: metadata }) },
+    });
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (name: string) => values.get(name) ?? null,
+        setItem: (name: string, value: string) => values.set(name, value),
+      },
+    });
+    assert.equal(tokenUtils.getTokenUnitMode(), 'localized');
+    tokenUtils.setTokenUnitMode('localized');
+    assert.equal(values.get(`quotern-demo:${exportedAt}:${key}`), 'localized');
+    assert.equal(values.get(key), 'international');
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
 test('Token unit preference defaults to localized and migrates the old Chinese choice', async () => {
   const preference = tokenUtils as typeof tokenUtils & {
     getTokenUnitMode?: () => string;

@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { i18n, normalizeLocale, notifyDisplayPreferencesChanged, type SupportedLocale } from 'quotern-i18n';
-import { demoStorageKey } from './demo-runtime.ts';
+import { demoStorageKey } from '#demo-runtime';
 
 const TOKEN_COUNT_UNITS = [
   { value: 1_000_000_000_000, suffix: 'T' },

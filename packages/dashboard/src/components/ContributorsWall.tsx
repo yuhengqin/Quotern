@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { useTranslation } from 'quotern-i18n/react';
 
 /** Same source as README Contributing section (`contrib.rocks`). */

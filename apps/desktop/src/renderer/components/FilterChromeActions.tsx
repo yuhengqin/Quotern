@@ -14,7 +14,7 @@ import {
   dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { createSessionPageSearch, type SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
 import '../../../../../packages/dashboard/src/i18n/insights-messages';
 import { parsePerformanceSearch } from '../../../../../packages/dashboard/src/lib/performance-page';

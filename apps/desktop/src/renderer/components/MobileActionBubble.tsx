@@ -15,7 +15,7 @@ import {
   dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 
 const FAB_SIZE = 'size-9'; // 36px
 const FAB_SHADOW = 'shadow-[0_2px_12px_rgba(0,0,0,0.12)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.4)]';

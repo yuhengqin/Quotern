@@ -22,7 +22,7 @@ import { AccountAlertsSettings } from './AccountAlertsControl';
 import { LocalBackupPanel } from './LocalBackupPanel';
 import { UsageRecoveryPanel } from './UsageRecoveryPanel';
 import { StatusBanner } from './StatusBanner';
-import { getTokenUnitMode, setTokenUnitMode } from '@/lib/utils';
+import { getTokenUnitMode, setTokenUnitMode } from '../lib/utils';
 import { useLocalePreference } from '@/hooks/useLocalePreference';
 import { useQuotaState } from '@/hooks/useQuotaState';
 import { useTheme } from '@/hooks/useTheme';

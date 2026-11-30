@@ -13,7 +13,7 @@ import {
   dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { createSessionPageSearch, type SessionScope } from '../lib/session-page';
 import { isDemoMode } from '../lib/demo-runtime';
 import '../i18n/insights-messages';

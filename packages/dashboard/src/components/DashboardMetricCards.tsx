@@ -3,8 +3,8 @@ import { CircleQuestion } from '@gravity-ui/icons';
 import { Card, Chip } from '@heroui/react';
 import { HelpPopover } from '@/components/HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
-import { formatCompactTokenCount, getTokenUnitMode, usesEastAsianTokenUnits } from '@/lib/utils';
+import { formatTokens, formatTokensExact, formatUsd } from '../lib/format';
+import { formatCompactTokenCount, getTokenUnitMode, usesEastAsianTokenUnits } from '../lib/utils';
 import type {
   DashboardMetricChanges,
   DashboardUsageSummary,

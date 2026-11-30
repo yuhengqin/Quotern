@@ -12,9 +12,9 @@ import {
   type ToolModelChartSeries,
   type ToolModelStackedChartRow,
 } from '../../../../../packages/dashboard/src/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
 import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { UsageRowDetails } from '../../../../../packages/dashboard/src/components/UsageRowDetails';
 
 const TOOL_ROW_HEIGHT = 56;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Headset } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 const WECHAT_QR_SRC = `${import.meta.env.BASE_URL}captain-wechat.jpg`;
 

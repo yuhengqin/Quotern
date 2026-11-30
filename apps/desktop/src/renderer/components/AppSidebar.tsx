@@ -16,7 +16,7 @@ import {
   dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 
 const SIDEBAR_COLLAPSED_KEY = 'tud.sidebarCollapsed';
 

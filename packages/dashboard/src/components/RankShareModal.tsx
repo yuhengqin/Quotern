@@ -11,7 +11,7 @@ import type {
   LeaderboardRow,
   LeaderboardUserProfile,
 } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatUsd } from '../lib/format';
 import {
   formatRankPosition,
   rankShareFallbackLabel,

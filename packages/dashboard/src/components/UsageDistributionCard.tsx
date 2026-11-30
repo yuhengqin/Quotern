@@ -21,7 +21,7 @@ import {
   formatDashboardMetric,
   formatDashboardMetricCompact,
 } from '@/lib/dashboard-metric-format';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
 

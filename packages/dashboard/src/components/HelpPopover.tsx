@@ -4,7 +4,7 @@ import { PreviewTrigger } from 'react-aria-components';
 import { CircleHelp } from 'lucide-react';
 import { useInteractOutside } from 'react-aria';
 import { useTranslation } from 'quotern-i18n/react';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { isTopmostPopover } from '../lib/overlay-dismiss';
 
 /**

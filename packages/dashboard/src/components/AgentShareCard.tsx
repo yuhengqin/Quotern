@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SourceUsageRow } from '@/lib/api';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../lib/format';
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '../lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { SourceProgress } from '@/components/SourceProgress';
 

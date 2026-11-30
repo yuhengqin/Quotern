@@ -1,5 +1,5 @@
 import type { UsageReport } from 'quotern-core';
-import { formatTokens } from '@/lib/format';
+import { formatTokens } from '../lib/format';
 import { useTranslation } from 'quotern-i18n/react';
 
 const qualityLabels = {

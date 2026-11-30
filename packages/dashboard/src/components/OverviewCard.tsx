@@ -6,8 +6,8 @@ import type {
   ModelBreakdownRow,
   UsageSummary,
 } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
-import { cn } from '@/lib/utils';
+import { formatTokens, formatUsd } from '../lib/format';
+import { cn } from '../lib/utils';
 
 interface OverviewCardProps {
   summary: UsageSummary;

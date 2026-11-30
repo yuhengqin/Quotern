@@ -40,7 +40,7 @@ import { LanguagePreferenceControl } from '../../../../../packages/dashboard/src
 import { ThemePreferenceControl } from '../../../../../packages/dashboard/src/components/ThemePreferenceControl';
 import { AgentIntegrationSettings } from '../../../../../packages/dashboard/src/components/AgentIntegrationSettings';
 import { useTheme } from '@/hooks/useTheme';
-import { getTokenUnitMode, setTokenUnitMode } from '@/lib/utils';
+import { getTokenUnitMode, setTokenUnitMode } from '../../../../../packages/dashboard/src/lib/utils';
 import { QuotaSettings } from './QuotaSettings';
 import { SettingsHelpPopover } from './SettingsHelpPopover';
 import { FilterSelectPopover } from './FilterMenu';

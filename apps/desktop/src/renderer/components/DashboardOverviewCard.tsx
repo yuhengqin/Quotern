@@ -23,8 +23,8 @@ import {
   formatTokens,
   formatTokensExact,
   formatUsd,
-} from '@/lib/format';
-import { cn } from '@/lib/utils';
+} from '../../../../../packages/dashboard/src/lib/format';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { AchievementActivityLink } from '../../../../../packages/dashboard/src/achievements/AchievementEntry';
 
 interface DashboardOverviewCardProps {

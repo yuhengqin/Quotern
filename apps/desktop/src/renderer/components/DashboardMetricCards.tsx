@@ -3,8 +3,8 @@ import { Card, Chip } from '@heroui/react';
 import { HelpPopover } from '@/components/HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
-import { formatTokens, formatTokensExact, formatUsd } from '@/lib/format';
-import { formatCompactTokenCount, getTokenUnitMode, usesEastAsianTokenUnits } from '@/lib/utils';
+import { formatTokens, formatTokensExact, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
+import { formatCompactTokenCount, getTokenUnitMode, usesEastAsianTokenUnits } from '../../../../../packages/dashboard/src/lib/utils';
 import type {
   DashboardMetricChanges,
   DashboardUsageSummary,

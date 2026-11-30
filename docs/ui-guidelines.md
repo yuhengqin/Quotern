@@ -40,10 +40,10 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 
 | 能力 | 现有入口 | 适用边界 |
 | --- | --- | --- |
-| Token 数量与保存的偏好 | [lib/utils.ts](../packages/dashboard/src/lib/utils.ts) 的 `formatCompactTokenCount`、`getTokenUnitMode`，以及 [lib/format.ts](../packages/dashboard/src/lib/format.ts) 的 `formatTokens` | Desktop 的同名入口位于 `apps/desktop/src/renderer/lib`；修改前核对独立副本或 re-export。缺失值由业务按数据语义处理，不能用格式化工具的数值 fallback 代替未知状态 |
-| USD 费用 | [lib/format.ts](../packages/dashboard/src/lib/format.ts) 的 `formatUsd`；Desktop 有同名入口 | 修改或扩展时必须满足本节的精度、去零、阈值和未知值规则。业务组件不自行拼接货币单位或调用 `toFixed` / `toLocaleString` 决定费用格式 |
+| Token 数量与保存的偏好 | [lib/utils.ts](../packages/dashboard/src/lib/utils.ts) 的 `formatCompactTokenCount`、`getTokenUnitMode`，以及 [lib/format.ts](../packages/dashboard/src/lib/format.ts) 的 `formatTokens` | 两端直接引用同一入口。`#demo-runtime` 提供存储键，演示面板按快照隔离。缺失值由业务按数据语义处理 |
+| USD 费用 | 两端使用 [lib/format.ts](../packages/dashboard/src/lib/format.ts) 的 `formatUsd` | 修改或扩展时必须满足本节的精度、去零、阈值和未知值规则。业务组件不自行拼接货币单位或调用 `toFixed` / `toLocaleString` 决定费用格式 |
 | 模型单价 | [lib/pricing-display.ts](../packages/dashboard/src/lib/pricing-display.ts) 的 `formatPricingDisplayRate`，由 [PricingDetails](../packages/dashboard/src/components/PricingDetails.tsx) 等调用 | 只负责单价与币种换算，不作为累计费用格式化入口；Desktop 随共享价格组件复用 |
-| 价格场景总费用及差额 | 同文件 `formatPricingCost` 先换算再调用 `lib/format.ts` 的 `formatCost`；`formatUsd` 保持 USD 包装 | `formatCost` 两端有独立副本；金额和差额统一最多两位小数、极小非零阈值及未知值。单价继续使用上一行入口 |
+| 价格场景总费用及差额 | 同文件 `formatPricingCost` 先换算再调用共享 `lib/format.ts` 的 `formatCost`；`formatUsd` 保持 USD 包装 | 金额和差额统一最多两位小数、极小非零阈值及未知值。单价继续使用上一行入口 |
 
 现有入口不适用时先扩展或组合公共能力；经典 DOM、主进程等运行环境不能直接导入 renderer 模块时，说明适配边界并保持同一展示契约，不能各自另定规则。审查新增格式化函数及其调用点时，同步核对这些入口与两端副本。
 

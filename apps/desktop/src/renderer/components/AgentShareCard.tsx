@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import type { SourceUsageRow } from '@/lib/api';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '../../../../../packages/dashboard/src/lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { SourceProgress } from '@/components/SourceProgress';
 

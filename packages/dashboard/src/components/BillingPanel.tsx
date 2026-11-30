@@ -4,7 +4,7 @@ import { registerMessages } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import type { BillingConnectionView, BillingOrganization, BillingReport, BillingSection, BillingSource, BillingView, ConsoleDetails } from 'quotern-core/quota/shared/billing';
 import { request } from '@/lib/api';
-import { formatUsd } from '@/lib/format';
+import { formatUsd } from '../lib/format';
 import { isDemoMode } from '@/lib/demo-runtime';
 import { FilterSelectPopover } from './FilterMenu';
 import { HelpPopover } from './HelpPopover';

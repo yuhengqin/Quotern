@@ -8,7 +8,7 @@ import {
   formatSupportedTool,
   type SupportedToolLine,
 } from '../lib/about';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 const BRAND_GLYPH_COLOR: Record<string, string> = {
   dsh: '#4D6BFE',

@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { useTranslation } from 'quotern-i18n/react';
 import {
   TIME_RANGE_OPTIONS,

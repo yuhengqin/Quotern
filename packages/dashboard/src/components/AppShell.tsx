@@ -7,7 +7,7 @@ import { AppToastRegion } from './AppToastRegion';
 import { BackendConfigModal } from './BackendConfigModal';
 import { ShareActivityModal } from './ShareActivityModal';
 import { ShareSnapshotProvider } from '@/hooks/ShareSnapshotContext';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { AchievementProvider } from '../achievements/AchievementProvider';
 import { DeferredAchievementOverlays } from '../achievements/DeferredAchievementOverlays';
 import { updateAchievements } from '@/lib/api';

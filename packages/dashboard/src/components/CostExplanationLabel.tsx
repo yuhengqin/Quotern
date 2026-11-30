@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { HelpPopover } from './HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
 import type { UsageReport } from 'quotern-core';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatUsd } from '../lib/format';
 
 /** Keep the explanation brief; disclose only pricing exceptions on request. */
 export function CostExplanationLabel({ report, loading, error }: {

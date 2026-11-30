@@ -1,5 +1,5 @@
 import type { DashboardChartMetric } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatUsd } from './format.ts';
+import { formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format.ts';
 import { i18n, normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 
 export function formatDashboardMetric(

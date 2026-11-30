@@ -17,7 +17,7 @@ import {
   resolveDefaultTarget,
   type DownloadTargetId,
 } from '@/lib/downloads';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 export type InstallGuideReason = 'new_user' | 'uninstalled';
 

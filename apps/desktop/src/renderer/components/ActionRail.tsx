@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'quotern-i18n/react';
 import { useTheme } from '@/hooks/useTheme';
 import type { ThemeMode } from '@/lib/theme';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 
 const glassShell =
   'rounded-[14px] border border-white/50 bg-white/55 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_rgb(0_0_0/0.06)] backdrop-blur-xl dark:border-white/10 dark:bg-black/40';

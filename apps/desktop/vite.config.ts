@@ -95,7 +95,12 @@ export default defineConfig({
       },
     },
   },
-  resolve: { alias: [{ find: '@', replacement: resolve(__dirname, 'src/renderer') }] },
+  resolve: {
+    alias: [
+      { find: '#demo-runtime', replacement: resolve(__dirname, 'src/renderer/lib/demo-runtime.ts') },
+      { find: '@', replacement: resolve(__dirname, 'src/renderer') },
+    ],
+  },
   server: {
     host: process.env.QUOTERN_DEV_HOST?.trim() || '127.0.0.1',
     port: Number(process.env.QUOTERN_DEV_DESKTOP_PORT || 5195),

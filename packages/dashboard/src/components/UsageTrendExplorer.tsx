@@ -11,7 +11,7 @@ import { DashboardMetricTabs } from './DashboardMetricTabs';
 import { useUsageTrend } from '../hooks/useUsageTrend';
 import { chartColor } from '../lib/chart-data';
 import { isCliBackend } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatUsd } from '../lib/format';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { DashboardDailyUsageRow } from '@/lib/dashboard-mock-data';
 import { TokenUsageTrendCard } from '@/components/TokenUsageTrendCard';

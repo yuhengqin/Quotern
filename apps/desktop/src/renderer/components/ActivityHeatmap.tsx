@@ -29,7 +29,7 @@ import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
-import { formatTokens, formatTokensExact } from '@/lib/format';
+import { formatTokens, formatTokensExact } from '../../../../../packages/dashboard/src/lib/format';
 import {
   HEATMAP_STOPS_LIGHT,
   sourceLabel,

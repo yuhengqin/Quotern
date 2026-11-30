@@ -1,6 +1,6 @@
 import { Tooltip as HeroTooltip } from '@heroui/react';
 import type { ComponentProps } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 function TooltipRoot(props: ComponentProps<typeof HeroTooltip>) {
   return <HeroTooltip delay={150} closeDelay={150} {...props} />;

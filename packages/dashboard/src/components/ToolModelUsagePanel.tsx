@@ -12,9 +12,9 @@ import {
   type ToolModelChartSeries,
   type ToolModelStackedChartRow,
 } from '../lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../lib/format';
 import { sourceLabel } from '../lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 import { UsageRowDetails } from './UsageRowDetails';
 
 const TOOL_ROW_HEIGHT = 56;

@@ -10,7 +10,7 @@ import {
   groupRankModelsByVendor,
   type RankModelVendorKey,
 } from '@/lib/leaderboard';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 const FILTER_CONTROL_HEIGHT = '!h-8 !min-h-8';
 

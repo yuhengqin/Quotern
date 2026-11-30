@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Popover } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../lib/format';
 
 export interface UsageModelDetail {
   label: string;

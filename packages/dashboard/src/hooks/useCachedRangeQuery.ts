@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { RangeQueryCache } from 'quotern-core/range-query-cache';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { subscribeAutomaticRefresh } from '../lib/dashboard-refresh';
-import { isDemoMode } from '@/lib/demo-runtime';
+import { isDemoMode } from '#demo-runtime';
 
 /** Cache display scopes separately from exact request identities (e.g. rolling 1D). */
 export function useCachedRangeQuery<T>(cacheKey: string, requestKey: string, load: () => Promise<T>, enabled: boolean, snapshot?: object) {

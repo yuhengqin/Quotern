@@ -2,7 +2,7 @@ import { Skeleton } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { LeaderboardBoard, LeaderboardMetric } from '@/lib/api';
 import { formatRankPosition, resolveLeaderboardCurrentUser } from '@/lib/leaderboard';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 const SEGMENT_SURFACE =
   'inline-flex h-8 max-w-full items-center rounded-full border border-white/70 bg-white/55 p-0.5 shadow-[0_1px_2px_rgb(15_60_120_/0.06)] backdrop-blur-md dark:border-white/10 dark:bg-white/[0.08] dark:shadow-none';

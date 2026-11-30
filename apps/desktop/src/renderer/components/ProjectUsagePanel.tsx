@@ -12,9 +12,9 @@ import {
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '../../../../../packages/dashboard/src/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
 import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { HelpPopover } from '../../../../../packages/dashboard/src/components/HelpPopover';
 import { UsageRowDetails } from '../../../../../packages/dashboard/src/components/UsageRowDetails';
 

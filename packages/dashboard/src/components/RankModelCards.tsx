@@ -11,9 +11,9 @@ import type {
   LeaderboardRow,
   LeaderboardUserProfile,
 } from '@/lib/api';
-import { formatTokens, formatUsd } from '@/lib/format';
+import { formatTokens, formatUsd } from '../lib/format';
 import { pinCurrentUserRows, resolveLeaderboardCurrentUser } from '@/lib/leaderboard';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils';
 
 type DetailedLeaderboardRow = LeaderboardRow & {
   avatarUrl?: string | null;

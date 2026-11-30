@@ -14,6 +14,7 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
+      "#demo-runtime": ["src/renderer/lib/demo-runtime.ts"],
       "@/*": ["src/renderer/*"],
       "react": ["./node_modules/@types/react"],
       "react/*": ["./node_modules/@types/react/*"],

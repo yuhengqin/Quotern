@@ -16,9 +16,9 @@ import {
   buildModelRanking,
   buildStackedByModel,
 } from '../../../../../packages/dashboard/src/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '@/lib/format';
+import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
 import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
-import { cn } from '@/lib/utils';
+import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import {
   ChartContainer,

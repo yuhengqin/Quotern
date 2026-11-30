@@ -90,7 +90,9 @@ async function captureSettled(window, filename) {
   await window.webContents.capturePage();
   window.webContents.invalidate();
   await wait(150);
-  await writeFile(filename, (await window.webContents.capturePage()).toPNG());
+  const image = await window.webContents.capturePage();
+  await writeFile(filename, image.toPNG());
+  return image.getSize();
 }
 async function connect(window) {
   // These snapshots verify static layout; hidden-window compositor clocks must
@@ -474,9 +476,12 @@ async function exerciseCompactFilters(window, client, mode) {
     await until(() => client.evaluate('Boolean(document.querySelector("[aria-label=价格筛选条件] .autocomplete__trigger"))'), mode + ' pricing filters');
     await assertSelectTextFits(client, allPickers, mode + ' pricing filters ' + width);
     const providerFilter = 'document.querySelector("[aria-label=价格筛选条件] .autocomplete__trigger")';
-    await client.click(`(${providerFilter}).querySelector('button')`);
-    await until(() => client.evaluate('Boolean(document.querySelector("[role=option]"))'), mode + ' provider options');
-    await client.click('document.querySelector("[role=option]")');
+    const providerButton = `(${providerFilter}).querySelector('button')`;
+    await until(() => client.evaluate(`Boolean((${providerFilter}).closest('[data-slot=autocomplete]').querySelector('select option[value]:not([value=""])'))`), mode + ' provider catalog');
+    await client.click(providerButton);
+    const providerOption = `document.getElementById((${providerButton}).getAttribute('aria-controls'))?.querySelector('[role=option]')`;
+    await until(() => client.evaluate(`(${providerButton}).getAttribute('aria-expanded') === 'true' && Boolean(${providerOption})`), mode + ' provider options');
+    await client.click(providerOption);
     await client.key('Escape');
     await assertSelectTextFits(client, providerFilter, mode + ' selected provider ' + width);
     await client.click('document.querySelector("button[aria-label=清空提供商筛选]")');
@@ -484,7 +489,9 @@ async function exerciseCompactFilters(window, client, mode) {
     await client.click('[...document.querySelectorAll("[data-slot=popover-trigger]")].find(el => el.textContent.trim() === "更多筛选")');
     await until(() => client.evaluate('Boolean(document.querySelector("[role=dialog] .select__trigger"))'), mode + ' context-window filter');
     await assertSelectTextFits(client, allPickers, mode + ' expanded pricing filters ' + width);
-    await captureSettled(window, path.join(output, `${mode}-compact-pricing-${width}.png`));
+    const size = await captureSettled(window, path.join(output, `${mode}-compact-pricing-${width}.png`));
+    assert.equal(size.width, width, mode + ' captured the requested pricing viewport');
+    assert.equal(await client.evaluate('innerWidth'), width, mode + ' capture preserves the pricing viewport');
     await client.key('Escape');
     await until(() => client.evaluate('!document.querySelector("[role=dialog]")'), mode + ' close pricing filters');
   }

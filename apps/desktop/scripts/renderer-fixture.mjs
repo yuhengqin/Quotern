@@ -119,7 +119,27 @@ export class FixtureWindow extends EventEmitter {
     this.webContents=Object.assign(new EventEmitter(),{
       session:new EventEmitter(), getURL:()=>this.page?.url()||'',
       insertCSS:content=>this.page.addStyleTag({content}),invalidate(){},
-      capturePage:async clip=>pngBuffer(await this.page.screenshot(clip?{clip}:{})),
+      capturePage:async clip=>{
+        // Capture the live compositor surface, including viewport overrides from the test's CDP session.
+        const session=await this.page.context().newCDPSession(this.page);
+        try {
+          let region;
+          if (clip) {
+            const {cssVisualViewport:view}=await session.send('Page.getLayoutMetrics');
+            const x=Math.max(0,clip.x), y=Math.max(0,clip.y);
+            const width=Math.min(view.clientWidth*view.scale,clip.x+clip.width)-x;
+            const height=Math.min(view.clientHeight*view.scale,clip.y+clip.height)-y;
+            if (!(width>0 && height>0)) throw Error('Screenshot clip is outside the viewport');
+            region={x:view.pageX+x,y:view.pageY+y,width:width/view.scale,height:height/view.scale,scale:view.scale};
+          }
+          const {data}=await session.send('Page.captureScreenshot',{
+            format:'png', captureBeyondViewport:false, ...(region ? {clip:region} : {}),
+          });
+          return pngBuffer(Buffer.from(data,'base64'));
+        } finally {
+          await session.detach();
+        }
+      },
       send:(channel,...args)=>{ if(!this.isDestroyed())void this.page?.evaluate(([channel,...args])=>window.__fixtureEvent?.(channel,...args),[channel,...args]).catch(()=>{}); },
     });
     this.webContents.isLoading=()=>Boolean(this.loading);

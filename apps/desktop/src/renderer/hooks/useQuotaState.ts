@@ -5,6 +5,7 @@ import { readSubscriptionChannelVisibility } from '../../shared/subscription-cha
 export function useQuotaState() {
   const [state, setState] = useState<QuotaState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shortcutReleasePending, setShortcutReleasePending] = useState(false);
   useEffect(() => {
     const bridge = window.tud?.quota;
     if (!bridge) return;
@@ -27,8 +28,14 @@ export function useQuotaState() {
     return () => { active = false; unsubscribe(); window.removeEventListener('focus', load); };
   }, []);
   const save = useCallback(async (patch: QuotaPreferencePatch) => {
-    try { const next = await window.tud.quota.setPreferences(patch); setState(next); setError(null); }
+    try {
+      const next = await window.tud.quota.setPreferences(patch);
+      setState(next); setError(null);
+      if ('quotaShortcut' in patch || 'quotaShortcutAccelerator' in patch) {
+        setShortcutReleasePending(next.shortcutReleasePending === true);
+      }
+    }
     catch (cause) { setError('usage.quota.saveFailed'); throw cause; }
   }, []);
-  return { state, error, save };
+  return { state, error, save, shortcutReleasePending };
 }

@@ -160,7 +160,7 @@ const tudApi = {
     refresh: (provider?: string): Promise<QuotaState> => ipcRenderer.invoke(QUOTA_REFRESH, provider),
     authorize: (id: string, secret: string): Promise<void> => ipcRenderer.invoke('quota:authorize', id, secret),
     disconnect: (id: string): Promise<void> => ipcRenderer.invoke('quota:disconnect', id),
-    setPreferences: (patch: QuotaPreferencePatch): Promise<QuotaState> => ipcRenderer.invoke(QUOTA_SET, patch),
+    setPreferences: (patch: QuotaPreferencePatch): Promise<QuotaState & { shortcutReleasePending?: true }> => ipcRenderer.invoke(QUOTA_SET, patch),
     onChanged: (callback: (state: QuotaState) => void) => {
       const listener = (_event: unknown, state: QuotaState) => callback(state);
       ipcRenderer.on(QUOTA_CHANGED, listener);

@@ -9,6 +9,7 @@ mod macos_quit;
 mod media;
 mod pet_window;
 mod popover;
+mod quota_shortcut;
 mod resources;
 mod session_state;
 mod sidecar;
@@ -30,7 +31,6 @@ use tauri::{
 #[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Default)]
@@ -213,9 +213,11 @@ fn quit(app: &AppHandle) {
     if app.state::<Quitting>().requested.swap(true, Ordering::SeqCst) {
         return;
     }
+    app.state::<HostState>().shortcut.begin_shutdown();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         app.state::<Sidecar>().shutdown().await;
+        app.state::<HostState>().shortcut.release_on_exit(&app).await;
         app.state::<Quitting>().ready.store(true, Ordering::SeqCst);
         #[cfg(target_os = "macos")]
         if macos_quit::reply() {
@@ -411,12 +413,12 @@ async fn desktop_request(
                 .map_err(|e| e.to_string())?;
             return Ok(json!(true));
         }
-        "quota:shortcut-get" => return Ok(json!(!state.shortcut.lock().await.is_empty())),
+        "quota:shortcut-get" => return Ok(json!(state.shortcut.is_active())),
         "quota:set"
             if value.get("quotaShortcut").is_some()
                 || value.get("quotaShortcutAccelerator").is_some() =>
         {
-            return save_shortcut(&app, label, args).await;
+            return quota_shortcut::save(&app, label, args).await;
         }
         "auto-update:get-state"
         | "auto-update:ack-completed"
@@ -501,55 +503,6 @@ fn apply_autostart(_app: &AppHandle, enabled: bool) -> Result<(), String> {
         }
         Ok(())
     }
-}
-fn normalize_key(key: &str) -> String {
-    key.replace(
-        "CommandOrControl",
-        if cfg!(target_os = "macos") {
-            "Super"
-        } else {
-            "Control"
-        },
-    )
-    .replace("Command", "Super")
-}
-async fn save_shortcut(app: &AppHandle, label: &str, args: Vec<Value>) -> Result<Value, String> {
-    let state = app.state::<HostState>();
-    let mut previous = state.shortcut.lock().await;
-    let node = app.state::<Sidecar>();
-    let current = node.request(app, "host", "quota:get", vec![]).await?;
-    let patch = &args[0];
-    let prefs = &current["preferences"];
-    let enabled = patch["quotaShortcut"]
-        .as_bool()
-        .unwrap_or(prefs["quotaShortcut"].as_bool() == Some(true));
-    let key = normalize_key(
-        patch["quotaShortcutAccelerator"]
-            .as_str()
-            .or(prefs["quotaShortcutAccelerator"].as_str())
-            .unwrap_or("CommandOrControl+Shift+U"),
-    );
-    let added = key != *previous && (enabled || patch.get("quotaShortcutAccelerator").is_some());
-    if added {
-        app.global_shortcut()
-            .register(key.as_str())
-            .map_err(|_| "QUOTA_SHORTCUT_UNAVAILABLE")?;
-    }
-    let result = node.request(app, label, "quota:set", args).await;
-    if added && (result.is_err() || !enabled) {
-        app.global_shortcut()
-            .unregister(key.as_str())
-            .map_err(|e| e.to_string())?;
-    }
-    if result.is_ok() {
-        if !previous.is_empty() && (!enabled || key != *previous) {
-            app.global_shortcut()
-                .unregister(previous.as_str())
-                .map_err(|e| e.to_string())?;
-        }
-        *previous = if enabled { key } else { String::new() };
-    }
-    result
 }
 async fn pet_menu(app: &AppHandle, window: &WebviewWindow, tree: &Value) -> Result<Value, String> {
     use tauri::menu::{CheckMenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
@@ -734,7 +687,9 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build()).manage(updates::Updates::default())
         .plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::Builder::new().arg("--autostart").build())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app,_,event|{if event.state==ShortcutState::Pressed{show_from_event(app,"tray");}}).build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, key, event| {
+            if app.state::<HostState>().shortcut.handles(key, event.state) { show_from_event(app, "tray"); }
+        }).build())
         .register_asynchronous_uri_scheme_protocol("quotern-media",|ctx,request,responder|{
             let app=ctx.app_handle().clone();let label=ctx.webview_label().to_owned();
             tauri::async_runtime::spawn(async move{responder.respond(resources::respond(app,label,request).await);});
@@ -774,9 +729,7 @@ fn main() {
                 let node=handle.state::<Sidecar>();
                 if let Err(e) = node.start(&handle).await { eprintln!("Quotern startup: {e}"); }
                 if let Ok(Value::Bool(enabled))=node.request(&handle,"host","autostart:get",vec![]).await{if let Err(e)=apply_autostart(&handle,enabled){eprintln!("Quotern login: {e}");}}
-                if let Ok(s)=node.request(&handle,"host","quota:get",vec![]).await{
-                    if s["preferences"]["quotaShortcut"]==true {let key=normalize_key(s["preferences"]["quotaShortcutAccelerator"].as_str().unwrap_or("CommandOrControl+Shift+U"));if handle.global_shortcut().register(key.as_str()).is_ok(){*handle.state::<HostState>().shortcut.lock().await=key;}}
-                }
+                if let Err(error) = quota_shortcut::restore(&handle).await { eprintln!("Quotern shortcut: {error}"); }
                 let silent=std::env::args().any(|a|a=="--hidden" || a=="--autostart")&&node.request(&handle,"host","autostart:get-hidden",vec![]).await.ok()==Some(json!(true));
                 if !silent{let _=show(&handle,"main");}
                 tray_menu::refresh(&handle);

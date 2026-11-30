@@ -16,7 +16,7 @@ function displayShortcut(value: string): string {
 
 export function QuotaSettings() {
   const { t } = useTranslation();
-  const { state, error, save } = useQuotaState();
+  const { state, error, save, shortcutReleasePending } = useQuotaState();
   const [saving, setSaving] = useState(false);
   const [shortcutIssue, setShortcutIssue] = useState(false);
   const [shortcutDraft, setShortcutDraft] = useState('');
@@ -58,6 +58,13 @@ export function QuotaSettings() {
       setShortcutError(String(cause).includes('QUOTA_SHORTCUT_UNAVAILABLE') ? 'unavailable'
         : String(cause).includes('QUOTA_SHORTCUT_INVALID') ? 'invalid' : 'saveFailed');
     } finally { setSaving(false); }
+  };
+  const disableShortcut = async () => {
+    setShortcutSaved(false); setShortcutError(null);
+    setSaving(true); setSaveErrorSource('shortcut');
+    try { await save({ quotaShortcut: false }); setShortcutIssue(false); }
+    catch { setShortcutError('saveFailed'); }
+    finally { setSaving(false); }
   };
   const testNotification = async () => {
     setTesting(true); setTestResult(null);
@@ -103,7 +110,7 @@ export function QuotaSettings() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Checkbox className="min-w-0" isSelected={prefs.quotaShortcut === true} isDisabled={saving} onChange={value => {
           setShortcutError(null); setShortcutSaved(false);
-          if (value) void saveShortcut(true); else void apply({ quotaShortcut: false });
+          if (value) void saveShortcut(true); else void disableShortcut();
         }}>
           <Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>{t('desktop.quota.shortcut')}</Checkbox.Content>
         </Checkbox>
@@ -134,7 +141,8 @@ export function QuotaSettings() {
       </div>
       <div role="status">
         <FieldError className="mt-2">{shortcutError && t(`desktop.quota.shortcutError.${shortcutError}`)}</FieldError>
-        {shortcutSaved && <p className="mt-2 text-xs text-muted">{t('desktop.quota.shortcutSaved')}</p>}
+        {shortcutReleasePending && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{t('desktop.quota.shortcutReleasePending')}</p>}
+        {shortcutSaved && !shortcutReleasePending && <p className="mt-2 text-xs text-muted">{t('desktop.quota.shortcutSaved')}</p>}
         {shortcutIssue && !shortcutError && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{t('desktop.quota.shortcutUnavailable')}</p>}
       </div>
     </TextField>

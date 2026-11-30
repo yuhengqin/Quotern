@@ -22,6 +22,7 @@ import { formatTrayUsage, isTrayUsageMode } from '../shared/tray-usage';
 import { allowsLocalApiRequest } from './local-api-access';
 import { BACKUP_ROUTE, BACKUP_TRANSFER } from '../shared/backup-transfer';
 import { createBackupTransfer } from './backup-transfer';
+import { prepareQuotaShortcut } from '../shared/quota-desktop';
 
 export interface DesktopService {
   request(window: string, channel: string, args: unknown[]): Promise<unknown>;
@@ -76,6 +77,7 @@ export async function createDesktopService(profile: string, emit: (channel: stri
       const [value, option] = args;
       if (channel.startsWith('runtime:') || channel === 'autostart:save') {
         if (window !== 'host') throw Error('Native window required');
+        if (channel === 'runtime:quota-shortcut-prepare') return prepareQuotaShortcut(quota.getState().preferences, value, process.platform);
         if (channel === 'runtime:fish-closed') return pets?.fishWindowClosed(value);
         if (channel === 'runtime:tray-info') {
           const locale = prefs.locale();

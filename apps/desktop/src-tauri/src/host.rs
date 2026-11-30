@@ -19,7 +19,7 @@ pub struct HostState {
     pub settings: Mutex<Option<Value>>,
     pub quota: Mutex<Option<Value>>,
     pub dialog: std::sync::atomic::AtomicBool,
-    pub shortcut: tokio::sync::Mutex<String>,
+    pub shortcut: crate::quota_shortcut::QuotaShortcut,
     pub notices: Mutex<HashMap<i32, String>>,
     pub seq: AtomicU32,
     pub pet_menu: Mutex<Option<(String, tokio::sync::oneshot::Sender<String>)>>,

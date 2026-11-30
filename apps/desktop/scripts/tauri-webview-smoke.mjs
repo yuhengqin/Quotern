@@ -24,6 +24,61 @@ const probe=await launchProbe(executable,root,{webview2:true,prepare:async env=>
   await writeFile(join(env.QUOTERN_DATA_DIR,'config.json'),JSON.stringify({deviceId:'c1fa9205-51a7-4b5c-90fc-93013f43c001',hostname:'Synthetic acceptance',dataDir:env.QUOTERN_DATA_DIR,statsSince:since,localCollectSince:since,serverPort:8252,lastSyncAt:null}));
 }});
 const until=async (check,label)=>{for(let i=0;i<300;i++){const value=await check();if(value)return value;await wait(100);}throw Error(`Timed out: ${label}`);};
+async function exerciseQuotaShortcut(client) {
+  const state = () => client.evaluate('window.tud.quota.getState().then(state => state.preferences.quotaShortcut)');
+  const active = () => client.evaluate('window.tud.quota.isShortcutRegistered()');
+  assert.equal(await active(), false);
+  const invalid = await client.evaluate(`window.tud.quota.setPreferences({quotaShortcut:true,quotaShortcutAccelerator:'U'})
+    .then(() => 'unexpected success', error => String(error))`);
+  assert.match(invalid, /QUOTA_SHORTCUT_INVALID/);
+  assert.equal(await state(), false);
+  await client.evaluate("window.tud.quota.setPreferences({quotaShortcut:false,quotaShortcutAccelerator:'Control+Shift+Alt+F19'})");
+
+  // Keep the native save, registry and change events real. Inject the two failures the OS cannot reliably reproduce.
+  await client.evaluate(`(() => {
+    const quota = window.tud.quota;
+    const save = quota.setPreferences;
+    window.shortcutFixture = { mode: 'warning', restore: () => { quota.setPreferences = save; } };
+    quota.setPreferences = async patch => {
+      if (window.shortcutFixture.mode === 'error') throw Error('Fixture write failure');
+      const result = await save(patch);
+      return window.shortcutFixture.mode === 'warning' ? { ...result, shortcutReleasePending: true } : result;
+    };
+  })()`);
+  try {
+    await client.click('document.querySelector(\'button[aria-label="Settings"]\')');
+    const tab = `[...document.querySelectorAll('[role=tab]')].find(el => el.dataset.key === 'subscription' || el.id.endsWith('-subscription'))`;
+    await until(() => client.evaluate(`Boolean(${tab})`), 'subscription settings tab');
+    await client.click(tab);
+    const label = `[...document.querySelectorAll('[role=tabpanel] label')].find(el => el.textContent.trim() === 'Open quota panel')`;
+    const checked = `(${label})?.querySelector('input')?.checked`;
+    const warning = `document.querySelector('[role=dialog] [role=tabpanel]:not([hidden])')?.textContent.includes('Settings saved.')`;
+    await until(() => client.evaluate(`Boolean(${label})`), 'shortcut settings control');
+    await client.click(label);
+    await until(() => client.evaluate(`${checked} && ${warning}`), 'enabled shortcut with release warning');
+    assert.equal(await active(), true);
+    await client.click(label);
+    await until(() => client.evaluate(`!${checked} && ${warning}`), 'disabled shortcut with release warning');
+    assert.equal(await active(), false);
+    await client.evaluate("window.shortcutFixture.mode = 'success'");
+    await client.click(label);
+    await until(() => client.evaluate(`${checked} && !${warning}`), 'confirmed shortcut save clears warning');
+    await client.evaluate("window.shortcutFixture.mode = 'error'");
+    await client.click(label);
+    await until(() => client.evaluate(`${checked} && document.querySelector('[role=dialog] [role=tabpanel]:not([hidden])').textContent.includes('Could not save the shortcut')`), 'failed write preserves previous shortcut');
+    assert.equal(await state(), true);
+    assert.equal(await active(), true);
+    await client.key('Escape');
+  } catch (error) {
+    console.error(await client.evaluate(`[...document.querySelectorAll('[role=tabpanel]:not([hidden])')].map(panel => ({text: panel.innerText, checked: [...panel.querySelectorAll('input[type=checkbox]')].map(input => input.checked)}))`));
+    throw error;
+  } finally {
+    await client.evaluate('window.shortcutFixture.restore()');
+    await client.evaluate('window.tud.quota.setPreferences({quotaShortcut:false})');
+  }
+  assert.equal(await active(), false);
+}
+
 async function exerciseQuota(client, providers) {
   const quotaCard = id => `document.querySelector('[data-quota-card="${id}"]')`;
   await client.evaluate('window.tud.setLocalePreference("en")');
@@ -158,6 +213,7 @@ try {
   await writeFile(join(root,'main.png'),Buffer.from(capture.data,'base64'));
   const quotaClient = await probe.connect(page => page.id === client.target.id, { waitForActionability: true });
   await exerciseQuota(quotaClient, cards);
+  await exerciseQuotaShortcut(quotaClient);
   console.log(JSON.stringify({profile:root,hostPid:probe.child.pid,sidecarPid:owner.pid,quotaAndHealthMs:Math.round(work-cold),totalTokens:summary.body.data.totalTokens,...timings,image,video,media}));
   assert.ok(summary.body.data.totalTokens>=300000000,JSON.stringify(summary));
 } finally { await probe.close(); }

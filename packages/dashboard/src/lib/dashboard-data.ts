@@ -131,7 +131,8 @@ export function buildDashboardDataFromDataset(
 
   // Calendar window (Asia/Shanghai), not sparse-array slice — a day with no
   // usage is absent from dailyRows, so slice(-1) would wrongly pick yesterday.
-  const rangeEnd = dateRange?.end ?? localDateNow();
+  const today = localDateNow();
+  const rangeEnd = dateRange?.end ?? today;
   const rangeStart = dateRange?.start ?? localDateDaysAgo(rangeDays);
   const selectedApiDays = dataset.window?.dailyRows ?? dataset.dailyRows.filter(
     (row) => row.date >= rangeStart && row.date <= rangeEnd,
@@ -143,7 +144,7 @@ export function buildDashboardDataFromDataset(
   const heatmapStart = dateRange && comparisonStart < localDateDaysAgo(HEATMAP_LOOKBACK_DAYS)
     ? comparisonStart : localDateDaysAgo(HEATMAP_LOOKBACK_DAYS);
   const heatmapApiDays = dataset.dailyRows.filter(
-    (row) => row.date >= heatmapStart && row.date <= localDateNow(),
+    (row) => row.date >= heatmapStart && row.date <= today,
   );
   const selectedModels = dataset.modelRows.filter((row) => row.tokens > 0);
   const rangeSummary = buildSummaryFromRange(
@@ -168,7 +169,7 @@ export function buildDashboardDataFromDataset(
   const todayHourlyUsage = dateRange?.fromTime ? buildRollingHourlyRows(dataset.window?.hourlyRows ?? [], dateRange) : buildFilledHourlyForDate(
     hourlyApiRows,
     rangeEnd,
-    rangeEnd === localDateNow() ? localHourNow() : 23,
+    rangeEnd === today ? localHourNow() : 23,
   );
 
   return {

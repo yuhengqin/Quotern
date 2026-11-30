@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
+import { addLocalDays, localDateNow } from 'quotern-core/timezone';
+import { buildDashboardDataFromDataset, withClippedTodayHourly } from '../lib/dashboard-data.ts';
+import type { UsageDataset } from '../lib/api.ts';
+import { stabilizeDashboardData } from '../lib/stabilize-dashboard-data.ts';
 
 // Execute both real hooks with controllable effects and requests. No browser or
 // real runtime/data directory is involved in these lifecycle regressions.
@@ -11,7 +15,7 @@ for (const file of [
   new URL('../../../../apps/desktop/src/renderer/hooks/useDashboardData.ts', import.meta.url),
 ]) {
   for (const warmB of [false, true]) {
-    test(`${file.pathname} (B cached: ${warmB}): cached A → pending B → A restores idle and polling`, async () => {
+    test(`${file.pathname} (B cached: ${warmB}): cached A → pending B → A restores idle and polling${warmB ? '' : ', then same-range refresh updates data'}`, async () => {
       const slots: unknown[] = [];
       let cursor = 0;
       const effects: Array<() => void | (() => void)> = [];
@@ -23,7 +27,18 @@ for (const file of [
       let calls = 0;
       let resolvePending!: (value: unknown) => void;
       let pending = false;
-      const dataset = { dailyRows: [{}], syncStatus: { lastSyncAt: 'first' } };
+      const today = localDateNow();
+      let dataset: UsageDataset = {
+        summary: { totalTokens: 350, totalCostUsd: 0.001, todayTokens: 50, todayCostUsd: 0, statsSince: '2026-01-01', bySource: [] },
+        dailyRows: [
+          { date: addLocalDays(today, -2), tokens: 100, costUsd: 0.001, models: {} },
+          { date: addLocalDays(today, -1), tokens: 200, costUsd: 0, models: {} },
+          { date: today, tokens: 50, costUsd: 0, models: {} },
+        ],
+        hourlyRows: [], modelRows: [],
+        projectRows: [{ project: 'first', tokens: 350, costUsd: 0.001, pct: 100, models: [] }],
+        syncStatus: null,
+      };
       const fetchDataset = () => {
         calls++;
         return pending ? new Promise((resolve) => { resolvePending = resolve; }) : Promise.resolve(dataset);
@@ -66,8 +81,9 @@ for (const file of [
           rememberRangeValue: (cache: Map<string, unknown>, key: string, value: unknown) => cache.set(key, value),
         },
         '@/lib/dashboard-refresh': {
-          subscribeAutomaticRefresh: (fn: () => void) => {
+          subscribeAutomaticRefresh: (fn: () => void, opts?: { onFocus?: () => void }) => {
             listeners.set('poll', fn);
+            listeners.set('focus', opts?.onFocus ?? fn);
             return () => {};
           },
         },
@@ -75,20 +91,19 @@ for (const file of [
           isCliBackend: () => true,
           ensureLocalRange: async () => {},
           fetchUsageDataset: fetchDataset,
-          fetchUsageDatasetThin: fetchDataset,
           fetchSyncStatus: async () => ({ lastSyncAt: 'changed' }),
         },
         '@/lib/dashboard-data': {
-          withClippedTodayHourly: (v: unknown) => v,
-          buildDashboardDataFromDataset: (_: unknown, range: number) => ({ range }),
-          stabilizeDashboardData: (_: unknown, next: unknown) => next,
+          withClippedTodayHourly,
+          buildDashboardDataFromDataset: (value: UsageDataset, range: number) => ({ ...buildDashboardDataFromDataset(value, range), range }),
         },
         '@/lib/dashboard-fetch-days': {
           resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }),
         },
         '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
         '@/lib/env': { isMockDataEnabled: () => false },
-        '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: (_: unknown, range: number) => String(range) },
+        '../lib/stabilize-dashboard-data.ts': { stabilizeDashboardData },
+        '../../../../../packages/dashboard/src/lib/stabilize-dashboard-data': { stabilizeDashboardData },
       };
       const exports: Record<string, (range: number) => { refreshing: boolean; loading: boolean; data: { range?: number } }> = {};
       runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
@@ -141,6 +156,7 @@ for (const file of [
       await flush();
       assert.equal(render(90, false).refreshing, false);
       resolvePending(dataset);
+      pending = false;
       await flush();
       assert.equal(render(90, false).data.range, 90);
       assert.equal(render(90, false).loading, false);
@@ -154,6 +170,50 @@ for (const file of [
       render(90);
       await runTimers();
       assert.equal(calls, before, 'cancel superseded tab timers before issuing requests');
+      if (!warmB) {
+        const first = render(90, false).data as ReturnType<typeof buildDashboardDataFromDataset> & { range: number };
+        dataset = structuredClone(dataset);
+        dataset.dailyRows[0].tokens = 120;
+        dataset.dailyRows[1].tokens = 180;
+        const refresh = async () => {
+          const beforeRefresh = calls;
+          (render(90, false) as ReturnType<typeof exports.useDashboardData> & { reload: () => void }).reload();
+          render(90);
+          await runTimers();
+          assert.equal(calls, beforeRefresh + 1, 'refresh must issue a complete request');
+          return render(90, false).data as typeof first;
+        };
+        const updated = await refresh();
+        assert.equal(updated.rangeDailyUsage[0].totalTokens, 120);
+        assert.equal(updated.rangeDailyUsage[1].totalTokens, 180);
+        assert.strictEqual(updated.modelRows, first.modelRows);
+        assert.strictEqual(updated.projectModelUsage, first.projectModelUsage);
+        dataset = structuredClone(dataset);
+        dataset.projectRows[0].project = 'second';
+        const projectUpdate = await refresh();
+        assert.equal(projectUpdate.projectModelUsage[0].project, 'second');
+        assert.strictEqual(projectUpdate.rangeDailyUsage, updated.rangeDailyUsage);
+        dataset = structuredClone(dataset);
+        dataset.dailyRows[0].costUsd = 0.002;
+        dataset.summary.totalCostUsd = 0.002;
+        dataset.projectRows[0].costUsd = 0.002;
+        const priceUpdate = await refresh();
+        assert.equal(priceUpdate.rangeDailyUsage[0].costUsd, 0.002);
+        assert.equal(priceUpdate.projectModelUsage[0].costUsd, 0.002);
+        assert.strictEqual(priceUpdate.modelRows, projectUpdate.modelRows);
+        dataset = structuredClone(dataset);
+        assert.strictEqual(await refresh(), priceUpdate, 'unchanged refresh retains the data reference');
+        dataset = structuredClone(dataset);
+        dataset.dailyRows[0].tokens = 125;
+        dataset.dailyRows[1].tokens = 175;
+        render(7);
+        await runTimers();
+        assert.equal((render(7, false).data as typeof first).rangeDailyUsage[0].totalTokens, 125);
+        const beforeFocus = revision;
+        listeners.get('focus')!();
+        await flush();
+        assert.ok(revision > beforeFocus, 'returning to the dashboard revalidates its reading');
+      }
     });
   }
 
@@ -193,14 +253,14 @@ for (const file of [
         isCliBackend: () => true,
         ensureLocalRange: async () => { ensureCalls++; },
         fetchUsageDataset: async () => { fetchCalls++; return { dailyRows: [{}], syncStatus: { lastSyncAt: 'x' } }; },
-        fetchUsageDatasetThin: async () => { fetchCalls++; return { dailyRows: [{}], syncStatus: { lastSyncAt: 'x' } }; },
         fetchSyncStatus: async () => ({ lastSyncAt: 'x' }),
       },
-      '@/lib/dashboard-data': { withClippedTodayHourly: (v: unknown) => v, buildDashboardDataFromDataset: (_: unknown, range: number) => ({ range }), stabilizeDashboardData: (_: unknown, next: unknown) => next },
+      '@/lib/dashboard-data': { withClippedTodayHourly: (v: unknown) => v, buildDashboardDataFromDataset: (_: unknown, range: number) => ({ range }) },
       '@/lib/dashboard-fetch-days': { resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }) },
       '@/lib/dashboard-mock-data': { emptyDashboardData: empty },
       '@/lib/env': { isMockDataEnabled: () => false },
-      '@/lib/usage-dataset-fingerprint': { fingerprintUsageDataset: () => 'fp' },
+      '../lib/stabilize-dashboard-data.ts': { stabilizeDashboardData },
+      '../../../../../packages/dashboard/src/lib/stabilize-dashboard-data': { stabilizeDashboardData },
     };
     const exports: Record<string, (range: number, selectedDate: null, dateRange: null, opts: { enabled: boolean }) => { loading: boolean; refreshing: boolean }> = {};
     runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {

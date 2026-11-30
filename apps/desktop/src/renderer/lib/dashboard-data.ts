@@ -125,7 +125,8 @@ export function buildDashboardDataFromDataset(
 
   // Calendar window (Asia/Shanghai), not sparse-array slice — a day with no
   // usage is absent from dailyRows, so slice(-1) would wrongly pick yesterday.
-  const rangeEnd = dateRange?.end ?? localDateNow();
+  const today = localDateNow();
+  const rangeEnd = dateRange?.end ?? today;
   const rangeStart = dateRange?.start ?? localDateDaysAgo(rangeDays);
   const selectedApiDays = dataset.window?.dailyRows ?? dataset.dailyRows.filter(
     (row) => row.date >= rangeStart && row.date <= rangeEnd,
@@ -137,7 +138,7 @@ export function buildDashboardDataFromDataset(
   const heatmapStart = dateRange && comparisonStart < localDateDaysAgo(HEATMAP_LOOKBACK_DAYS)
     ? comparisonStart : localDateDaysAgo(HEATMAP_LOOKBACK_DAYS);
   const heatmapApiDays = dataset.dailyRows.filter(
-    (row) => row.date >= heatmapStart && row.date <= localDateNow(),
+    (row) => row.date >= heatmapStart && row.date <= today,
   );
   const selectedModels = dataset.modelRows.filter((row) => row.tokens > 0);
   const rangeSummary = buildSummaryFromRange(
@@ -162,7 +163,7 @@ export function buildDashboardDataFromDataset(
   const todayHourlyUsage = dateRange?.fromTime ? buildRollingHourlyRows(dataset.window?.hourlyRows ?? [], dateRange) : buildFilledHourlyForDate(
     hourlyApiRows,
     rangeEnd,
-    rangeEnd === localDateNow() ? localHourNow() : 23,
+    rangeEnd === today ? localHourNow() : 23,
   );
 
   return {
@@ -786,63 +787,4 @@ function slugify(value: string) {
 
 function roundCostPrecision(value: number) {
   return Math.round(value * 1e8) / 1e8;
-}
-
-/**
- * Reuse `previous` references for fields whose content did not change so
- * memoized consumers (heatmap, Recharts cards) can skip re-rendering.
- *
- * Range switches rebuild the whole model, but the heatmap window (365d daily)
- * and other range-independent fields usually stay identical — keeping their
- * references avoids remounting the most expensive components.
- */
-export function stabilizeDashboardData(
-  previous: DashboardMockData,
-  next: DashboardMockData,
-): DashboardMockData {
-  if (
-    previous === next ||
-    previous === emptyDashboardData ||
-    next === emptyDashboardData
-  ) {
-    return next;
-  }
-
-  let reusedAll = true;
-  const merged: DashboardMockData = { ...next };
-  const reuse = <K extends keyof DashboardMockData>(key: K) => {
-    merged[key] = previous[key];
-  };
-  for (const key of Object.keys(next) as Array<keyof DashboardMockData>) {
-    if (deepEqualJson(previous[key], next[key])) {
-      reuse(key);
-    } else {
-      reusedAll = false;
-    }
-  }
-  return reusedAll ? previous : merged;
-}
-
-/** Structural equality for JSON-like data (plain objects, arrays, primitives). */
-function deepEqualJson(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== typeof b || a === null || b === null) return false;
-  if (typeof a !== 'object') return false;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
-    for (let index = 0; index < a.length; index += 1) {
-      if (!deepEqualJson(a[index], b[index])) return false;
-    }
-    return true;
-  }
-  if (Array.isArray(b)) return false;
-  const aRecord = a as Record<string, unknown>;
-  const bRecord = b as Record<string, unknown>;
-  const aKeys = Object.keys(aRecord);
-  if (aKeys.length !== Object.keys(bRecord).length) return false;
-  for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(bRecord, key)) return false;
-    if (!deepEqualJson(aRecord[key], bRecord[key])) return false;
-  }
-  return true;
 }

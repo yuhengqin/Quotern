@@ -4,19 +4,16 @@ import {
   ensureLocalRange,
   fetchSyncStatus,
   fetchUsageDataset,
-  fetchUsageDatasetThin,
-  type UsageDataset,
 } from '@/lib/api';
 import {
   buildDashboardDataFromDataset,
-  stabilizeDashboardData,
 } from '@/lib/dashboard-data';
 import { resolveDashboardFetchDays } from 'quotern-core/dashboard-range';
 import {
   emptyDashboardData,
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
-import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
+import { stabilizeDashboardData } from '../../../../../packages/dashboard/src/lib/stabilize-dashboard-data';
 import { rememberRangeValue } from 'quotern-core/range-query-cache';
 import { subscribeAutomaticRefresh } from '@/lib/dashboard-refresh';
 
@@ -34,7 +31,6 @@ interface DashboardDataState {
 
 /** Last successful view per range so tab switches render instantly. */
 interface RangeCacheEntry {
-  fingerprint: string | null;
   data: DashboardMockData;
   error: string | null;
 }
@@ -71,11 +67,8 @@ export function useDashboardData(
   const lastFetchedRangeKeyRef = useRef<string | null>(null);
   const lastRequestedScopeRef = useRef<string | null>(null);
   const lastRevisionRef = useRef<number | null>(null);
-  const datasetCacheRef = useRef<UsageDataset | null>(null);
-  const cachedDailyDaysRef = useRef(0);
   const cachedHourlyDaysRef = useRef(0);
   const rangeFetchInFlightRef = useRef(false);
-  const lastFingerprintRef = useRef<string | null>(null);
   const completedViewRef = useRef<{ scopeKey: string; rangeKey: string; state: DashboardDataState } | null>(null);
   const dataRef = useRef<DashboardMockData>(emptyDashboardData);
   const rangeCacheRef = useRef(new Map<string, RangeCacheEntry>());
@@ -119,7 +112,6 @@ export function useDashboardData(
     const scopeChanged = lastRequestedScopeRef.current !== scopeKey;
     lastRequestedScopeRef.current = scopeKey;
     const hourlyAlreadyCovered =
-      datasetCacheRef.current != null &&
       lastFetchedRangeKeyRef.current === rangeKey &&
       completedViewRef.current?.scopeKey === scopeKey &&
       cachedHourlyDaysRef.current >= fetchDays.hourlyDays &&
@@ -133,12 +125,6 @@ export function useDashboardData(
         cancelled = true;
       };
     }
-    const isHourlyExpansion =
-      lastFetchedRangeKeyRef.current === rangeKey &&
-      datasetCacheRef.current != null &&
-      cachedDailyDaysRef.current >= fetchDays.dailyDays &&
-      cachedHourlyDaysRef.current < fetchDays.hourlyDays &&
-      !needsEnsure;
     const cachedEntry = rangeCacheRef.current.get(cacheKey);
 
     rangeFetchInFlightRef.current = true;
@@ -146,7 +132,6 @@ export function useDashboardData(
     if (cachedEntry && (isRangeDrivenRefresh || scopeChanged)) {
       // Tab switch back to a visited range: render the cached view now and
       // revalidate in the background without loading/refreshing overlays.
-      lastFingerprintRef.current = cachedEntry.fingerprint;
       dataRef.current = cachedEntry.data;
       setState({
         data: cachedEntry.data,
@@ -187,7 +172,8 @@ export function useDashboardData(
         rangeFetchInFlightRef.current = false;
         dataRef.current = next.data;
         completedViewRef.current = { scopeKey, rangeKey, state: next };
-        setState(next);
+        setState(current => current.data === next.data && current.source === next.source && current.error === next.error
+          && !current.loading && !current.refreshing && !current.syncingRange ? current : next);
       });
     };
 
@@ -200,90 +186,23 @@ export function useDashboardData(
             ensuredMaxDaysRef.current,
             collectDays,
           );
-          datasetCacheRef.current = null;
-          cachedDailyDaysRef.current = 0;
           cachedHourlyDaysRef.current = 0;
-          lastFingerprintRef.current = null;
         }
 
-        const canReuseDaily =
-          !dateRange &&
-          lastFetchedRangeKeyRef.current?.startsWith('last:') &&
-          datasetCacheRef.current != null &&
-          cachedDailyDaysRef.current >= fetchDays.dailyDays &&
-          !needsEnsure &&
-          (isRangeDrivenRefresh || isHourlyExpansion);
-
-        const dataset = canReuseDaily
-          ? await fetchUsageDatasetThin(
-              datasetCacheRef.current!,
-              fetchDays.breakdownDays,
-              fetchDays.hourlyDays,
-            )
-          : await fetchUsageDataset(fetchDays);
+        const dataset = await fetchUsageDataset(fetchDays);
         if (cancelled) return;
         if (!dataset) throw new Error('数据加载失败');
 
-        datasetCacheRef.current = dataset;
         cachedHourlyDaysRef.current = fetchDays.hourlyDays;
-        if (!canReuseDaily) {
-          cachedDailyDaysRef.current = fetchDays.dailyDays;
-        }
         lastSeenSyncAtRef.current =
           dataset.syncStatus?.lastSyncAt ?? lastSeenSyncAtRef.current;
 
         const hasUsageRows = dataset.dailyRows.length > 0;
         if (hasUsageRows) {
-          const fingerprint = fingerprintUsageDataset(dataset, rangeDays, dateRange);
-          const prior = dataRef.current;
-          if (
-            fingerprint === lastFingerprintRef.current &&
-            prior !== emptyDashboardData
-          ) {
-            // Same content: keep previous data reference; bail if already idle.
-            rememberRangeValue(rangeCacheRef.current, cacheKey, {
-              fingerprint,
-              data: prior,
-              error: null,
-            });
-            startTransition(() => {
-              if (cancelled) return;
-              lastFetchedRangeKeyRef.current = rangeKey;
-              rangeFetchInFlightRef.current = false;
-              const next: DashboardDataState = {
-                data: prior,
-                source: 'api',
-                loading: false,
-                refreshing: false,
-                syncingRange: false,
-                error: null,
-              };
-              completedViewRef.current = { scopeKey, rangeKey, state: next };
-              setState((current) => {
-                if (
-                  !current.loading &&
-                  !current.refreshing &&
-                  !current.syncingRange &&
-                  current.data === prior &&
-                  current.error == null
-                ) {
-                  return current;
-                }
-                return next;
-              });
-            });
-            return;
-          }
-          lastFingerprintRef.current = fingerprint;
-          const data = stabilizeDashboardData(
-            dataRef.current,
-            buildDashboardDataFromDataset(dataset, rangeDays, dateRange),
-          );
-          rememberRangeValue(rangeCacheRef.current, cacheKey, {
-            fingerprint,
-            data,
-            error: null,
-          });
+          const built = buildDashboardDataFromDataset(dataset, rangeDays, dateRange);
+          const data = dataRef.current === emptyDashboardData
+            ? built : stabilizeDashboardData(dataRef.current, built);
+          rememberRangeValue(rangeCacheRef.current, cacheKey, { data, error: null });
           applyResult({
             data,
             source: 'api',
@@ -295,11 +214,8 @@ export function useDashboardData(
           return;
         }
 
-        const emptyFingerprint = `empty|${rangeKey}`;
         const emptyError = '当前时间范围暂无用量记录';
-        lastFingerprintRef.current = emptyFingerprint;
         rememberRangeValue(rangeCacheRef.current, cacheKey, {
-          fingerprint: emptyFingerprint,
           data: emptyDashboardData,
           error: emptyError,
         });
@@ -331,7 +247,6 @@ export function useDashboardData(
           });
           return;
         }
-        lastFingerprintRef.current = null;
         applyResult({
           data: emptyDashboardData,
           source: 'api',
@@ -378,7 +293,12 @@ export function useDashboardData(
       })();
     };
 
-    return subscribeAutomaticRefresh(maybeReload);
+    return subscribeAutomaticRefresh(maybeReload, {
+      // Prices can change while the window is hidden without advancing lastSyncAt.
+      onFocus: () => {
+        if (document.visibilityState === 'visible' && !rangeFetchInFlightRef.current) reload();
+      },
+    });
   }, [enabled, reload]);
 
   const rangeChanged = enabled && lastFetchedRangeKeyRef.current !== null && lastFetchedRangeKeyRef.current !== rangeKey;

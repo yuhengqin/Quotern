@@ -396,35 +396,6 @@ export async function fetchUsageDataset(
   };
 }
 
-/** Thin refetch when daily/hourly cache already covers the heatmap window. */
-export async function fetchUsageDatasetThin(
-  previous: UsageDataset,
-  breakdownDays: number,
-  hourlyDays: number,
-): Promise<UsageDataset> {
-  if (!isCliBackend()) {
-    const { hydrateActiveDeviceIds, resolveDeviceFilterUserKey } = await import(
-      './device-filter.ts'
-    );
-    hydrateActiveDeviceIds(resolveDeviceFilterUserKey());
-  }
-  const [summary, syncStatus, hourly, models] = await Promise.all([
-    fetchSummary(),
-    fetchSyncStatusIfCli(),
-    fetchHourly(hourlyDays),
-    fetchModelBreakdown(breakdownDays),
-  ]);
-
-  return {
-    summary,
-    syncStatus: syncStatus ?? previous.syncStatus,
-    dailyRows: previous.dailyRows,
-    hourlyRows: hourly.hours ?? [],
-    modelRows: (models.models ?? []).filter((row) => row.tokens > 0),
-    projectRows: (models.projects ?? []).filter((row) => row.tokens > 0),
-  };
-}
-
 export interface TriggerSyncResult {
   ok: boolean;
   results: unknown[];

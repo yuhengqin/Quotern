@@ -1,0 +1,64 @@
+# 架构地图与治理进度
+
+本页用于选择可独立交付的重构。运行时契约、文件格式和组件规范分别以[架构说明](architecture-notes.md)、[数据说明](data-notes.md)和[界面规范](ui-guidelines.md)所指的实现为准。调查起点为 `b991fa34`。
+
+## 依赖与运行边界
+
+```mermaid
+flowchart TD
+    Browser[浏览器面板] -->|HTTP| CLI[CLI 服务]
+    Renderer[Desktop 窗口和托盘] --> Preload[window.tud]
+    Preload --> Rust[Tauri 宿主]
+    Rust --> Sidecar[Node sidecar]
+    Sidecar --> Worker[采集与会话分析子进程]
+    Sidecar --> API[Core local-api]
+    CLI --> API
+    Worker --> Core[Core 解析和查询]
+    API --> Core
+    CLI -->|只读命令| Core
+    Core --> Data[配置、游标、统计桶、快照]
+    Renderer -->|复用页面和组件| Dashboard[Dashboard 源码]
+    Browser --> Dashboard
+    Dashboard --> Pure[Core 浏览器子入口和 i18n]
+    Renderer --> Pure
+```
+
+CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP 消费 API。Desktop renderer 直接引用部分 Dashboard 页面，两个 Vite 项目分别解析自己的 `@/`。修改共享页面前须确认注入的 API、Tailwind 扫描目录和宿主路由。Node 服务、读磁盘的命令和浏览器模块有不同的加载边界。
+
+## 所有权与并行修改边界
+
+| 业务概念或运行状态 | 权威入口 | 调用方与验证 |
+| --- | --- | --- |
+| 统计桶、Token 口径与来源 | Core `types.ts`、`parsers/`、`sync/index.ts` | 增量游标及快照替换由各来源决定。用合成日志、旧版游标和重复同步验证 |
+| 持久配置、文件锁与互斥运行 | Core `config.ts`、`data-transaction.ts`、`runtime-pid.ts` | CLI 与 Desktop 共用一个数据目录时必须按 owner 协议运行 |
+| 磁盘历史、内存索引与封存日 | Core `queue/`、`server/state.ts`、`aggregate-cache.ts` | 写入改变桶版本，查询缓存按实际依赖失效。备份、回放、扩大范围分别验证 |
+| 生效价格、数值归属与报表 | Core `pricing/`、`usage-report.ts`、`usage-trend.ts` | CLI 只读查询和 runtime API 共用口径。测试余额、部分计价、滚动窗口与本地自然日 |
+| 会话范围、分页与分析快照 | Core `session-query.ts`，Desktop `main/session-analysis-host.ts` | API 持有范围缓存，Desktop 另管分析子进程与快照版本 |
+| 额度、身份及权限 | Core `quota/` 持有配置、调度与历史，Desktop `sidecar/quotas.ts` 持有会话授权 | 平台 reader 负责读取登录状态，Rust 按窗口授权，Node 校验本地 API 的方法与路径。用虚构账户状态验证 |
+| 同步失败、退避与日志 | Core `sync/poll-backoff.ts`、`debug-log.ts`，Desktop `main/local-runtime.ts` | 采集错误按来源呈现，进程退出和读请求超时分别由其生命周期所有者处理 |
+| 窗口、托盘、快捷键和更新 | Desktop `src-tauri/src/`；preload 提供窗口内桥接 | 原生窗口与系统操作验证见[运行说明](runtime-notes.md)，合成 renderer 测试仅覆盖其装配的传输 |
+| 界面布局、交互与偏好 | Dashboard 与 Desktop renderer；现有共享组件见[UI 清单](ui-guidelines.md) | HTTP、演示时钟、桌面桥接和宿主窗口各有独立入口。语言资源由 `packages/i18n` 提供 |
+| 环境变量、开发实例与发布 | Core `paths.ts`；`scripts/dev-instance.mjs`；包清单、Vite 配置、根脚本和 CI | 各 worktree 隔离数据与端口；发行版依赖平台构建、升级与包验收，参见[发布规范](../RELEASE.md) |
+
+## 决策记录
+
+| 事项 | 选择及原因 | 保留的契约 |
+| --- | --- | --- |
+| Core 的静态循环 | 配置、队列和来源解析器直接依赖共用的叶模块。改为延迟导入只会隐藏依赖，注入文件服务则会把参数传到更多调用方 | npm 根导出、原子替换的权限与退避、来源排除、项目归属和游标 |
+| 两个渲染器 | 先迁移语义一致的类型和纯逻辑。整体合并待架构决策。基线 119 个同路径文件，43 对 Git blob 相同（含 13 对资源），其余包含宿主适配和已有转导出 | Web 子路径与演示、Desktop hash 路由与托盘/宠物入口 |
+| 进程及认证边界 | 保留 Rust 窗口授权、Node 方法与路径校验、事件接收窗口过滤。保留采集 worker 与只读分析 worker 各自的退出恢复协议 | 原生授权、会话隔离、单写入方和重试行为 |
+
+## 任务池与验收
+
+| 状态 | 工作项 | 闭环条件 |
+| --- | --- | --- |
+| 已完成 | 解除 Core 两个静态环 | 基线守卫检出两条环，迁移后为零。631 个根运行时导出名称一致。Core 测试通过 1054 项，跳过 2 项；定价脚本可单独执行。[静态导入检查](../packages/core/test/module-boundaries.test.ts) |
+| 待治理 | 报表与趋势重复筛桶、重复计价 | 同一范围和过滤条件的有效桶及坏行计数一致，保留未知费用、补零、比较期 |
+| 待治理 | 两端的范围查询缓存及用量响应类型 | 两端直接消费权威声明和实现，保留旧响应允许缺省的字段、挂起刷新和错误状态 |
+| 待治理 | 两端查询日期、缓存键和小时取数范围 | 演示时间与真实时间均有测试，保持滚动日和自然日的差异 |
+| 待治理 | 同步来源的有序表、别名、分派及状态计数 | 核对每个来源的全量/单项调度顺序、跳过、Hook 与错误呈现。新增公开别名或状态行单独决策 |
+| 待治理 | Desktop provider 的元数据与 reader 分派 | 保留各来源访问方式、会话授权和 CLI 描述符差异，用类型检查遗漏 |
+| 待治理 | Rust 快捷键事务与仅被测试使用的旧 TS 实现 | 先以实际 Rust 入口验证失败回滚、启动恢复与候选键生效时机，再删除被替代测试对象 |
+| 待确认 | 统一全部 renderer、移除旧 preload 方法、改变持久格式 | 分别核实外部调用方、能力和回滚边界后决定；现阶段保留 |
+
+每轮在本页更新完成条件和待办。涉及底层统计、IPC 或原生能力的变更还需根据对应文档执行专项验证。

@@ -2,7 +2,7 @@
 
 项目在本机采集 Coding Agent 用量，以 Core 统一解析、存储和计算，由 CLI 浏览器面板或 Tauri 2 桌面端展示。修改功能时，先确定数据归属和运行进程，再选择实现入口。
 
-相关说明：[数据采集与统计](./data-notes.md)、[运行维护](./runtime-notes.md)、[开发协作](./development-notes.md)。
+相关说明：[依赖图、状态归属与治理任务](./architecture-governance.md)、[数据采集与统计](./data-notes.md)、[运行维护](./runtime-notes.md)、[开发协作](./development-notes.md)。
 
 ## 模块职责
 

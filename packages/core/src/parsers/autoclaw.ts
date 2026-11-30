@@ -26,7 +26,7 @@ import {
   bucketsFromState,
   type BucketAccumulator,
 } from './shared.js';
-import { normalizeOpenclawUsage } from './openclaw.js';
+import { AUTOCLAW_PROFILE_DIR, coerceTimestamp, findClawSessionFiles, normalizeOpenclawUsage } from './openclaw-format.js';
 
 export const AUTOCLAW_COLLECTOR = 'autoclaw';
 
@@ -36,22 +36,6 @@ interface AutoclawFileCursor {
   /** Last project seen in this session; carry-forward seed for the next read. */
   project?: string;
 }
-
-function coerceTimestamp(value: unknown): string | null {
-  if (typeof value === 'string' && value.trim()) {
-    const d = new Date(value);
-    if (!Number.isNaN(d.getTime())) return d.toISOString();
-  }
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    const ms = value < 1e12 ? value * 1000 : value;
-    const d = new Date(ms);
-    if (!Number.isNaN(d.getTime())) return d.toISOString();
-  }
-  return null;
-}
-
-/** Directories owned by this parser; the OpenClaw scanner must skip them. */
-export const AUTOCLAW_PROFILE_DIR = /^\.openclaw-autoclaw(?:-.+)?$/;
 
 /** All AutoClaw state roots (AUTOCLAW_STATE_DIR overrides to a single root). */
 export function autoclawRoots(): string[] {
@@ -85,35 +69,7 @@ export function autoclawRoots(): string[] {
 
 /** Discover session JSONL files under agents/<id>/sessions/. */
 export function findAutoclawSessionFiles(roots = autoclawRoots()): string[] {
-  const results: string[] = [];
-  for (const root of roots) {
-    const agentsDir = join(root, 'agents');
-    if (!existsSync(agentsDir)) continue;
-
-    let agentDirs;
-    try {
-      agentDirs = readdirSync(agentsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-    } catch {
-      continue;
-    }
-
-    for (const agentDir of agentDirs) {
-      const sessionsDir = join(agentsDir, agentDir.name, 'sessions');
-      if (!existsSync(sessionsDir)) continue;
-
-      let files: string[];
-      try {
-        files = readdirSync(sessionsDir).filter((f) => f.endsWith('.jsonl'));
-      } catch {
-        continue;
-      }
-      for (const file of files) {
-        results.push(join(sessionsDir, file));
-      }
-    }
-  }
-  results.sort((a, b) => a.localeCompare(b));
-  return results;
+  return findClawSessionFiles(roots);
 }
 
 /** Agent display name from workspace/IDENTITY.md frontmatter (`agent.name`). */

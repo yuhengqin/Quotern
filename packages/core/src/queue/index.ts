@@ -2,7 +2,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { readdir, readFile, appendFile, mkdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { writeFileAtomicReplacing, type AtomicWriteIo } from '../config.js';
+import { writeFileAtomicReplacing, type AtomicWriteIo } from '../atomic-file.js';
 import { withDataTransaction } from '../data-transaction.js';
 import { matchesCursorJson } from './cursor-json.js';
 

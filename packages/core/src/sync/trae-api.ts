@@ -1,6 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeFileAtomicReplacing } from '../config.js';
+import { writeFileAtomicReplacing } from '../atomic-file.js';
 import { localEvidence } from '../local-metrics.js';
 import { readTraeAccount, hasTraeGlobalStorage, TRAE_USAGE_COLLECTOR } from '../parsers/trae-account.js';
 import { fetchTraeUsage } from '../parsers/trae-usage.js';

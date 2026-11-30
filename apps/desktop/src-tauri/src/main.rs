@@ -670,6 +670,7 @@ async fn pet_menu(app: &AppHandle, window: &WebviewWindow, tree: &Value) -> Resu
     Ok(Value::Null)
 }
 fn main() {
+    let make_context = || tauri::generate_context!();
     #[cfg(debug_assertions)]
     if std::env::var("QUOTERN_DEV_QUOTA_PREVIEW").as_deref() == Ok("1") {
         tauri::Builder::default()
@@ -697,7 +698,7 @@ fn main() {
                     .build()?;
                 Ok(())
             })
-            .run(tauri::generate_context!())
+            .run(make_context())
             .expect("Could not open quota preview");
         return;
     }
@@ -825,7 +826,7 @@ fn main() {
                     let _=node.request(&handle,"host","runtime:foreground",vec![json!(focus)]).await;});
             }
         })
-        .build(tauri::generate_context!()).expect("Could not initialize Quotern");
+        .build(make_context()).expect("Could not initialize Quotern");
     application.run(|app, event| {
         #[cfg(target_os = "macos")]
         if matches!(event, RunEvent::Exit) && !app.state::<Quitting>().ready.load(Ordering::SeqCst) {

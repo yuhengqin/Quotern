@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { decryptZcodeCredential, extractBillingPlan, readOpenCodeAuth } from './zcode-subscription';
+import { decryptZcodeCredential, extractBillingPlan, readZcodeSubscription } from './zcode-subscription';
 
 function encrypt(plain: string, secret: string): string {
   const nonce = randomBytes(12);
@@ -26,36 +26,91 @@ test('maps an active ZCode billing tier without exposing plan payload', () => {
   assert.equal(extractBillingPlan({ data: { plans: [] } }), null);
 });
 
-test('reads Z.ai and BigModel credentials from OpenCode auth.json', async (t) => {
-  const tempHome = mkdtempSync(path.join(tmpdir(), 'zcode-opencode-'));
-  const authPath = path.join(tempHome, 'auth.json');
+test('never reads OpenCode auth.json credentials or leaks them to ZCode endpoints', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'zcode-no-opencode-'));
+  const openCodeDir = path.join(root, 'opencode');
+  const zcodeDir = path.join(root, 'zcode-missing');
+  const prevOpenCode = process.env.OPENCODE_HOME;
+  const prevZcode = process.env.ZCODE_HOME;
   t.after(() => {
-    if (existsSync(tempHome)) rmSync(tempHome, { recursive: true, force: true });
+    if (prevOpenCode === undefined) delete process.env.OPENCODE_HOME;
+    else process.env.OPENCODE_HOME = prevOpenCode;
+    if (prevZcode === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = prevZcode;
+    rmSync(root, { recursive: true, force: true });
   });
 
-  writeFileSync(authPath, JSON.stringify({
+  mkdirSync(openCodeDir, { recursive: true });
+  writeFileSync(path.join(openCodeDir, 'auth.json'), JSON.stringify({
     zai: { token: 'opencode-zai-credential-1234567890' },
     zhipuai: { apiKey: 'opencode-bigmodel-credential-1234567890' },
   }));
-  process.env.OPENCODE_HOME = tempHome;
+  process.env.OPENCODE_HOME = openCodeDir;
+  process.env.ZCODE_HOME = zcodeDir;
 
-  const zai = await readOpenCodeAuth();
-  assert.equal(zai?.provider, 'zai');
-  assert.ok(zai?.token.startsWith('opencode-zai-credential'));
+  let calls = 0;
+  const snapshot = await readZcodeSubscription({
+    forceRefresh: true,
+    fetch: async () => { calls++; return Response.json({}); },
+  });
+  assert.equal(snapshot.status, 'not-installed');
+  assert.equal(calls, 0);
+});
 
-  writeFileSync(authPath, JSON.stringify({
-    zhipuai: { token: 'opencode-bigmodel-credential-0987654321' },
+test('ZCode discards late quota responses when signed out mid-flight', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'zcode-logout-'));
+  const zcodeDir = path.join(root, 'zcode');
+  const prevZcode = process.env.ZCODE_HOME;
+  const prevSecret = process.env.ZCODE_CREDENTIAL_SECRET;
+  t.after(() => {
+    if (prevZcode === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = prevZcode;
+    if (prevSecret === undefined) delete process.env.ZCODE_CREDENTIAL_SECRET;
+    else process.env.ZCODE_CREDENTIAL_SECRET = prevSecret;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  mkdirSync(path.join(zcodeDir, 'v2'), { recursive: true });
+  process.env.ZCODE_HOME = zcodeDir;
+  process.env.ZCODE_CREDENTIAL_SECRET = 'test-zcode-secret';
+  writeFileSync(path.join(zcodeDir, 'v2', 'config.json'), JSON.stringify({
+    provider: { 'builtin:zai': { enabled: true } },
   }));
-  const bigmodel = await readOpenCodeAuth();
-  assert.equal(bigmodel?.provider, 'bigmodel');
-  assert.ok(bigmodel?.token.startsWith('opencode-bigmodel-credential'));
+  const credFile = path.join(zcodeDir, 'v2', 'credentials.json');
+  writeFileSync(credFile, JSON.stringify({
+    'oauth:active_provider': 'zai',
+    zcodejwttoken: encrypt('zcode-jwt-token-1234567890123456', 'test-zcode-secret'),
+  }));
 
-  writeFileSync(authPath, JSON.stringify({ openai: { token: 'unrelated-token' } }));
-  assert.equal(await readOpenCodeAuth(), null);
+  let signOutDuringFetch = false;
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (signOutDuringFetch) {
+      writeFileSync(credFile, JSON.stringify({}));
+    }
+    if (url.includes('billing/current')) {
+      return Response.json({ data: { plans: [{ status: 'active', plan_id: 'zai-pro-monthly' }] } });
+    }
+    return Response.json({
+      data: {
+        limits: [{
+          type: 'TOKENS_LIMIT',
+          unit: 3,
+          number: 5,
+          percentage: 75,
+          nextResetTime: Date.now() + 3600_000,
+        }],
+      },
+    });
+  };
 
-  rmSync(authPath);
-  assert.equal(await readOpenCodeAuth(), null);
+  const first = await readZcodeSubscription({ forceRefresh: true, fetch: mockFetch });
+  assert.equal(first.status, 'ready');
+  assert.equal(first.limits[0]?.usedPercent, 75);
 
-  delete process.env.OPENCODE_HOME;
+  signOutDuringFetch = true;
+  const late = await readZcodeSubscription({ forceRefresh: true, fetch: mockFetch });
+  assert.equal(late.status, 'not-signed-in');
+  assert.deepEqual(late.limits, []);
 });
 

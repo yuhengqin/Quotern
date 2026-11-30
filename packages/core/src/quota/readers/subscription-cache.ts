@@ -8,7 +8,7 @@ export function createSubscriptionCache<T extends { status: string; stale: boole
   let lastSuccess: T | null = null;
   let cached: { at: number; value: T } | null = null;
   let pending: { identity: string; promise: Promise<T> } | null = null;
-  return async (key: string, read: () => Promise<T>, force = false): Promise<T> => {
+  const readCached = async (key: string, read: () => Promise<T>, force = false): Promise<T> => {
     if (identity !== key) { identity = key; generation++; lastSuccess = null; cached = null; pending = null; }
     if (pending?.identity === key) return pending.promise;
     if (!force && cached && now() - cached.at < 60_000) {
@@ -37,4 +37,12 @@ export function createSubscriptionCache<T extends { status: string; stale: boole
     try { return await promise; }
     finally { if (pending?.promise === promise) pending = null; }
   };
+  readCached.clear = () => {
+    identity = null;
+    generation++;
+    lastSuccess = null;
+    cached = null;
+    pending = null;
+  };
+  return readCached;
 }

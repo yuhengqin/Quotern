@@ -45,7 +45,7 @@ test('Gemini accepts commented CLI settings while preserving comment markers ins
   const result = await reader(async url => { calls++; return url.endsWith('loadCodeAssist') ? json({ cloudaicompanionProject: 'fixture-project' }) : json({ buckets: [bucket] }); },
     { readSettings: async () => commented, readCredentials: async () => { reads++; return credentials(); } })();
   assert.equal(result.status, 'ready'); assert.equal(result.windows[0].usedPercent, 58.00000000000001);
-  assert.equal(calls, 2); assert.equal(reads, 1);
+  assert.equal(calls, 2); assert.equal(reads, 2);
 });
 
 test('Gemini still rejects malformed comments or strings before reading credentials', async () => {
@@ -119,4 +119,57 @@ test('Gemini classifies timeout and bounded malformed response without leaking p
   const huge = await captureQuotaRead(() => reader(async () => new Response('x'.repeat(1024 * 1024 + 1)))());
   assert.equal(quotaReadAttempts(huge).at(-1)?.code, 'INVALID_RESPONSE');
   assert.equal(huge.windows.length, 0);
+});
+
+test('Gemini discards late 75% quota responses and stale caches when the user signs out or switches mid-flight', async () => {
+  let activeToken: string | null = 'token-a';
+  let failing = false;
+  let signOutDuringFetch = false;
+  let switchToB = false;
+
+  const read = createGeminiSubscriptionReader({
+    readSettings: async () => settings,
+    readCredentials: async () => {
+      if (!activeToken) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return credentials(activeToken);
+    },
+    fetch: async (url) => {
+      if (url.endsWith('loadCodeAssist')) return json({ cloudaicompanionProject: 'fixture-project' });
+      if (signOutDuringFetch) activeToken = null;
+      if (switchToB) activeToken = 'token-b';
+      if (failing) return json({}, 503);
+      return json({ buckets: [{ ...bucket, remainingFraction: 0.25 }] });
+    },
+    now: () => now,
+  });
+
+  // Prime cache for token-a first, then sign out mid-flight while retrieveUserQuota returns 75% used.
+  const first = await read({ forceRefresh: true });
+  assert.equal(first.status, 'ready');
+  assert.equal(first.windows[0]?.usedPercent, 75);
+
+  signOutDuringFetch = true;
+  const lateLogout = await read({ forceRefresh: true });
+  signOutDuringFetch = false;
+  assert.equal(lateLogout.status, 'not-signed-in');
+  assert.deepEqual(lateLogout.windows, []);
+
+  // Re-sign in, then switch accounts mid-flight: must not emit token-a's 75% quota.
+  activeToken = 'token-a';
+  await read({ forceRefresh: true });
+  switchToB = true;
+  const lateSwitch = await read({ forceRefresh: true });
+  switchToB = false;
+  assert.equal(lateSwitch.status, 'not-signed-in');
+  assert.deepEqual(lateSwitch.windows, []);
+
+  // Re-sign in, then sign out while upstream fails 503: must not return stale 75% windows.
+  activeToken = 'token-a';
+  await read({ forceRefresh: true });
+  signOutDuringFetch = true;
+  failing = true;
+  const lateFailureLogout = await read({ forceRefresh: true });
+  assert.equal(lateFailureLogout.status, 'not-signed-in');
+  assert.equal(lateFailureLogout.stale, false);
+  assert.deepEqual(lateFailureLogout.windows, []);
 });

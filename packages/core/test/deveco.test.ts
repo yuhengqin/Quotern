@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { parseDevecoIncremental } from '../src/parsers/deveco.js';
 import { parseOpencodeIncremental } from '../src/parsers/opencode.js';
+import { resetSqliteQueryCache, sqliteQueryCacheSize } from '../src/parsers/sqlite.js';
 import { devecoDataDir } from '../src/paths.js';
 import { isSyncSourcePresent } from '../src/sync/source-presence.js';
 import { normalizeSyncSource, syncAll } from '../src/sync/index.js';
@@ -194,22 +196,73 @@ test('DevEco supports XDG data roots and an explicit collector override', () => 
   }
 });
 
-test('DevEco falls back to a SQLite snapshot when the database is locked', async () => {
-  const f = await fixture();
+test('DevEco falls back to a SQLite snapshot under lock without reading uncommitted rows or leaking cache', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-deveco-lock-'));
+  const previous = process.env.QUOTERN_DEVECO_HOME;
+  const previousLegacy = process.env.AI_USAGE_DEVECO_HOME;
+  delete process.env.QUOTERN_DEVECO_HOME;
+  process.env.AI_USAGE_DEVECO_HOME = dir;
   let lockDb: DatabaseSync | null = null;
-  try {
-    f.db.exec('PRAGMA journal_mode = WAL');
-    message(f.db, 'msg_locked', sample);
-    lockDb = new DatabaseSync(join(f.dir, 'deveco.db'));
-    lockDb.exec('BEGIN EXCLUSIVE');
-
-    const result = await parseDevecoIncremental({}, SINCE);
-    assert.equal(result.result.skipped, undefined);
-    assert.equal(result.result.eventsParsed, 1);
-    assert.equal(result.result.buckets[0]!.total_tokens, 26253);
-  } finally {
+  t.after(async () => {
     try { lockDb?.exec('ROLLBACK'); } catch { /* already rolled back */ }
     try { lockDb?.close(); } catch { /* ignore */ }
-    await f.close();
+    if (previous === undefined) delete process.env.QUOTERN_DEVECO_HOME;
+    else process.env.QUOTERN_DEVECO_HOME = previous;
+    if (previousLegacy === undefined) delete process.env.AI_USAGE_DEVECO_HOME;
+    else process.env.AI_USAGE_DEVECO_HOME = previousLegacy;
+    resetSqliteQueryCache();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  resetSqliteQueryCache();
+  const dbPath = join(dir, 'deveco.db');
+  const seedDb = new DatabaseSync(dbPath);
+  seedDb.exec('PRAGMA page_size = 1024');
+  seedDb.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
+  for (let i = 0; i < 48; i++) {
+    seedDb.prepare('INSERT INTO message VALUES (?, ?, ?)').run(
+      `msg_lock_${String(i).padStart(3, '0')}`,
+      'ses_a',
+      JSON.stringify({
+        role: 'assistant',
+        modelID: 'deepseek-flash',
+        time: { created, completed: created + 1000 },
+        tokens: { input: 148, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        pad: 'a'.repeat(400),
+      }),
+    );
   }
+  seedDb.close();
+
+  // Dirty-page spill inside an uncommitted exclusive rollback-journal transaction.
+  lockDb = new DatabaseSync(dbPath);
+  lockDb.exec('PRAGMA cache_size = 2');
+  lockDb.exec('BEGIN EXCLUSIVE');
+  for (let i = 0; i < 48; i++) {
+    const input = i < 47 ? 1185 : 1179; // 47 * 1185 + 1179 = 56,874 uncommitted
+    lockDb.prepare('UPDATE message SET data = ? WHERE id = ?').run(
+      JSON.stringify({
+        role: 'assistant',
+        modelID: 'deepseek-flash',
+        time: { created, completed: created + 1000 },
+        tokens: { input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        pad: 'b'.repeat(400),
+      }),
+      `msg_lock_${String(i).padStart(3, '0')}`,
+    );
+  }
+  assert.equal(existsSync(`${dbPath}-journal`), true);
+
+  const lockedResult = await parseDevecoIncremental({}, SINCE);
+  assert.equal(lockedResult.result.skipped, undefined);
+  assert.equal(lockedResult.result.eventsParsed, 48);
+  assert.equal(lockedResult.result.buckets[0]!.total_tokens, 7104);
+  assert.equal(sqliteQueryCacheSize(), 0);
+
+  lockDb.exec('ROLLBACK');
+  lockDb.close();
+  lockDb = null;
+
+  const afterRollback = await parseDevecoIncremental(lockedResult.cursors, SINCE);
+  assert.equal(afterRollback.result.eventsParsed, 0);
 });

@@ -22,9 +22,28 @@ import {
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 60_000;
 const ACCESS_TOKEN_KEY = 'cursorAuth/accessToken';
+const OFFICIAL_CURSOR_ORIGINS = new Set(['https://cursor.com', 'https://www.cursor.com']);
 
-function cursorBaseUrl(): string {
-  return (process.env.CURSOR_WEB_BASE_URL?.trim() || 'https://cursor.com').replace(/\/+$/, '');
+export function resolveOfficialCursorBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = env.CURSOR_WEB_BASE_URL?.trim();
+  if (!raw) return 'https://cursor.com';
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol !== 'https:'
+      || !OFFICIAL_CURSOR_ORIGINS.has(parsed.origin)
+      || parsed.username
+      || parsed.password
+      || (parsed.pathname !== '/' && parsed.pathname !== '')
+      || parsed.search
+      || parsed.hash
+    ) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 interface CursorCredentials {
@@ -35,6 +54,7 @@ interface CursorCredentials {
 
 export type CursorSubscriptionReadOptions = {
   forceRefresh?: boolean;
+  fetch?: typeof fetch;
 } & Pick<
   CursorSafeStorageOptions,
   | 'decryptString'
@@ -119,11 +139,11 @@ function staleFallback(message: string, hasAccount = false): CursorSubscriptionS
   return copyQuotaIdentity(lastSuccess, { ...lastSuccess, stale: true, message });
 }
 
-function cursorCredentialKey(credentials: CursorCredentials): string {
+function cursorCredentialKey(credentials: CursorCredentials, baseUrl: string): string {
   const tokenFingerprint = extractCursorUserId(credentials.token)
     ? 'sub'
     : createHash('sha256').update(credentials.token).digest('hex');
-  return `${cursorBaseUrl()}|${credentials.userId}|${tokenFingerprint}`;
+  return `${baseUrl}|${credentials.userId}|${tokenFingerprint}`;
 }
 
 /** Extract the provider account subject without exposing any other JWT claims. */
@@ -264,7 +284,10 @@ export async function fetchCursorSubscription(
   credentials: CursorCredentials,
   fetchImpl: typeof fetch = quotaNodeFetch,
 ): Promise<CursorSubscriptionSnapshot> {
-  const baseUrl = cursorBaseUrl();
+  const baseUrl = resolveOfficialCursorBaseUrl();
+  if (!baseUrl) {
+    throw new Error('Unsupported Cursor origin');
+  }
   const headers = {
     Accept: '*/*',
     Cookie: buildCursorSessionCookie(credentials.userId, credentials.token),
@@ -318,10 +341,11 @@ export async function fetchCursorSubscription(
 async function verifyDiskCredentials(
   options: CursorSubscriptionReadOptions,
   expectedKey: string,
+  baseUrl: string,
 ): Promise<{ ok: true } | { ok: false; snapshot: CursorSubscriptionSnapshot }> {
   try {
     const currentCredentials = await readCursorCredentials(options);
-    const currentKey = cursorCredentialKey(currentCredentials);
+    const currentKey = cursorCredentialKey(currentCredentials, baseUrl);
     if (currentKey !== expectedKey) {
       clearCursorCache();
       lastCredentialKey = currentKey;
@@ -357,15 +381,16 @@ async function verifyDiskCredentials(
 async function fetchFreshCursorSubscription(
   credentials: CursorCredentials,
   key: string,
+  baseUrl: string,
   generation: number,
   options: CursorSubscriptionReadOptions,
 ): Promise<CursorSubscriptionSnapshot> {
   try {
-    const snapshot = await fetchCursorSubscription(credentials);
+    const snapshot = await fetchCursorSubscription(credentials, options.fetch);
     if (generation !== cacheGeneration || key !== lastCredentialKey) {
       return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
     }
-    const verified = await verifyDiskCredentials(options, key);
+    const verified = await verifyDiskCredentials(options, key, baseUrl);
     if (!verified.ok) return verified.snapshot;
     if (snapshot.status === 'ready') {
       markQuotaIdentity(snapshot, credentials);
@@ -378,7 +403,7 @@ async function fetchFreshCursorSubscription(
     if (generation !== cacheGeneration || key !== lastCredentialKey) {
       return unavailable('temporarily-unavailable', 'Cursor 账号已切换，请刷新额度');
     }
-    const verified = await verifyDiskCredentials(options, key);
+    const verified = await verifyDiskCredentials(options, key, baseUrl);
     if (!verified.ok) return verified.snapshot;
     return staleFallback('暂时无法读取 Cursor 订阅配额', true);
   }
@@ -394,6 +419,11 @@ export async function readCursorSubscription(
   options: CursorSubscriptionReadOptions = {},
 ): Promise<CursorSubscriptionSnapshot> {
   const merged = { ...credentialOptions, ...options };
+  const baseUrl = resolveOfficialCursorBaseUrl();
+  if (!baseUrl) {
+    clearCursorCache();
+    return unavailable('custom-provider', '自定义 Cursor 地址无法获取订阅配额');
+  }
   let credentials: CursorCredentials;
   try {
     credentials = await readCursorCredentials(merged);
@@ -421,7 +451,7 @@ export async function readCursorSubscription(
     return unavailable('temporarily-unavailable', '暂时无法读取 Cursor 登录信息');
   }
 
-  const key = cursorCredentialKey(credentials);
+  const key = cursorCredentialKey(credentials, baseUrl);
   if (key !== lastCredentialKey) {
     lastSuccess = null;
     requestInFlight = null;
@@ -439,7 +469,7 @@ export async function readCursorSubscription(
     await requestInFlight.promise.catch(() => {});
   }
   const generation = cacheGeneration;
-  const pending = fetchFreshCursorSubscription(credentials, key, generation, merged);
+  const pending = fetchFreshCursorSubscription(credentials, key, baseUrl, generation, merged);
   requestInFlight = { key, promise: pending };
   try {
     return await pending;

@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -132,42 +130,36 @@ test('Cursor weekly HTTP 500 never fabricates two 100% remaining pools', async (
   const jwt = `eyJ.${Buffer.from('{"sub":"auth0|user_weekly_500"}').toString('base64url')}.sig`;
   db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', jwt);
   db.close();
-  // Seed Cursor reader via direct plaintext token wrapped with test local decryptor.
-  const server = createServer((req, res) => {
-    if (req.url === '/api/usage-summary') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        membershipType: 'pro',
-        individualUsage: { plan: { autoPercentUsed: 0, apiPercentUsed: 0 } },
-      }));
-      return;
-    }
-    if (req.url === '/api/dashboard/get-plan-info') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_WEEKLY' },
-      }));
-      return;
-    }
-    if (req.url === '/api/dashboard/get-current-period-usage') {
-      res.writeHead(500).end();
-      return;
-    }
-    res.writeHead(404).end();
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(async () => {
+  t.after(() => {
     if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
     else process.env.CURSOR_STATE_DB_PATH = prevDb;
     if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
     else process.env.CURSOR_WEB_BASE_URL = prevBase;
     configureCursorSubscriptionReader({});
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   });
   process.env.CURSOR_STATE_DB_PATH = dbPath;
-  process.env.CURSOR_WEB_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const snapshot = await readCursorSubscription({ forceRefresh: true });
+  delete process.env.CURSOR_WEB_BASE_URL;
+  const mockFetch: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, 'https://cursor.com');
+    if (url.pathname === '/api/usage-summary') {
+      return Response.json({
+        membershipType: 'pro',
+        individualUsage: { plan: { autoPercentUsed: 0, apiPercentUsed: 0 } },
+      });
+    }
+    if (url.pathname === '/api/dashboard/get-plan-info') {
+      return Response.json({
+        planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_WEEKLY' },
+      });
+    }
+    if (url.pathname === '/api/dashboard/get-current-period-usage') {
+      return new Response('', { status: 500 });
+    }
+    return new Response('', { status: 404 });
+  };
+  const snapshot = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   assert.notEqual(snapshot.status, 'ready');
   assert.equal(snapshot.cursorModels, null);
   assert.equal(snapshot.otherModels, null);
@@ -231,90 +223,83 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
   writeToken(jwtA);
 
   let failB = false;
-  const server = createServer((req, res) => {
-    const cookie = String(req.headers.cookie ?? '');
+  let forceMidFlightSwitchToB = false;
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, 'https://cursor.com');
+    const cookie = String((init?.headers as Record<string, string> | undefined)?.Cookie ?? '');
+    if (forceMidFlightSwitchToB) {
+      writeToken(jwtB);
+      return new Response('', { status: 500 });
+    }
     const isB = cookie.includes('user_account_B');
     if (isB && failB) {
-      res.writeHead(500).end();
-      return;
+      return new Response('', { status: 500 });
     }
-    if (req.url === '/api/usage-summary') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+    if (url.pathname === '/api/usage-summary') {
+      return Response.json({
         membershipType: 'pro',
         individualUsage: { plan: { autoPercentUsed: isB ? 15 : 62, apiPercentUsed: 0 } },
-      }));
-      return;
+      });
     }
-    if (req.url === '/api/dashboard/get-plan-info') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+    if (url.pathname === '/api/dashboard/get-plan-info') {
+      return Response.json({
         planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_MONTHLY' },
-      }));
-      return;
+      });
     }
-    res.writeHead(404).end();
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(async () => {
+    return new Response('', { status: 404 });
+  };
+  t.after(() => {
     if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
     else process.env.CURSOR_STATE_DB_PATH = prevDb;
     if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
     else process.env.CURSOR_WEB_BASE_URL = prevBase;
     configureCursorSubscriptionReader({});
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   });
   process.env.CURSOR_STATE_DB_PATH = dbPath;
-  process.env.CURSOR_WEB_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  delete process.env.CURSOR_WEB_BASE_URL;
 
-  const readA = await readCursorSubscription({ forceRefresh: true });
+  const readA = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   assert.equal(readA.status, 'ready');
   assert.equal(readA.stale, false);
   assert.equal(readA.cursorModels?.usedPercent, 62);
 
   // Switch to B and read WITHOUT forceRefresh inside the 60s cache TTL: must return B's 15% fresh reading, never A's 62%.
   writeToken(jwtB);
-  const readB = await readCursorSubscription();
+  const readB = await readCursorSubscription({ fetch: mockFetch });
   assert.equal(readB.status, 'ready');
   assert.equal(readB.stale, false);
   assert.equal(readB.cursorModels?.usedPercent, 15);
 
   // Switch back to A -> prime A's cache -> switch to B while B returns 500 -> must NOT return A's 62% as stale fallback.
   writeToken(jwtA);
-  await readCursorSubscription({ forceRefresh: true });
+  await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   writeToken(jwtB);
   failB = true;
-  const failedB = await readCursorSubscription({ forceRefresh: true });
+  const failedB = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   assert.equal(failedB.status, 'temporarily-unavailable');
   assert.equal(failedB.cursorModels, null);
 
   // Signing out must clear stale fallback immediately too.
   failB = false;
   writeToken(jwtA);
-  await readCursorSubscription({ forceRefresh: true });
+  await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   writeToken(null);
-  const signedOut = await readCursorSubscription();
+  const signedOut = await readCursorSubscription({ fetch: mockFetch });
   assert.equal(signedOut.status, 'not-signed-in');
   assert.equal(signedOut.cursorModels, null);
 
   // Mid-flight switch A -> B while request fails with HTTP 500 must NEVER return A's 62% as stale or carry A's identity.
   writeToken(jwtA);
-  const primedA = await readCursorSubscription({ forceRefresh: true });
+  const primedA = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
   assert.equal(primedA.cursorModels?.usedPercent, 62);
   assert.ok(quotaIdentity(primedA));
 
   // Switch during HTTP 500 response inside request handler.
-  failB = false;
-  const origListeners = server.listeners('request').slice();
-  server.removeAllListeners('request');
-  server.on('request', (_req, res) => {
-    writeToken(jwtB);
-    res.writeHead(500).end();
-  });
-  const midFlightFailed = await readCursorSubscription({ forceRefresh: true });
-  server.removeAllListeners('request');
-  for (const listener of origListeners) server.on('request', listener as (...args: unknown[]) => void);
+  forceMidFlightSwitchToB = true;
+  const midFlightFailed = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
+  forceMidFlightSwitchToB = false;
   assert.equal(midFlightFailed.status, 'temporarily-unavailable');
   assert.equal(midFlightFailed.stale, false);
   assert.equal(midFlightFailed.cursorModels, null);
@@ -324,7 +309,7 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
   // must NEVER return A's 62% stale cache or identity.
   for (const kind of ['decrypt-failed', 'keychain-required'] as const) {
     writeToken(jwtA);
-    const freshA = await readCursorSubscription({ forceRefresh: true });
+    const freshA = await readCursorSubscription({ forceRefresh: true, fetch: mockFetch });
     assert.equal(freshA.status, 'ready');
     assert.equal(freshA.cursorModels?.usedPercent, 62);
     assert.ok(quotaIdentity(freshA));
@@ -333,6 +318,7 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
     writeToken(encryptedB);
     const lockedB = await readCursorSubscription({
       platform: 'darwin',
+      fetch: mockFetch,
       readKeychainPassword: async () => {
         if (kind === 'keychain-required') {
           throw new CursorSafeStorageError('keychain-required', '请点击刷新并允许访问钥匙串');
@@ -353,5 +339,48 @@ test('readCursorSubscription invalidates 60s cache when switching accounts or si
     assert.equal(lockedB.cursorModels, null);
     assert.equal(lockedB.otherModels, null);
     assert.equal(quotaIdentity(lockedB), null);
+  }
+});
+
+test('Cursor subscription refuses non-official origins without reading credentials or sending cookies', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-origin-guard-'));
+  const dbPath = join(dir, 'state.vscdb');
+  const prevDb = process.env.CURSOR_STATE_DB_PATH;
+  const prevBase = process.env.CURSOR_WEB_BASE_URL;
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)');
+  const jwt = `eyJ.${Buffer.from('{"sub":"auth0|user_origin_guard"}').toString('base64url')}.sig`;
+  db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', jwt);
+  db.close();
+  t.after(() => {
+    if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = prevDb;
+    if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
+    else process.env.CURSOR_WEB_BASE_URL = prevBase;
+    configureCursorSubscriptionReader({});
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.CURSOR_STATE_DB_PATH = dbPath;
+
+  for (const badOrigin of [
+    'https://evil.example',
+    'http://cursor.com',
+    'http://127.0.0.1:12345',
+    'https://cursor.com.evil.example',
+    'https://cursor.com/custom-path',
+  ]) {
+    process.env.CURSOR_WEB_BASE_URL = badOrigin;
+    let calls = 0;
+    const result = await readCursorSubscription({
+      forceRefresh: true,
+      fetch: async () => { calls++; return Response.json({}); },
+    });
+    assert.equal(result.status, 'custom-provider');
+    assert.equal(calls, 0);
+    await assert.rejects(
+      fetchCursorSubscription({ token: jwt, userId: 'user_origin_guard' }, async () => { calls++; return Response.json({}); }),
+      /Unsupported Cursor origin/,
+    );
+    assert.equal(calls, 0);
   }
 });

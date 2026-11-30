@@ -1,4 +1,5 @@
 import { quotaNodeFetch } from './quota-fetch-state.js';
+import { markQuotaIdentity } from './quota-identity.js';
 import { createDecipheriv, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -34,7 +35,22 @@ interface ZcodeAccountCredentials {
 }
 
 let lastSuccess: ZcodeSubscriptionSnapshot | null = null;
-let requestInFlight: Promise<ZcodeSubscriptionSnapshot> | null = null;
+let lastCredentialKey: string | null = null;
+let cacheGeneration = 0;
+let requestInFlight: { key: string; promise: Promise<ZcodeSubscriptionSnapshot> } | null = null;
+
+function clearZcodeCache(): void {
+  lastSuccess = null;
+  lastCredentialKey = null;
+  requestInFlight = null;
+  cacheGeneration += 1;
+}
+
+function zcodeCredentialKey(credentials: ZcodeAccountCredentials): string {
+  return createHash('sha256')
+    .update(`${credentials.provider}\0${credentials.token}\0${credentials.quotaToken ?? ''}`)
+    .digest('hex');
+}
 
 function expandHome(value: string): string {
   if (value === '~') return homedir();
@@ -148,59 +164,6 @@ async function readZcodeCredentials(): Promise<ZcodeAccountCredentials | null> {
   }
 }
 
-function openCodeHome(): string {
-  const configured = process.env.OPENCODE_HOME?.trim();
-  if (configured) return expandHome(configured);
-  if (process.platform === 'darwin') {
-    return path.join(homedir(), 'Library', 'Application Support', 'opencode');
-  }
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA?.trim() || path.join(homedir(), 'AppData', 'Roaming');
-    return path.join(appData, 'opencode');
-  }
-  const xdg = process.env.XDG_DATA_HOME?.trim() || path.join(homedir(), '.local', 'share');
-  return path.join(xdg, 'opencode');
-}
-
-/** Look up a Z.ai / BigModel credential stored in OpenCode's `auth.json`. */
-export async function readOpenCodeAuth(): Promise<ZcodeAccountCredentials | null> {
-  const authPath = path.join(openCodeHome(), 'auth.json');
-  let text: string | null = null;
-  try {
-    text = await readFile(authPath, 'utf8');
-  } catch {
-    return null;
-  }
-  if (text === null) return null;
-  let root: unknown;
-  try {
-    root = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const record = asRecord(root);
-  if (!record) return null;
-  // OpenCode stores per-provider credentials under their canonical ids.
-  // `zhipuai` is the BigModel-side alias; map it back to `bigmodel` so the
-  // existing `quotaUrl()` host routing stays correct.
-  for (const [openCodeKey, provider] of [
-    ['zai', 'zai'],
-    ['zhipuai', 'bigmodel'],
-  ] as const) {
-    const entry = asRecord(record[openCodeKey]);
-    if (!entry) continue;
-    const token = typeof entry.token === 'string'
-      ? entry.token.trim()
-      : typeof entry.apiKey === 'string'
-        ? entry.apiKey.trim()
-        : typeof entry.api_key === 'string'
-          ? entry.api_key.trim()
-          : '';
-    if (token.length > 20) return { token, provider };
-  }
-  return null;
-}
-
 async function hasBuiltinAccountProvider(provider: ZcodeAccountCredentials['provider']): Promise<boolean> {
   try {
     const root = asRecord(JSON.parse(await readFile(configPath(), 'utf8')));
@@ -214,9 +177,14 @@ async function hasBuiltinAccountProvider(provider: ZcodeAccountCredentials['prov
   }
 }
 
-async function fetchJson(url: string, token: string): Promise<{ status: number; value: unknown }> {
-  const response = await quotaNodeFetch(url, {
+async function fetchJson(
+  url: string,
+  token: string,
+  fetchImpl: typeof fetch = quotaNodeFetch,
+): Promise<{ status: number; value: unknown }> {
+  const response = await fetchImpl(url, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    redirect: 'error',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return { status: response.status, value: response.ok ? await response.json() : null };
@@ -227,28 +195,48 @@ function quotaUrl(provider: ZcodeAccountCredentials['provider']): string {
   return `${origin}/api/monitor/usage/quota/limit`;
 }
 
-async function fetchFreshZcodeSubscription(): Promise<ZcodeSubscriptionSnapshot> {
-  const zcodeInstalled = existsSync(zcodeHome());
-  let credentials = zcodeInstalled ? await readZcodeCredentials() : null;
-  let fromOpenCode = false;
-  if (!credentials) {
-    credentials = await readOpenCodeAuth();
-    fromOpenCode = credentials !== null;
+async function verifyZcodeCredentials(
+  expectedKey: string,
+  generation: number,
+): Promise<{ ok: true } | { ok: false; snapshot: ZcodeSubscriptionSnapshot }> {
+  if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
-  if (!credentials) {
-    return zcodeInstalled
-      ? unavailable('not-signed-in', '请先通过 ZCode 账号授权登录')
-      : unavailable('not-installed', '未检测到本机 ZCode');
+  if (!existsSync(zcodeHome())) {
+    clearZcodeCache();
+    return { ok: false, snapshot: unavailable('not-installed', '未检测到本机 ZCode') };
   }
-  if (!fromOpenCode && !await hasBuiltinAccountProvider(credentials.provider)) {
-    return unavailable('custom-provider', '自定义模型无法获取配额');
+  const current = await readZcodeCredentials();
+  if (!current) {
+    clearZcodeCache();
+    return { ok: false, snapshot: unavailable('not-signed-in', '请先通过 ZCode 账号授权登录') };
   }
+  const currentKey = zcodeCredentialKey(current);
+  if (currentKey !== expectedKey || generation !== cacheGeneration) {
+    clearZcodeCache();
+    lastCredentialKey = currentKey;
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
+  }
+  if (!await hasBuiltinAccountProvider(current.provider)) {
+    clearZcodeCache();
+    return { ok: false, snapshot: unavailable('custom-provider', '自定义模型无法获取配额') };
+  }
+  return { ok: true };
+}
 
+async function fetchFreshZcodeSubscription(
+  credentials: ZcodeAccountCredentials,
+  key: string,
+  generation: number,
+  fetchImpl: typeof fetch,
+): Promise<ZcodeSubscriptionSnapshot> {
   try {
     const [billing, quota] = await Promise.all([
-      fetchJson(ZCODE_BILLING_URL, credentials.token),
-      fetchJson(quotaUrl(credentials.provider), credentials.quotaToken ?? credentials.token),
+      fetchJson(ZCODE_BILLING_URL, credentials.token, fetchImpl),
+      fetchJson(quotaUrl(credentials.provider), credentials.quotaToken ?? credentials.token, fetchImpl),
     ]);
+    const verified = await verifyZcodeCredentials(key, generation);
+    if (!verified.ok) return verified.snapshot;
     // BigModel wraps auth failures in an HTTP 200 body (`code: 401`), so the
     // body-level signal has to participate in the expiry decision.
     const billingAuthFailed =
@@ -256,6 +244,7 @@ async function fetchFreshZcodeSubscription(): Promise<ZcodeSubscriptionSnapshot>
     const quotaAuthFailed =
       quota.status === 401 || quota.status === 403 || zcodeResponseAuthFailed(quota.value);
     if (billingAuthFailed && quotaAuthFailed) {
+      lastSuccess = null;
       return unavailable('expired', 'ZCode 登录已过期，请重新登录');
     }
     if (billing.status === 429 || quota.status === 429) {
@@ -281,26 +270,52 @@ async function fetchFreshZcodeSubscription(): Promise<ZcodeSubscriptionSnapshot>
     lastSuccess = snapshot;
     return snapshot;
   } catch {
+    const verified = await verifyZcodeCredentials(key, generation);
+    if (!verified.ok) return verified.snapshot;
     return staleFallback('网络异常，暂时无法读取 ZCode 配额');
   }
 }
 
-/** Read-only ZCode account subscription lookup; manual API-key mode is excluded. */
+/** Read-only ZCode account subscription lookup; manual API-key and third-party auth files are excluded. */
 export async function readZcodeSubscription(
-  options: { forceRefresh?: boolean } = {},
+  options: { forceRefresh?: boolean; fetch?: typeof fetch } = {},
 ): Promise<ZcodeSubscriptionSnapshot> {
+  if (!existsSync(zcodeHome())) {
+    clearZcodeCache();
+    return unavailable('not-installed', '未检测到本机 ZCode');
+  }
+  const credentials = await readZcodeCredentials();
+  if (!credentials) {
+    clearZcodeCache();
+    return unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
+  }
+  if (!await hasBuiltinAccountProvider(credentials.provider)) {
+    clearZcodeCache();
+    return unavailable('custom-provider', '自定义模型无法获取配额');
+  }
+  const key = zcodeCredentialKey(credentials);
+  if (key !== lastCredentialKey) {
+    lastSuccess = null;
+    requestInFlight = null;
+    lastCredentialKey = key;
+    cacheGeneration += 1;
+  }
   const cacheAge = lastSuccess?.fetchedAt
     ? Date.now() - lastSuccess.fetchedAt * 1_000
     : Number.POSITIVE_INFINITY;
   if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight) return requestInFlight;
-  requestInFlight = fetchFreshZcodeSubscription();
+  if (requestInFlight && requestInFlight.key === key && !options.forceRefresh) return requestInFlight.promise;
+  if (requestInFlight && requestInFlight.key === key && options.forceRefresh) {
+    await requestInFlight.promise.catch(() => {});
+  }
+  const generation = cacheGeneration;
+  const pending = fetchFreshZcodeSubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch);
+  requestInFlight = { key, promise: pending };
   try {
-    return await requestInFlight;
+    return await pending;
   } finally {
-    requestInFlight = null;
+    if (requestInFlight?.promise === pending) requestInFlight = null;
   }
 }
 
 export { extractBillingPlan };
-import { markQuotaIdentity } from './quota-identity.js';

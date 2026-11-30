@@ -13,6 +13,9 @@ interface SqliteDb {
   close(): void;
 }
 
+const MAX_QUERY_CACHE_ENTRIES = 64;
+const activeSnapshotPaths = new Set<string>();
+
 function getNodeSqlite() {
   if (nodeSqlite !== undefined) return nodeSqlite;
   try {
@@ -71,13 +74,20 @@ function dbFileStamp(dbPath: string): string {
   try {
     const st = statSync(dbPath);
     let wal = '0';
+    let journal = '0';
     try {
       const w = statSync(`${dbPath}-wal`);
       wal = `${w.mtimeMs}:${w.size}`;
     } catch {
       // no WAL
     }
-    return `${st.mtimeMs}:${st.size}:${wal}`;
+    try {
+      const j = statSync(`${dbPath}-journal`);
+      journal = `${j.mtimeMs}:${j.size}`;
+    } catch {
+      // no rollback journal
+    }
+    return `${st.mtimeMs}:${st.size}:${wal}:${journal}`;
   } catch {
     return 'missing';
   }
@@ -90,16 +100,26 @@ export function resetSqliteQueryCache(): void {
   sqliteQueryCache.clear();
 }
 
+/** Test seam. */
+export function sqliteQueryCacheSize(): number {
+  return sqliteQueryCache.size;
+}
+
 export function queryDbJson(
   dbPath: string,
   sql: string,
   opts?: { timeout?: number; maxBuffer?: number; readOnly?: boolean },
 ): Record<string, unknown>[] {
-  const stamp = dbFileStamp(dbPath);
+  const cacheable = !activeSnapshotPaths.has(dbPath);
+  const stamp = cacheable ? dbFileStamp(dbPath) : 'missing';
   const key = `${dbPath}\n${sql}`;
-  const hit = sqliteQueryCache.get(key);
-  if (hit && hit.stamp === stamp && stamp !== 'missing') {
-    return hit.rows;
+  if (cacheable && stamp !== 'missing') {
+    const hit = sqliteQueryCache.get(key);
+    if (hit && hit.stamp === stamp) {
+      sqliteQueryCache.delete(key);
+      sqliteQueryCache.set(key, hit);
+      return hit.rows;
+    }
   }
 
   const db = openNodeSqlite(dbPath);
@@ -113,8 +133,14 @@ export function queryDbJson(
   } else {
     rows = queryViaCli(dbPath, sql, opts);
   }
-  if (stamp !== 'missing') {
+  if (cacheable && stamp !== 'missing') {
+    if (sqliteQueryCache.has(key)) sqliteQueryCache.delete(key);
     sqliteQueryCache.set(key, { stamp, rows });
+    while (sqliteQueryCache.size > MAX_QUERY_CACHE_ENTRIES) {
+      const oldest = sqliteQueryCache.keys().next().value;
+      if (oldest === undefined) break;
+      sqliteQueryCache.delete(oldest);
+    }
   }
   return rows;
 }
@@ -139,6 +165,46 @@ export function isSqliteLockError(err: unknown): boolean {
 /** Copying a multi-GB DB (e.g. Cursor's state.vscdb) to tmp would cause a huge IO/CPU spike. */
 const MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
 
+function snapshotSourceInfo(dbPath: string): { stamp: string; totalBytes: number } | null {
+  try {
+    const main = statSync(dbPath);
+    let totalBytes = main.size;
+    const parts = [`db:${main.size}:${main.mtimeMs}:${main.ctimeMs}`];
+    for (const suffix of ['-journal', '-wal', '-shm']) {
+      const companion = `${dbPath}${suffix}`;
+      try {
+        const st = statSync(companion);
+        totalBytes += st.size;
+        parts.push(`${suffix}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`);
+      } catch {
+        parts.push(`${suffix}:missing`);
+      }
+    }
+    return { stamp: parts.join('|'), totalBytes };
+  } catch {
+    return null;
+  }
+}
+
+/** Roll back uncommitted hot-journal / WAL frames on the isolated temp copy only. */
+function recoverTempSnapshot(snapshotPath: string): void {
+  const mod = getNodeSqlite();
+  if (mod?.DatabaseSync) {
+    const db = new mod.DatabaseSync(snapshotPath);
+    try {
+      db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').all();
+    } finally {
+      db.close();
+    }
+    return;
+  }
+  execFileSync('sqlite3', [snapshotPath, 'SELECT 1 FROM sqlite_master LIMIT 1;'], {
+    encoding: 'utf-8',
+    timeout: 10_000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 export function readSqliteWithSnapshot<T>(
   dbPath: string,
   query: (snapshotPath: string) => T,
@@ -147,23 +213,29 @@ export function readSqliteWithSnapshot<T>(
     return query(dbPath);
   } catch (err) {
     if (!isSqliteLockError(err)) throw err;
-    let dbSize = Number.POSITIVE_INFINITY;
-    try {
-      dbSize = statSync(dbPath).size;
-    } catch {
-      // fall through: treat unstat-able DB as too big to snapshot
-    }
-    if (dbSize > MAX_SNAPSHOT_BYTES) throw err;
+    const before = snapshotSourceInfo(dbPath);
+    if (!before || before.totalBytes > MAX_SNAPSHOT_BYTES) throw err;
     const snapshotDir = mkdtempSync(join(tmpdir(), 'quotern-sqlite-'));
     const snapshotPath = join(snapshotDir, 'state.vscdb');
     try {
       copyFileSync(dbPath, snapshotPath);
-      for (const suffix of ['-shm', '-wal']) {
+      for (const suffix of ['-journal', '-wal']) {
         const companion = `${dbPath}${suffix}`;
         if (existsSync(companion)) copyFileSync(companion, `${snapshotPath}${suffix}`);
       }
+      const after = snapshotSourceInfo(dbPath);
+      if (!after || after.stamp !== before.stamp) throw err;
+      if (existsSync(`${snapshotPath}-journal`) || existsSync(`${snapshotPath}-wal`)) {
+        try {
+          recoverTempSnapshot(snapshotPath);
+        } catch {
+          throw err;
+        }
+      }
+      activeSnapshotPaths.add(snapshotPath);
       return query(snapshotPath);
     } finally {
+      activeSnapshotPaths.delete(snapshotPath);
       rmSync(snapshotDir, { recursive: true, force: true });
     }
   }

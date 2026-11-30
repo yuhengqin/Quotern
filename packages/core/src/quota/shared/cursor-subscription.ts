@@ -4,6 +4,7 @@ export type CursorSubscriptionStatus =
   | 'ready'
   | 'not-installed'
   | 'not-signed-in'
+  | 'custom-provider'
   | 'temporarily-unavailable';
 
 export interface CursorRateLimitWindow {

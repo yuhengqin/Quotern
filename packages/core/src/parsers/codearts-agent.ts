@@ -11,7 +11,7 @@ import {
   bucketsFromState,
   type BucketAccumulator,
 } from './shared.js';
-import { queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
+import { isSqliteLockError, queryDbJson, readSqliteWithSnapshot } from './sqlite.js';
 import { diffGeminiTotals, sameGeminiTotals } from './gemini.js';
 import {
   deriveOpencodeMessageKey,
@@ -321,7 +321,7 @@ export async function parseCodeartsAgentIncremental(
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/sqlite3 CLI not found/i.test(msg)) {
+    if (/sqlite3 CLI not found/i.test(msg) || isSqliteLockError(err)) {
       return {
         result: {
           buckets: [],

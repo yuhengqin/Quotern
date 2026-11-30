@@ -146,8 +146,43 @@ async function fetchUsageCsvTrying(cookies: string[]): Promise<{ csv: string; co
   throw lastAuthError ?? new CursorNotLoggedInError();
 }
 
+const OFFICIAL_CURSOR_ORIGINS = new Set(['https://cursor.com', 'https://www.cursor.com']);
+
+function resolveCursorUsageBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = env.CURSOR_WEB_BASE_URL?.trim();
+  if (!raw) return 'https://cursor.com';
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.username
+      || parsed.password
+      || (parsed.pathname !== '/' && parsed.pathname !== '')
+      || parsed.search
+      || parsed.hash
+    ) {
+      return null;
+    }
+    if (parsed.protocol === 'https:' && OFFICIAL_CURSOR_ORIGINS.has(parsed.origin)) {
+      return parsed.origin;
+    }
+    if (
+      env.QUOTERN_DEV_ISOLATED === '1'
+      && parsed.protocol === 'http:'
+      && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+    ) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchUsageCsv(cookie: string): Promise<string> {
-  const baseUrl = (process.env.CURSOR_WEB_BASE_URL?.trim() || 'https://cursor.com').replace(/\/+$/, '');
+  const baseUrl = resolveCursorUsageBaseUrl();
+  if (!baseUrl) {
+    throw new CursorSyncSkippedError('自定义 Cursor 地址不受支持');
+  }
   const url = `${baseUrl}/api/dashboard/export-usage-events-csv?strategy=tokens`;
 
   let resp: Response;
@@ -161,6 +196,7 @@ async function fetchUsageCsv(cookie: string): Promise<string> {
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       },
+      redirect: 'error',
       signal: AbortSignal.timeout(cursorFetchTimeoutMs()),
     });
   } catch (err) {

@@ -85,8 +85,21 @@ export function createGeminiSubscriptionReader(deps: {
     };
     return { status, message: messages[code] ?? '暂时无法读取 Gemini CLI 额度，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] };
   };
-  return async (options: { forceRefresh?: boolean } = {}): Promise<GeminiSnapshot> => {
-    if (deps.encryptedStorage) return fail('unsupported-account', 'UNSUPPORTED_AUTH');
+  const readAuth = async (recordAttempt: boolean): Promise<
+    { ok: true; token: string; identity: string } | { ok: false; snapshot: GeminiSnapshot }
+  > => {
+    const authFail = (status: string, code: QuotaDiagnosticCode): { ok: false; snapshot: GeminiSnapshot } => {
+      if (recordAttempt) return { ok: false, snapshot: fail(status, code) };
+      const messages: Partial<Record<QuotaDiagnosticCode, string>> = {
+        NOT_SIGNED_IN: '未发现受支持的 Gemini CLI 明文 OAuth 登录缓存，请先登录 Gemini CLI',
+        AUTH_EXPIRED: 'Gemini CLI 登录已过期，请在 Gemini CLI 中重新认证',
+        UNSUPPORTED_AUTH: '仅支持 Gemini CLI 的 Google OAuth 明文登录缓存',
+        ACCESS_DENIED: 'Gemini CLI 登录或额度访问受限，请检查账号权限',
+        INVALID_CREDENTIALS: 'Gemini CLI 登录信息无法读取，请检查本机登录状态',
+      };
+      return { ok: false, snapshot: { status, message: messages[code] ?? '暂时无法读取 Gemini CLI 额度，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] } };
+    };
+    if (deps.encryptedStorage) return authFail('unsupported-account', 'UNSUPPORTED_AUTH');
     let settings: Record<string, unknown>, credentials: Record<string, unknown>;
     try {
       const settingsText = await deps.readSettings();
@@ -96,22 +109,42 @@ export function createGeminiSubscriptionReader(deps: {
       const uncommented = settingsText.replace(/"(?:[^"\\]|\\[\s\S])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
         token => token.startsWith('"') ? token : ' ');
       settings = object(JSON.parse(uncommented));
-      if (object(object(settings.security).auth).selectedType !== 'oauth-personal') return fail('unsupported-account', 'UNSUPPORTED_AUTH');
+      if (object(object(settings.security).auth).selectedType !== 'oauth-personal') return authFail('unsupported-account', 'UNSUPPORTED_AUTH');
       const raw = await deps.readCredentials();
       if (Buffer.byteLength(raw) > MAX_BYTES) throw new SyntaxError();
       credentials = object(JSON.parse(raw));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      return fail(code === 'ENOENT' ? 'not-signed-in' : 'access-denied', code === 'ENOENT' ? 'NOT_SIGNED_IN' : code === 'EACCES' || code === 'EPERM' ? 'ACCESS_DENIED' : 'INVALID_CREDENTIALS');
+      return authFail(code === 'ENOENT' ? 'not-signed-in' : 'access-denied', code === 'ENOENT' ? 'NOT_SIGNED_IN' : code === 'EACCES' || code === 'EPERM' ? 'ACCESS_DENIED' : 'INVALID_CREDENTIALS');
     }
     const token = text(credentials.access_token), expiry = credentials.expiry_date;
-    if (!token || token.length > 16384 || /\s/.test(token) || typeof expiry !== 'number' || !Number.isFinite(expiry)) return fail('access-denied', 'INVALID_CREDENTIALS');
-    if (expiry <= now()) return fail('expired', 'AUTH_EXPIRED');
-    recordQuotaAttempt({ stage: 'credentials', outcome: 'success', code: null });
-    const identity = createHash('sha256').update(token).digest('hex');
+    if (!token || token.length > 16384 || /\s/.test(token) || typeof expiry !== 'number' || !Number.isFinite(expiry)) return authFail('access-denied', 'INVALID_CREDENTIALS');
+    if (expiry <= now()) return authFail('expired', 'AUTH_EXPIRED');
+    if (recordAttempt) recordQuotaAttempt({ stage: 'credentials', outcome: 'success', code: null });
+    return { ok: true, token, identity: createHash('sha256').update(token).digest('hex') };
+  };
+  return async (options: { forceRefresh?: boolean } = {}): Promise<GeminiSnapshot> => {
+    const auth = await readAuth(true);
+    if (!auth.ok) {
+      cache.clear();
+      return auth.snapshot;
+    }
+    const { token, identity } = auth;
     return cache(identity, async () => {
       const annotate = (value: GeminiSnapshot) => markQuotaEvidence(markQuotaIdentity(value, ['gemini', identity]),
         { source: 'native', observer: 'Gemini CLI Cloud Code 查询', observedAt: value.fetchedAt, identityVerified: false });
+      const verifyCurrentAccount = async (snapshot: GeminiSnapshot): Promise<GeminiSnapshot> => {
+        const current = await readAuth(false);
+        if (!current.ok) {
+          cache.clear();
+          return current.snapshot;
+        }
+        if (current.identity !== identity) {
+          cache.clear();
+          return { status: 'not-signed-in', message: 'Gemini CLI 账号已切换，请刷新额度', stale: false, fetchedAt: null, planLabel: null, windows: [] };
+        }
+        return snapshot;
+      };
       const query = async (method: string, body: object) => {
         const response = await deps.fetch(`${ENDPOINT}${method}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(body), signal: AbortSignal.timeout(20000), redirect: 'error', credentials: 'omit', cache: 'no-store' });
@@ -125,18 +158,21 @@ export function createGeminiSubscriptionReader(deps: {
         const configured = deps.project?.trim();
         const project = configured && /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(configured) ? configured : undefined;
         const loaded = await query('loadCodeAssist', { metadata: { ideType: 'IDE_UNSPECIFIED', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI', ...(project ? { duetProject: project } : {}) }, ...(project ? { cloudaicompanionProject: project } : {}) });
-        if (!loaded.data) return httpFailure(loaded.status);
+        if (!loaded.data) return await verifyCurrentAccount(httpFailure(loaded.status));
         const initialized = loaded.data.currentTier !== null && typeof loaded.data.currentTier === 'object' && !Array.isArray(loaded.data.currentTier);
         const assigned = text(loaded.data.cloudaicompanionProject) || (initialized ? project ?? '' : '');
-        if (!assigned || assigned.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(assigned)) return annotate(fail('unavailable', 'MISSING_PROJECT', 'parse'));
+        if (!assigned || assigned.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(assigned)) return await verifyCurrentAccount(annotate(fail('unavailable', 'MISSING_PROJECT', 'parse')));
         const quota = await query('retrieveUserQuota', { project: assigned });
-        if (!quota.data) return httpFailure(quota.status);
+        if (!quota.data) return await verifyCurrentAccount(httpFailure(quota.status));
         const windows = mapGeminiQuota(quota.data);
-        if (!windows.length) return annotate(fail('unavailable', 'INVALID_RESPONSE', 'parse'));
+        if (!windows.length) return await verifyCurrentAccount(annotate(fail('unavailable', 'INVALID_RESPONSE', 'parse')));
         const paid = object(loaded.data.paidTier), tier = object(loaded.data.currentTier);
-        return annotate({ status: 'ready', message: null, stale: false, fetchedAt: Math.floor(now() / 1000), windows,
-          planLabel: (text(paid.name) || text(tier.name) || text(tier.id)).slice(0, 120) || null });
-      } catch (error) { observeQuotaError(error); return annotate({ status: 'unavailable', message: 'Gemini CLI 额度请求失败，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] }); }
+        return await verifyCurrentAccount(annotate({ status: 'ready', message: null, stale: false, fetchedAt: Math.floor(now() / 1000), windows,
+          planLabel: (text(paid.name) || text(tier.name) || text(tier.id)).slice(0, 120) || null }));
+      } catch (error) {
+        observeQuotaError(error);
+        return await verifyCurrentAccount(annotate({ status: 'unavailable', message: 'Gemini CLI 额度请求失败，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] }));
+      }
     }, options.forceRefresh);
   };
 }

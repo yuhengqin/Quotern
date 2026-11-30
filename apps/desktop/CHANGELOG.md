@@ -1,5 +1,11 @@
 # quotern-desktop
 
+## 1.1.2
+
+### Patch Changes
+
+- 44290f7: 修复安装包在无人值守构建环境中提前退出的问题。
+
 ## 1.1.1
 
 ### Patch Changes

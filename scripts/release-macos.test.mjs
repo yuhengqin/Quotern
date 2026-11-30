@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { appleCredentials, assertAppIdentity, assertAdhocIdentity, assertArchitecture, notarizeDmg, verifyNativeArchitecture, verifyMacosArtifacts } from './release-macos.mjs';
+import { dirname, join } from 'node:path';
+import { appleCredentials, assertAppIdentity, assertAdhocIdentity, assertArchitecture, notarizeDmg, signNativeDecoder, verifyNativeArchitecture, verifyMacosArtifacts } from './release-macos.mjs';
 
 const team = 'ABCDE12345';
 test('ad-hoc acceptance rejects unsigned or certificate-signed code', () => {
@@ -56,6 +56,7 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
   if (mode === 'adhoc') assert(!calls.some(call => ['xcrun', 'spctl', 'security'].includes(call[0])));
   else assert.equal(calls.filter(call => call.includes('submit')).length, 2);
   assert.equal(calls.filter(call => call.includes('attach')).length, 2);
+  assert.equal(calls.filter(call => call[0] === 'codesign' && call.includes('--verify') && /\.(node|dylib)$/.test(call.at(-1))).length, 12);
   const proof = JSON.parse(await readFile(join(directory, 'macos-verification.json'), 'utf8'));
   assert.equal(proof.notarized, mode === 'signed');
   assert.equal(proof.updatePolicy, mode === 'signed' ? 'automatic' : 'manual');
@@ -135,4 +136,35 @@ test('native verification follows the selected Sharp closure in dual-architectur
   await verifyNativeArchitecture({ modules, architecture: 'arm64', inspect });
   await writeFile(join(modules, '@img/sharp-darwin-arm64/lib/sharp.node'), 'x86_64');
   await assert.rejects(verifyNativeArchitecture({ modules, architecture: 'arm64', inspect }), /architecture/);
+});
+
+test('signs staged libvips and the Sharp addon for exactly the selected Mac architecture before bundling', async t => {
+  const modules = await mkdtemp(join(tmpdir(), 'quotern decoder signatures '));
+  t.after(() => rm(modules, { recursive: true, force: true }));
+  for (const architecture of ['arm64', 'x64']) {
+    const library = join(modules, '@img', 'sharp-libvips-darwin-' + architecture, 'lib', 'libvips.dylib');
+    const addon = join(modules, '@img', 'sharp-darwin-' + architecture, 'lib', 'sharp.node');
+    for (const file of [library, addon]) {
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, 'fixture');
+    }
+    await writeFile(join(dirname(library), 'versions.json'), '{}');
+    const calls = [];
+    const command = async (exe, args) => calls.push([exe, ...args]);
+    const identity = 'Developer ID Application: Test (' + team + ')';
+    for (const mode of ['adhoc', 'signed']) {
+      calls.length = 0;
+      await signNativeDecoder({ modules, architecture, mode, identity, keychain: 'build.keychain', command });
+      assert.deepEqual(calls.map(call => call.at(-1)), [library, addon]);
+      for (const call of calls) {
+        assert.equal(call[0], 'codesign');
+        assert.equal(call[call.indexOf('--sign') + 1], mode === 'signed' ? identity : '-');
+        assert.equal(call.includes('--timestamp'), mode === 'signed');
+        assert.equal(call.includes('--options'), false);
+        assert.equal(call.includes('build.keychain'), mode === 'signed');
+      }
+    }
+    await assert.rejects(signNativeDecoder({ modules, architecture, mode: 'signed', command }), /identity/i);
+    await assert.rejects(signNativeDecoder({ modules, architecture, mode: 'adhoc', command: async () => { throw Error('signature failed'); } }), /signature failed/);
+  }
 });

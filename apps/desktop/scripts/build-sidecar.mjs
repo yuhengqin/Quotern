@@ -16,12 +16,19 @@ const {version} = JSON.parse(await readFile(path.join(root,'package.json'),'utf8
 await writeFile(path.join(out,'release-mode.json'),JSON.stringify({version,mode:process.env.QUOTERN_MACOS_MODE || 'local'}));
 const platform = process.env.TAURI_ENV_PLATFORM || process.platform;
 const arch = process.env.QUOTERN_TARGET_ARCH || process.arch;
+const modules = path.join(out, 'node_modules');
 await native.prepareNativeRuntime({
   appDirectory: root,
   platform: platform === 'windows' ? 'win32' : platform === 'macos' ? 'darwin' : platform,
   arch,
-  outputDirectory: path.join(out, 'node_modules'),
+  outputDirectory: modules,
 });
+if (['macos', 'darwin'].includes(platform) && process.env.QUOTERN_MACOS_MODE) {
+  // Tauri 将此目录作为资源封入应用，必须先签好其中的原生库。
+  const { signNativeDecoder } = await import('../../../scripts/release-macos.mjs');
+  await signNativeDecoder({ modules, architecture: arch, mode: process.env.QUOTERN_MACOS_MODE,
+    identity: process.env.CSC_NAME, keychain: process.env.CSC_KEYCHAIN });
+}
 await build({
   absWorkingDir: root,
   entryPoints: {

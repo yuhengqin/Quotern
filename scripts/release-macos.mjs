@@ -106,8 +106,14 @@ async function verifyApp(app, architecture, version, mode, credentials, command)
   if (!/^[\w .-]+$/.test(executable)) throw new Error('Unsafe bundle executable name');
   assertArchitecture((await command('lipo', ['-archs', join(app, 'Contents/MacOS', executable)])).stdout, architecture);
   assertArchitecture((await command('lipo', ['-archs', join(app, 'Contents/MacOS/quotern-node')])).stdout, architecture);
-  await verifyNativeArchitecture({ modules: join(node, 'node_modules'), architecture,
-    inspect: async file => (await command('lipo', ['-archs', file])).stdout });
+  await verifyNativeArchitecture({ modules: join(node, 'node_modules'), architecture, inspect: async file => {
+    await command('codesign', ['--verify', '--strict', file]);
+    if (mode === 'signed') {
+      const identity = await command('codesign', ['--display', '--verbose=4', file]);
+      assertAppIdentity(identity.stderr, credentials.teamId, false);
+    }
+    return (await command('lipo', ['-archs', file])).stdout;
+  } });
 }
 
 async function verifyNestedAdhocSignatures(directory, command) {
@@ -128,25 +134,32 @@ async function verifyNestedAdhocSignatures(directory, command) {
   }
 }
 
-export async function verifyNativeArchitecture({ modules, architecture, inspect }) {
-  // The staging closure contains both optional CPU packages. Sharp loads only this target's pair.
-  let addons = 0;
-  let libraries = 0;
-  async function nativeFiles(directory) {
+async function decoderBinaries(modules, architecture) {
+  const files = [];
+  async function collect(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const file = join(directory, entry.name);
-      if (entry.isDirectory()) await nativeFiles(file);
-      else if (entry.isFile() && /\.(node|dylib)$/.test(entry.name)) {
-        assertArchitecture(await inspect(file), architecture);
-        if (entry.name.endsWith('.node')) addons++;
-        else libraries++;
-      }
+      if (entry.isDirectory()) await collect(file);
+      else if (entry.isFile() && /\.(node|dylib)$/.test(entry.name)) files.push(file);
     }
   }
-  await nativeFiles(join(modules, `@img/sharp-darwin-${architecture}/lib`));
-  await nativeFiles(join(modules, `@img/sharp-libvips-darwin-${architecture}/lib`));
-  if (!addons) throw new Error('No packaged native decoder found');
-  if (!libraries) throw new Error('No packaged libvips library found');
+  await collect(join(modules, `@img/sharp-libvips-darwin-${architecture}/lib`));
+  await collect(join(modules, `@img/sharp-darwin-${architecture}/lib`));
+  if (!files.some(file => file.endsWith('.node'))) throw new Error('No packaged native decoder found');
+  if (!files.some(file => file.endsWith('.dylib'))) throw new Error('No packaged libvips library found');
+  return files;
+}
+
+export async function signNativeDecoder({ modules, architecture, mode, identity, keychain, command = run }) {
+  macosReleasePolicy(mode);
+  if (mode === 'signed' && (!identity || identity === '-')) throw new Error('Missing Developer ID signing identity');
+  const args = mode === 'adhoc' ? ['--sign', '-', '--timestamp=none']
+    : ['--sign', identity, '--timestamp', ...(keychain ? ['--keychain', keychain] : [])];
+  for (const file of await decoderBinaries(modules, architecture)) await command('codesign', ['--force', ...args, file]);
+}
+
+export async function verifyNativeArchitecture({ modules, architecture, inspect }) {
+  for (const file of await decoderBinaries(modules, architecture)) assertArchitecture(await inspect(file), architecture);
 }
 
 export async function releaseMacos({ dir, skipBuild = false, mode = 'adhoc', arch, buildOnly = false } = {}) {
@@ -179,7 +192,7 @@ export async function releaseMacos({ dir, skipBuild = false, mode = 'adhoc', arc
       }
     };
     if (mode === 'adhoc') await withAdhocKeychain(build);
-    else await build(macosBuildEnvironment(process.env, mode));
+    else await build({ ...macosBuildEnvironment(process.env, mode), CSC_NAME: identity });
   }
   if (buildOnly) { console.log(`Built ${mode} macOS packages without uploading: ${dir}`); return; }
   await verifyMacosArtifacts({ dir, version, commit, mode, credentials });

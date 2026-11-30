@@ -111,6 +111,8 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
   const [previewTarget, setPreviewTarget] = useState<PetSelection | null>(null);
   const [dshState, setDshState] = useState<DshPetState | null>(null);
   const showDshSettings = previewTarget?.kind === 'dsh';
+  const [openedDsh, setOpenedDsh] = useState(false);
+  useEffect(() => { if (showDshSettings) setOpenedDsh(true); }, [showDshSettings]);
   useEffect(() => {
     if (request) setPreviewTarget(request.target);
   }, [request]);
@@ -148,7 +150,9 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
 
   useEffect(() => {
     if (!autoRotatePreview || showDshSettings) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const timer = window.setInterval(() => {
+      if (document.hidden || motion.matches) return;
       setPreviewState(current => {
         const index = PREVIEW_STATES.findIndex(item => item.id === current);
         return PREVIEW_STATES[(index + 1) % PREVIEW_STATES.length]!.id;
@@ -291,7 +295,7 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
       </div>
       {feedbackFor('remove', 'restore-builtins')}
 
-      {/* Keep both editors mounted so changing the selected tile preserves drafts. */}
+      {/* Keep opened editors mounted so switching pets preserves drafts. */}
       <div hidden={showDshSettings} className="mt-4 border-t border-default-200 pt-4 dark:border-default-100/20">
       {!state ? (
         error ? <p role="alert" className="text-xs text-danger">{t(error.key, error.options)}</p> : <p role="status" className="text-xs text-muted">{t('desktop.pet.loading')}</p>
@@ -332,7 +336,7 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
       </>}
       </div>
       <div hidden={!showDshSettings} className="mt-4 border-t border-default-200 pt-4 dark:border-default-100/20">
-        <DshPetSettingsCard active={showDshSettings} headerAction={selectionAction({ kind: 'dsh' })} />
+        {(showDshSettings || openedDsh) && <DshPetSettingsCard active={showDshSettings} headerAction={selectionAction({ kind: 'dsh' })} />}
       </div>
 
       <div className="mt-5 border-t border-default-200 pt-4 dark:border-default-100/20">

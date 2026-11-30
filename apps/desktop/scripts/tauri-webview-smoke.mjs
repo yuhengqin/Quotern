@@ -181,6 +181,35 @@ try {
   const [timings]=await Promise.all([requests,interaction()]);
   assert.deepEqual(timings.status,Array(12).fill(200));assert.equal(timings.syncOk,true);assert.ok(timings.frames>0);
 
+  const projectsButton = `[...document.querySelectorAll('button')].find(button => button.textContent.includes('300') && button.closest('[role=region]')?.querySelector('.sr-only ol'))`;
+  await until(() => client.evaluate(`Boolean(${projectsButton})`), '300-project ranking');
+  assert.equal(await client.evaluate(`(${projectsButton}).closest('[role=region]').querySelector('.sr-only ol').children.length`), 5);
+  await client.evaluate(`(${projectsButton}).focus(); true`);
+  await client.key('Enter');
+  await until(() => client.evaluate(`document.querySelector('[role=dialog] .sr-only ol')?.children.length === 300`), 'all project descriptions available by keyboard');
+  await client.key('Escape');
+  await until(() => client.evaluate(`document.activeElement === (${projectsButton})`), 'project dialog restores focus');
+
+  await client.evaluate('window.scrollTo({top:0,behavior:"instant"});true');
+  const sampleWarmFrames = client.evaluate(`(async () => {
+    const samples = [];
+    let last = await new Promise(requestAnimationFrame);
+    while (samples.length < 100) {
+      const now = await new Promise(requestAnimationFrame);
+      samples.push(now - last);
+      last = now;
+    }
+    samples.sort((a,b) => a-b);
+    return { medianMs: samples[49], p95Ms: samples[94], maxMs: samples[99], over50ms: samples.filter(value => value > 50).length };
+  })()`);
+  await client.evaluate(`document.querySelector(${JSON.stringify(settings)}).focus();true`);
+  await client.key('Enter');
+  await until(() => client.evaluate('Boolean(document.querySelector("[role=dialog]"))'), 'settled settings opened by keyboard');
+  await client.key('Escape');
+  await until(() => client.evaluate('!document.querySelector("[role=dialog]")'), 'settled settings closed');
+  const warmFrames = await sampleWarmFrames;
+  console.log(JSON.stringify({ warmSettingsFrames: warmFrames }));
+
   const costHelp = '[aria-label="预估费用说明"]';
   const pricingLink = '.help-popup a[target="_blank"][href*="/pricing"]';
   await client.evaluate('window.tud.setLocalePreference("zh-CN")');

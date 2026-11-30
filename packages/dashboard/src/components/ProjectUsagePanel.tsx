@@ -128,7 +128,7 @@ export function ProjectUsagePanel({
                 {t('usage.common.viewAllCount', { count: chart.rows.length })}
               </Button>
             ) : null}
-            <AccessibleProjectDetails rows={chart.rows} series={chart.series} />
+            <AccessibleProjectDetails rows={visibleRows} series={chart.series} />
           </div>
         )}
       </Card.Content>
@@ -149,6 +149,7 @@ export function ProjectUsagePanel({
                     rows={chart.rows}
                     series={chart.series}
                   />
+                  <AccessibleProjectDetails rows={chart.rows} series={chart.series} />
                 </div>
               </Modal.Body>
             </Modal.Dialog>

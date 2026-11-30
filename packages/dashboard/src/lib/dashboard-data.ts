@@ -5,14 +5,10 @@ import { previousRollingRange, type DashboardDateRange } from 'quotern-core/dash
 import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import { localDateAndHour } from 'quotern-core/timezone';
 import { emptyDashboardData } from './dashboard-mock-data.ts';
-import { parseDailyModelKey } from 'quotern-core/daily-model-key';
-import { normalizeProjectName } from 'quotern-core/project-label';
 import { addLocalDays } from 'quotern-core/timezone';
 import type {
   DailyUsageRow,
   HourlyUsageRow,
-  ModelBreakdownRow,
-  ProjectBreakdownRow,
   UsageDataset,
 } from './api.ts';
 import {
@@ -22,8 +18,6 @@ import {
   buildToolModelUsage,
   dashboardMockData,
   type DashboardDailyUsageRow,
-  type DashboardDistributionRow,
-  type DashboardDistributions,
   type DashboardMetricTrends,
   type DashboardMockData,
   type DashboardUsageSummary,
@@ -33,57 +27,7 @@ import {
   localDateNow,
   localHourNow,
 } from './stats-timezone.ts';
-import { buildSummaryFromRange } from './time-range.ts';
-
-const CHART_COLORS = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-  'var(--chart-6)',
-  'var(--chart-7)',
-  'var(--chart-8)',
-] as const;
-
-const SOURCE_LABELS: Record<string, string> = {
-  claude: 'claude-code',
-  codex: 'codex',
-  cursor: 'cursor',
-  qoder: 'qoder',
-  trae: 'trae',
-  gemini: 'gemini',
-  opencode: 'opencode',
-  deveco: 'deveco',
-  'codearts-agent': 'codearts-agent',
-  copilot: 'copilot',
-  antigravity: 'antigravity',
-  openclaw: 'openclaw',
-  autoclaw: 'autoclaw',
-  hermes: 'hermes',
-  zcode: 'zcode',
-  dsh: 'dsh',
-  pi: 'pi',
-  'pi-desktop': 'pi-desktop',
-  kimi: 'kimi',
-  roocode: 'roocode',
-  droid: 'droid',
-  kiro: 'kiro',
-  cline: 'cline',
-  amp: 'amp',
-  qwen: 'qwen-code',
-  codebuddy: 'codebuddy',
-  workbuddy: 'workbuddy',
-  grok: 'grok',
-  mimo: 'mimo',
-  'every-code': 'every-code',
-  omp: 'omp',
-  'kilo-cli': 'kilo-cli',
-  kilocode: 'kilocode',
-  goose: 'goose',
-  zed: 'zed',
-  warp: 'warp',
-};
+import { buildDistributions, buildSummaryFromRange, projectDailyBreakdown } from './dashboard-breakdown.ts';
 
 /**
  * Project the root usage-page dataset into the richer visual Dashboard model.
@@ -148,6 +92,7 @@ export function buildDashboardDataFromDataset(
     selectedApiDays,
     selectedModels,
     dataset.syncStatus?.statsSince || dataset.summary.statsSince,
+    today,
     {
       tokens: dataset.summary.todayTokens,
       costUsd: dataset.summary.todayCostUsd,
@@ -232,10 +177,9 @@ export function projectDashboardForDate(
     existingDaily ??
     normalizeDailyRow(dayApi, data.heatmapDailyUsage.length);
 
-  const sourceFallback = buildModelSourceFallback(data.modelRows);
-  const modelRows = buildModelRowsFromDailyModels(dayApi, sourceFallback);
-  const projectRows = buildProjectRowsFromDaily(dayApi, sourceFallback);
-  const rangeSummary = buildSummaryFromRange([dayApi], modelRows, '');
+  const { modelRows, projectRows } = projectDailyBreakdown(dayApi, data.modelRows);
+  const today = localDateNow();
+  const rangeSummary = buildSummaryFromRange([dayApi], modelRows, '', today);
   // Daily payloads contain source evidence but only token totals per model.
   // Never reuse the range's model breakdown for a single-day projection.
   const daySources = new Map(dayApi.sources?.map((row) => [row.source, row]));
@@ -249,7 +193,6 @@ export function projectDashboardForDate(
     };
   });
   const summary = aggregateDailyRows([dailyRow]);
-  const today = localDateNow();
   const upToHour = date === today ? localHourNow() : undefined;
   const dayHourlyUsage = buildFilledHourlyForDate(
     data.hourlyApiRows,
@@ -281,124 +224,6 @@ export function projectDashboardForDate(
       summary.totalTokens,
     ),
   };
-}
-
-function buildModelSourceFallback(
-  modelRows: ModelBreakdownRow[],
-): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const row of modelRows) {
-    if (!map.has(row.model)) map.set(row.model, row.source);
-  }
-  return map;
-}
-
-function buildModelRowsFromDailyModels(
-  day: DailyUsageRow,
-  sourceFallback: Map<string, string>,
-): ModelBreakdownRow[] {
-  const entries = Object.entries(day.models ?? {}).filter(
-    ([, tokens]) => tokens > 0,
-  );
-  if (entries.length === 0) return [];
-
-  const tokenTotal = entries.reduce((sum, [, tokens]) => sum + tokens, 0);
-  const costs = allocateDecimal(
-    day.costUsd,
-    entries.map(([, tokens]) => tokens),
-  );
-
-  return entries
-    .map(([key, tokens], index) => {
-      const parsed = parseDailyModelKey(key);
-      const source =
-        parsed.source ?? sourceFallback.get(parsed.model) ?? 'unknown';
-      return {
-        model: parsed.model,
-        source,
-        tokens,
-        costUsd: costs[index] ?? 0,
-        pct:
-          tokenTotal > 0
-            ? Math.round((tokens / tokenTotal) * 1000) / 10
-            : 0,
-      };
-    })
-    .sort((a, b) => b.tokens - a.tokens);
-}
-
-/** Rebuild project breakdown from a daily row's compact projects map. */
-function buildProjectRowsFromDaily(
-  day: DailyUsageRow,
-  sourceFallback: Map<string, string>,
-): ProjectBreakdownRow[] {
-  const collapsed = new Map<
-    string,
-    { project: string; tokens: number; models: Record<string, number> }
-  >();
-  for (const row of day.projects ?? []) {
-    if (row.tokens <= 0) continue;
-    const project = normalizeProjectName(row.project);
-    const current = collapsed.get(project) ?? {
-      project,
-      tokens: 0,
-      models: {},
-    };
-    current.tokens += row.tokens;
-    for (const [key, tokens] of Object.entries(row.models ?? {})) {
-      if (tokens <= 0) continue;
-      current.models[key] = (current.models[key] ?? 0) + tokens;
-    }
-    collapsed.set(project, current);
-  }
-  const projects = Array.from(collapsed.values());
-  if (projects.length === 0) return [];
-
-  const dayTokenTotal = projects.reduce((sum, row) => sum + row.tokens, 0);
-  const projectCosts = allocateDecimal(
-    day.costUsd,
-    projects.map((row) => row.tokens),
-  );
-
-  return projects
-    .map((project, projectIndex) => {
-      const modelEntries = Object.entries(project.models ?? {}).filter(
-        ([, tokens]) => tokens > 0,
-      );
-      const modelCosts = allocateDecimal(
-        projectCosts[projectIndex] ?? 0,
-        modelEntries.map(([, tokens]) => tokens),
-      );
-      const models = modelEntries
-        .map(([key, tokens], index) => {
-          const parsed = parseDailyModelKey(key);
-          const source =
-            parsed.source ?? sourceFallback.get(parsed.model) ?? 'unknown';
-          return {
-            model: parsed.model,
-            source,
-            tokens,
-            costUsd: modelCosts[index] ?? 0,
-            pct:
-              project.tokens > 0
-                ? Math.round((tokens / project.tokens) * 1000) / 10
-                : 0,
-          };
-        })
-        .sort((a, b) => b.tokens - a.tokens);
-
-      return {
-        project: project.project,
-        tokens: project.tokens,
-        costUsd: projectCosts[projectIndex] ?? 0,
-        pct:
-          dayTokenTotal > 0
-            ? Math.round((project.tokens / dayTokenTotal) * 1000) / 10
-            : 0,
-        models,
-      };
-    })
-    .sort((a, b) => b.tokens - a.tokens);
 }
 
 function normalizeDailyRow(
@@ -658,152 +483,9 @@ function buildMetricTrend(
   };
 }
 
-function collapseProjectDistribution(
-  projects: ProjectBreakdownRow[],
-): Array<{ label: string; tokens: number; costUsd: number }> {
-  const byName = new Map<
-    string,
-    { label: string; tokens: number; costUsd: number }
-  >();
-  for (const row of projects) {
-    const name = normalizeProjectName(row.project);
-    const label = name === 'unknown' ? '未知项目' : name;
-    const current = byName.get(name) ?? { label, tokens: 0, costUsd: 0 };
-    current.tokens += row.tokens;
-    current.costUsd += row.costUsd;
-    byName.set(name, current);
-  }
-  return Array.from(byName.values());
-}
-
-function buildDistributions(
-  sources: UsageDataset['summary']['bySource'],
-  models: ModelBreakdownRow[],
-  projects: ProjectBreakdownRow[],
-  summary: DashboardUsageSummary,
-): DashboardDistributions {
-  const toolRows = sources.map((source) => ({
-    label: SOURCE_LABELS[source.source] ?? source.source,
-    tokens: source.tokens,
-    costUsd: source.costUsd,
-  }));
-  const modelGroups = new Map<
-    string,
-    { label: string; tokens: number; costUsd: number }
-  >();
-
-  for (const row of models) {
-    const current = modelGroups.get(row.model) ?? {
-      label: row.model,
-      tokens: 0,
-      costUsd: 0,
-    };
-    current.tokens += row.tokens;
-    current.costUsd += row.costUsd;
-    modelGroups.set(row.model, current);
-  }
-
-  return {
-    tools:
-      toolRows.length > 0
-        ? normalizeDistribution(toolRows, summary, 6)
-        : [],
-    models:
-      modelGroups.size > 0
-        ? normalizeDistribution([...modelGroups.values()], summary, 6)
-        : [],
-    terminals: [],
-    projects:
-      projects.length > 0
-        ? normalizeDistribution(
-            collapseProjectDistribution(projects),
-            summary,
-            6,
-          )
-        : [],
-  };
-}
-
-function normalizeDistribution(
-  rows: Array<{ label: string; tokens: number; costUsd: number }>,
-  summary: DashboardUsageSummary,
-  limit = 8,
-): DashboardDistributionRow[] {
-  const sorted = rows
-    .filter((row) => row.tokens > 0)
-    .sort((a, b) => b.tokens - a.tokens);
-  const visible = sorted.slice(0, limit);
-  const overflow = sorted.slice(limit);
-  if (overflow.length > 0) {
-    visible.push({
-      label: '其他',
-      tokens: overflow.reduce((total, row) => total + row.tokens, 0),
-      costUsd: overflow.reduce((total, row) => total + row.costUsd, 0),
-    });
-  }
-
-  const tokenValues = allocateInteger(
-    summary.totalTokens,
-    visible.map((row) => row.tokens),
-  );
-  const costValues = allocateDecimal(
-    summary.totalCostUsd,
-    visible.map((row) => row.costUsd || row.tokens),
-  );
-  const durationValues = allocateInteger(
-    summary.totalDurationMinutes,
-    visible.map((row) => row.tokens),
-  );
-
-  return visible.map((row, index) => ({
-    id: slugify(row.label) || `item-${index}`,
-    label: row.label,
-    color: CHART_COLORS[index % CHART_COLORS.length],
-    tokens: tokenValues[index] ?? 0,
-    costUsd: costValues[index] ?? 0,
-    durationMinutes: durationValues[index] ?? 0,
-  }));
-}
-
-function allocateInteger(total: number, weights: number[]): number[] {
-  if (weights.length === 0) return [];
-  const safeTotal = Math.max(0, Math.round(total));
-  const weightTotal = weights.reduce(
-    (sum, value) => sum + Math.max(0, value),
-    0,
-  );
-  if (weightTotal <= 0) return weights.map(() => 0);
-
-  const exact = weights.map(
-    (weight) => (Math.max(0, weight) / weightTotal) * safeTotal,
-  );
-  const values = exact.map(Math.floor);
-  let remainder = safeTotal - values.reduce((sum, value) => sum + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
-    .sort((a, b) => b.fraction - a.fraction);
-
-  for (let index = 0; index < remainder; index += 1) {
-    const target = order[index % order.length];
-    values[target.index] += 1;
-  }
-
-  return values;
-}
-
-function allocateDecimal(total: number, weights: number[]): number[] {
-  return allocateInteger(Math.round(total * 100), weights).map(
-    (value) => value / 100,
-  );
-}
-
 function formatDateLabel(value: string) {
   const [, month = '', day = ''] = value.slice(0, 10).split('-');
   return `${Number(month)}/${Number(day)}`;
-}
-
-function slugify(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
 function roundCostPrecision(value: number) {

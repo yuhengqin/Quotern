@@ -3,7 +3,7 @@ import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { mergeCompleteLocalMetrics, mergeRequestCount, mergeKnownRequestCount } from './local-metric-details.ts';
 import { addLocalDays } from 'quotern-core/timezone';
-import { chartColor } from './chart-data.ts';
+import { buildModelSourceFallback, chartColor } from './chart-data.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
 import { previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import type {
@@ -32,16 +32,6 @@ export function collectPlatformSources(
     sources.push(row.source);
   }
   return sources;
-}
-
-export function buildModelSourceFallback(
-  modelRows: ModelBreakdownRow[],
-): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const row of modelRows) {
-    if (!map.has(row.model)) map.set(row.model, row.source);
-  }
-  return map;
 }
 
 export function resolveActiveKeys(

@@ -1,3 +1,4 @@
+import { chartColor } from './chart-data.ts';
 import { DASHBOARD_WEEKDAYS, DASHBOARD_HOURS, weekdayForDate, type DashboardHourlyUsageRow } from './dashboard-hourly.ts';
 import { normalizeProjectName } from 'quotern-core/project-label';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -23,17 +24,6 @@ function formatSampleDateLabel(isoDate: string): string {
   const [, month = '', day = ''] = isoDate.split('-');
   return `${Number(month)}/${Number(day)}`;
 }
-
-const DISTRIBUTION_COLORS = [
-  'var(--chart-1)',
-  'var(--chart-2)',
-  'var(--chart-3)',
-  'var(--chart-4)',
-  'var(--chart-5)',
-  'var(--chart-6)',
-  'var(--chart-7)',
-  'var(--chart-8)',
-] as const;
 
 /**
  * Compact deterministic profiles for the offline mock-data preview
@@ -893,7 +883,7 @@ function aggregateDistribution(
     .map(([label, values], index) => ({
       id: slugify(label),
       label,
-      color: DISTRIBUTION_COLORS[index % DISTRIBUTION_COLORS.length],
+      color: chartColor(index),
       tokens: values.tokens,
       costUsd: roundCurrency(values.costUsd),
       durationMinutes: values.durationMinutes,

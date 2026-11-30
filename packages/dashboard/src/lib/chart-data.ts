@@ -28,6 +28,17 @@ import type {
   DashboardToolUsageRow,
 } from './dashboard-mock-data';
 
+/** Older daily records without a source retain the first matching breakdown row. */
+export function buildModelSourceFallback(
+  modelRows: ModelBreakdownRow[],
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const row of modelRows) {
+    if (!map.has(row.model)) map.set(row.model, row.source);
+  }
+  return map;
+}
+
 const CHART_VAR_PREFIX = 'var(--chart-';
 const CHART_COLOR_COUNT = 8;
 

@@ -260,6 +260,26 @@ test('projectDashboardForDate builds project usage from that day projects', () =
   );
 });
 
+test('daily breakdown preserves legacy model ownership, cent allocation and overflow', () => {
+  const date = localDateNow();
+  const models: Record<string, number> = { legacy: 1, orphan: 1 };
+  for (let i = 0; i < 6; i++) models[dailyModelKey('claude', 'm' + i)] = 1;
+  const dataset = datasetWithDays([{ date, models, tokens: 8, costUsd: 0.03 }], {
+    modelRows: [
+      { source: 'qwen', model: 'legacy', tokens: 1, costUsd: 0, pct: 1 },
+      { source: 'codex', model: 'legacy', tokens: 99, costUsd: 0, pct: 99 },
+    ],
+  });
+  const day = projectDashboardForDate(buildDashboardDataFromDataset(dataset, 1), date);
+  assert.deepEqual(day.modelRows.map(row => row.source), ['qwen', 'unknown', ...Array(6).fill('claude')]);
+  assert.deepEqual(day.modelRows.map(row => Math.round(row.costUsd * 100)), [1, 1, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(day.distributions.tools.map(row => row.label), ['claude-code', 'qwen-code', 'unknown']);
+  assert.equal(day.distributions.models.length, 7);
+  assert.equal(day.distributions.models.at(-1)?.label, '其他');
+  assert.equal(day.distributions.models.at(-1)?.tokens, 2);
+  assert.equal(day.distributions.models.reduce((total, row) => total + Math.round(row.costUsd * 100), 0), 3);
+});
+
 test('project usage decodes URI-encoded cwd and merges with folder name', () => {
   const today = localDateNow();
   const yesterday = addLocalDays(today, -1);

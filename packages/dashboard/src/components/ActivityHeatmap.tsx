@@ -30,7 +30,7 @@ import {
 } from '../lib/activity-heatmap';
 import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
-import { buildModelSourceMap } from '../lib/chart-data';
+import { buildModelSourceFallback, buildModelSourceMap } from '../lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '../lib/format';
 import {
@@ -38,7 +38,6 @@ import {
   sourceLabel,
 } from '../lib/tokens';
 import {
-  buildModelSourceFallback,
   collectPlatformSources,
   computeModelRowsShare,
   filterDayModelsBySources,

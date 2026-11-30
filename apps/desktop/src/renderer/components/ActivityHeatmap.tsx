@@ -27,7 +27,7 @@ import {
 } from '../../../../../packages/dashboard/src/lib/activity-heatmap';
 import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
-import { buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
+import { buildModelSourceFallback, buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '../../../../../packages/dashboard/src/lib/format';
 import {
@@ -35,7 +35,6 @@ import {
   sourceLabel,
 } from '../../../../../packages/dashboard/src/lib/tokens';
 import {
-  buildModelSourceFallback,
   collectPlatformSources,
   computeModelRowsShare,
   filterDayModelsBySources,

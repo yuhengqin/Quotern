@@ -1,3 +1,5 @@
+import { buildSummaryFromRange } from '../lib/dashboard-breakdown';
+import { localDateNow } from '../lib/stats-timezone';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, Chip } from '@heroui/react';
 import { ActionRail } from '../components/ActionRail';
@@ -25,7 +27,6 @@ import {
   type UsageSummary,
 } from '../lib/api';
 import {
-  buildSummaryFromRange,
   daysForRange,
   formatRangeLabel,
   type TimeRangeKey,
@@ -76,7 +77,7 @@ export function App() {
       } = await fetchUsageDataset(rangeDays);
       const statsSince = st?.statsSince ?? s?.statsSince ?? '';
 
-      const rangeSummary = buildSummaryFromRange(days, modelList, statsSince, {
+      const rangeSummary = buildSummaryFromRange(days, modelList, statsSince, localDateNow(), {
         tokens: s?.todayTokens ?? 0,
         costUsd: s?.todayCostUsd ?? 0,
       });

@@ -1,9 +1,9 @@
+import type { DashboardUsageSummary } from '../lib/dashboard-model.ts';
 import type { CSSProperties, Ref } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import quoternQrLogoUrl from '../assets/quotern-qr-logo.svg?url&inline';
-import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
 import { formatTokens, formatUsd } from '../lib/format';
 import { SHARE_CARD_FONT_FAMILY, SHARE_CARD_MONO_FONT_FAMILY } from '../lib/share-card-image';
 import { sourceLabel } from '../lib/tokens';

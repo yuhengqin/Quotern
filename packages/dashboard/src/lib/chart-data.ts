@@ -1,3 +1,4 @@
+import type { DashboardProjectUsageRow, DashboardToolUsageRow } from './dashboard-model.ts';
 /**
  * Data transformers that turn raw API rows into the shape used by the
  * dashboard's Recharts primitives.
@@ -23,10 +24,6 @@ import type {
   ModelBreakdownRow,
 } from './api';
 import type { ChartConfig } from '../components/ChartPrimitives';
-import type {
-  DashboardProjectUsageRow,
-  DashboardToolUsageRow,
-} from './dashboard-mock-data';
 
 /** Older daily records without a source retain the first matching breakdown row. */
 export function buildModelSourceFallback(

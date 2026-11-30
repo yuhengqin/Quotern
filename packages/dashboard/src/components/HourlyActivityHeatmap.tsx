@@ -1,3 +1,4 @@
+import type { DashboardChartMetric } from '../lib/dashboard-model.ts';
 import { DASHBOARD_HOURS, DASHBOARD_WEEKDAYS, type DashboardHourlyUsageRow } from '../lib/dashboard-hourly.ts';
 import { useMemo, useState } from 'react';
 import {
@@ -9,9 +10,6 @@ import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SupportedLocale } from 'quotern-i18n';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
-import {
-  type DashboardChartMetric,
-} from '@/lib/dashboard-mock-data';
 import { formatDashboardMetric } from '@/lib/dashboard-metric-format';
 
 const INNER_PADDING = 0.12;

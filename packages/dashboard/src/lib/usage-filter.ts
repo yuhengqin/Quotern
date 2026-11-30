@@ -1,3 +1,11 @@
+import type {
+  DashboardDailyUsageRow,
+  DashboardDistributionRow,
+  DashboardMetricTrends,
+  DashboardProjectUsageRow,
+  DashboardToolUsageRow,
+  DashboardUsageSummary,
+} from './dashboard-model.ts';
 import { type DashboardHourlyUsageRow, buildFilledHourlyForDate, buildRollingHourlyRows } from './dashboard-hourly.ts';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
@@ -6,14 +14,6 @@ import { addLocalDays } from 'quotern-core/timezone';
 import { buildModelSourceFallback, chartColor } from './chart-data.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
 import { previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import type {
-  DashboardDailyUsageRow,
-  DashboardDistributionRow,
-  DashboardMetricTrends,
-  DashboardProjectUsageRow,
-  DashboardToolUsageRow,
-  DashboardUsageSummary,
-} from './dashboard-mock-data.ts';
 import { sourceLabel } from './tokens.ts';
 
 /** Collect platform keys with usage, preferring tool-panel order. */

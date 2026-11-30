@@ -1,3 +1,4 @@
+import type { DashboardUsageSummary } from '../lib/dashboard-model.ts';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { ChevronLeft, ChevronRight, Crop, ImagePlus, Trash2 } from 'lucide-react';
@@ -10,7 +11,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
 import { ShareCardArtwork, type SharePosterDetails, type ShareCardTheme } from './SharePosterArtwork';
 import { shareDimensions, type ShareAspect, type ShareCostEvidence } from '../lib/share-presentation';
 

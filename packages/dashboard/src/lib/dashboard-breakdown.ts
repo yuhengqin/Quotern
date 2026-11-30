@@ -1,10 +1,10 @@
+import type { DashboardDistributionRow, DashboardDistributions, DashboardUsageSummary } from './dashboard-model.ts';
 import type { DailyUsageRow, ModelBreakdownRow, ProjectBreakdownRow, SourceUsageRow, UsageSummary } from 'quotern-core';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { normalizeProjectName } from 'quotern-core/project-label';
 import { buildModelSourceFallback, chartColor } from './chart-data.ts';
 import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
-import type { DashboardDistributionRow, DashboardDistributions, DashboardUsageSummary } from './dashboard-mock-data.ts';
 
 const sourceLabels = new Map([['claude', 'claude-code'], ['qwen', 'qwen-code']]);
 

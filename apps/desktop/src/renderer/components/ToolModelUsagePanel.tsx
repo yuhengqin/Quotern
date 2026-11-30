@@ -1,3 +1,4 @@
+import type { DashboardToolUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
@@ -5,7 +6,6 @@ import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '../../../../../packages/dashboard/src/components/ChartPrimitives';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import {
   buildToolModelStackedChart,
   type ToolModelChartSegment,

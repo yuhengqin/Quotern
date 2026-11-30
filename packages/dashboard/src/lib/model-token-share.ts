@@ -1,4 +1,4 @@
-import type { DashboardDistributionMetric, DashboardDistributionRow } from './dashboard-mock-data.ts';
+import type { DashboardDistributionMetric, DashboardDistributionRow } from './dashboard-model.ts';
 
 export type ModelShareRow = DashboardDistributionRow & { value: number };
 export type ModelShareItem = ModelShareRow & {

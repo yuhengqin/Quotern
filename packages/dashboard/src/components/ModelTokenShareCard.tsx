@@ -1,9 +1,9 @@
+import type { DashboardDistributionMetric, DashboardDistributionRow } from '../lib/dashboard-model.ts';
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Modal } from '@heroui/react';
 import { UNSAFE_PortalProvider } from 'react-aria/PortalProvider';
 import { useTranslation } from 'quotern-i18n/react';
 import { normalizeLocale } from 'quotern-i18n';
-import type { DashboardDistributionMetric, DashboardDistributionRow } from '../lib/dashboard-mock-data';
 import { buildModelRibbonGeometry, buildModelTokenShare, type ModelRibbonRow } from '../lib/model-token-share';
 import { formatDashboardMetric } from '../lib/dashboard-metric-format';
 import { formatTokens, formatUsd } from '../lib/format';

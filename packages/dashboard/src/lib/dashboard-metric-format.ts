@@ -1,4 +1,4 @@
-import type { DashboardChartMetric } from '@/lib/dashboard-mock-data';
+import type { DashboardChartMetric } from './dashboard-model.ts';
 import { formatTokens, formatUsd } from './format.ts';
 import { translate, type SupportedLocale } from 'quotern-i18n';
 

@@ -1,150 +1,17 @@
-import { DASHBOARD_WEEKDAYS, type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
+import type {
+  DashboardDailyUsageRow,
+  DashboardData,
+  DashboardMetricChanges,
+  DashboardProjectUsageRow,
+  DashboardToolUsageInput,
+  DashboardToolUsageRow,
+} from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { normalizeProjectName } from 'quotern-core/project-label';
-import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
-import { mergeCompleteLocalMetrics, mergeRequestCount, mergeKnownRequestCount } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
-import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
-
-export type DashboardChartMetric = 'tokens' | 'cost' | 'duration';
-export type DashboardDistributionMetric = Exclude<DashboardChartMetric, 'duration'>;
-
-export interface DashboardDailyUsageRow {
-  day: (typeof DASHBOARD_WEEKDAYS)[number];
-  date: string;
-  dateLabel: string;
-  inputTokens: number;
-  cachedInputTokens: number;
-  cacheCreationInputTokens: number;
-  uncachedInputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  costUsd: number;
-  unpricedTokens?: number;
-  durationMinutes: number;
-  /** From API `localMetrics.requestCount`; null when incomplete. */
-  requestCount?: number | null;
-  /** Sum of known request evidence even when the total is incomplete. */
-  knownRequestCount?: number;
-}
-
-export interface DashboardUsageSummary {
-  inputTokens: number;
-  outputTokens: number;
-  cachedInputTokens: number;
-  cacheCreationInputTokens: number;
-  totalTokens: number;
-  totalCostUsd: number;
-  totalDurationMinutes: number;
-  /** Aggregated local request count; null when any part is incomplete. */
-  requestCount?: number | null;
-  /** Sum of known request evidence even when the total is incomplete. */
-  knownRequestCount?: number;
-}
-
-export interface DashboardMetricChanges {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  totalCostUsd: number;
-}
-
-export interface DashboardMetricTrend {
-  changePct: number;
-  changeValue: number;
-}
-
-export interface DashboardMetricTrends {
-  inputTokens: DashboardMetricTrend | null;
-  outputTokens: DashboardMetricTrend | null;
-  totalTokens: DashboardMetricTrend | null;
-  totalCostUsd: DashboardMetricTrend | null;
-}
-
-export interface DashboardDistributionRow {
-  localMetrics?: LocalUsageMetrics;
-  id: string;
-  label: string;
-  color: string;
-  tokens: number;
-  costUsd: number;
-  durationMinutes: number;
-}
-
-export interface DashboardDistributions {
-  terminals: DashboardDistributionRow[];
-  tools: DashboardDistributionRow[];
-  models: DashboardDistributionRow[];
-  projects: DashboardDistributionRow[];
-}
-
-export interface DashboardModelUsageRow {
-  localMetrics?: LocalUsageMetrics;
-  model: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-}
-
-export interface DashboardProjectModelUsageRow {
-  model: string;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-}
-
-export interface DashboardToolUsageRow {
-  localMetrics?: LocalUsageMetrics;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-  models: DashboardModelUsageRow[];
-}
-
-export interface DashboardProjectUsageRow {
-  project: string;
-  label: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-  models: DashboardProjectModelUsageRow[];
-}
-
-export interface DashboardToolUsageInput {
-  localMetrics?: LocalUsageMetrics;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  models: Array<{ model: string; tokens: number; costUsd: number; localMetrics?: LocalUsageMetrics }>;
-}
-
-export interface DashboardMockData {
-  rollingRange?: DashboardDateRange;
-  rangeDailyApiRows?: DailyUsageRow[];
-  availableFromTime?: string;
-  rangeHourlyApiRows?: HourlyUsageRow[];
-  previousHourlyApiRows?: HourlyUsageRow[];
-  /** Earliest calendar date covered by collection, for complete comparisons. */
-  availableFromDate?: string;
-  hourlyUsage: DashboardHourlyUsageRow[];
-  rangeDailyUsage: DashboardDailyUsageRow[];
-  heatmapDailyUsage: DashboardDailyUsageRow[];
-  heatmapDays: DailyUsageRow[];
-  modelRows: ModelBreakdownRow[];
-  /** Sparse API hourly rows (Asia/Shanghai) for date-scoped projection. */
-  hourlyApiRows: HourlyUsageRow[];
-  todayHourlyUsage: DashboardHourlyUsageRow[];
-  dailyUsage: DashboardDailyUsageRow[];
-  summary: DashboardUsageSummary;
-  changes: DashboardMetricChanges;
-  distributions: DashboardDistributions;
-  toolModelUsage: DashboardToolUsageRow[];
-  projectModelUsage: DashboardProjectUsageRow[];
-}
+import { mergeCompleteLocalMetrics } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 
 /** Empty state used while server data is loading or unavailable. */
-export const emptyDashboardData: DashboardMockData = {
+export const emptyDashboardData: DashboardData = {
   hourlyUsage: [],
   rangeDailyUsage: [],
   heatmapDailyUsage: [],
@@ -273,35 +140,6 @@ export function buildProjectModelUsage(
         .sort((a, b) => b.tokens - a.tokens),
     }))
     .sort((a, b) => b.tokens - a.tokens);
-}
-
-export function aggregateUsage(rows: Array<Pick<DashboardHourlyUsageRow, 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'totalTokens' | 'costUsd' | 'durationMinutes'> & { requestCount?: number | null; knownRequestCount?: number }>): DashboardUsageSummary {
-  return rows.reduce<DashboardUsageSummary>((total, row) => ({
-    inputTokens: total.inputTokens + row.inputTokens,
-    outputTokens: total.outputTokens + row.outputTokens,
-    cachedInputTokens: total.cachedInputTokens + (row.cachedInputTokens ?? 0),
-    cacheCreationInputTokens: total.cacheCreationInputTokens,
-    totalTokens: total.totalTokens + row.totalTokens,
-    totalCostUsd: total.totalCostUsd + row.costUsd,
-    totalDurationMinutes: total.totalDurationMinutes + row.durationMinutes,
-    requestCount: mergeRequestCount(total.requestCount, row.requestCount),
-    knownRequestCount: mergeKnownRequestCount(
-      total.knownRequestCount,
-      row.knownRequestCount,
-    ),
-  }), {
-    inputTokens: 0,
-    outputTokens: 0,
-    cachedInputTokens: 0,
-    cacheCreationInputTokens: 0,
-    totalTokens: 0,
-    totalCostUsd: 0,
-    totalDurationMinutes: 0,
-  });
-}
-
-export function toHeatmapDaysFromDashboard(rows: DashboardDailyUsageRow[]): DailyUsageRow[] {
-  return rows.map((row) => ({ date: row.date, tokens: row.totalTokens, costUsd: row.costUsd, models: {} }));
 }
 
 export function buildMetricChanges(rows: DashboardDailyUsageRow[]): DashboardMetricChanges {

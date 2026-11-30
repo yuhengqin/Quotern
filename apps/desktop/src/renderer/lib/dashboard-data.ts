@@ -1,3 +1,4 @@
+import type { DashboardDailyUsageRow, DashboardData, DashboardUsageSummary } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { buildRollingHourlyRows, buildFilledHourlyForDate, weekdayForDate, parseUtcDate, type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
 import { mergeRequestCount, mergeKnownRequestCount } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 import { addLocalDays } from 'quotern-core/timezone';
@@ -12,9 +13,6 @@ import {
   buildMetricChanges,
   buildProjectModelUsage,
   buildToolModelUsage,
-  type DashboardDailyUsageRow,
-  type DashboardMockData,
-  type DashboardUsageSummary,
   emptyDashboardData,
 } from './dashboard-mock-data.js';
 import {
@@ -45,9 +43,9 @@ export function clipHourlyRowsToNow(
 
 /** Sample/fallback dataset with today's hourly curve clipped to now. */
 export function withClippedTodayHourly(
-  data: DashboardMockData,
+  data: DashboardData,
   now = new Date(),
-): DashboardMockData {
+): DashboardData {
   return {
     ...data,
     todayHourlyUsage: clipHourlyRowsToNow(data.todayHourlyUsage, now),
@@ -58,7 +56,7 @@ export function buildDashboardDataFromDataset(
   dataset: UsageDataset,
   rangeDays: number,
   dateRange?: DashboardDateRange | null,
-): DashboardMockData {
+): DashboardData {
   if (dataset.dailyRows.length === 0) {
     return emptyDashboardData;
   }
@@ -144,9 +142,9 @@ export function buildDashboardDataFromDataset(
  * tool/model panels, and distributions to `date` (YYYY-MM-DD, Asia/Shanghai).
  */
 export function projectDashboardForDate(
-  data: DashboardMockData,
+  data: DashboardData,
   date: string,
-): DashboardMockData {
+): DashboardData {
   const apiDay = data.heatmapDays.find((row) => row.date === date);
   const existingDaily = data.heatmapDailyUsage.find((row) => row.date === date);
   const dayApi: DailyUsageRow = apiDay ?? {

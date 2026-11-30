@@ -1,4 +1,5 @@
-import { emptyDashboardData, type DashboardMockData } from './dashboard-mock-data.ts';
+import type { DashboardData } from './dashboard-model.ts';
+import { emptyDashboardData } from './dashboard-mock-data.ts';
 import type { SharePosterDetails } from '../components/SharePosterArtwork';
 import { buildDashboardDataFromDataset, projectDashboardForDate } from './dashboard-data.ts';
 import type { UsageDataset } from './api.ts';
@@ -14,15 +15,12 @@ export interface ShareFilters {
   dateRange?: DashboardDateRange | null;
 }
 
-/** Desktop omits comparison trends; sharing only needs the common usage fields. */
-export type ShareDashboardData = Omit<DashboardMockData, 'metricTrends'>;
-
 export function buildShareDataFromDataset(
   dataset: UsageDataset,
   rangeDays: number,
-  convert: (dataset: UsageDataset, rangeDays: number, dateRange?: DashboardDateRange | null) => ShareDashboardData = buildDashboardDataFromDataset,
+  convert: (dataset: UsageDataset, rangeDays: number, dateRange?: DashboardDateRange | null) => DashboardData = buildDashboardDataFromDataset,
   dateRange?: DashboardDateRange | null,
-): ShareDashboardData {
+): DashboardData {
   // The browser converter's demo fallback must never fabricate an export.
   return dataset.dailyRows.length > 0 ? convert(dataset, rangeDays, dateRange) : emptyDashboardData;
 }
@@ -42,12 +40,9 @@ export function shareRangeLabel(days: number, locale: SupportedLocale, range?: D
 }
 
 /** Reuse the dashboard's date projection and Agent accounting for every export. */
-export function buildShareSnapshot(data: ShareDashboardData, filters: ShareFilters, locale: SupportedLocale = 'zh-CN') {
+export function buildShareSnapshot(data: DashboardData, filters: ShareFilters, locale: SupportedLocale = 'zh-CN') {
   const { rangeDays, selectedDate } = filters;
-  const view = selectedDate ? projectDashboardForDate({
-    ...data,
-    metricTrends: { inputTokens: null, outputTokens: null, totalTokens: null, totalCostUsd: null },
-  }, selectedDate) : data;
+  const view = selectedDate ? projectDashboardForDate(data, selectedDate) : data;
   const sourceKeys = new Map(view.toolModelUsage.map((tool) => [normalizeSourceId(tool.source), tool.source]));
   const selectedSources = [...new Set(filters.selectedSources.map((source) => (
     sourceKeys.get(normalizeSourceId(source)) ?? normalizeSourceId(source)

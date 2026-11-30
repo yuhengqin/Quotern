@@ -1,3 +1,4 @@
+import type { DashboardToolUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
 import { Xmark } from '@gravity-ui/icons';
@@ -10,7 +11,6 @@ import {
 } from '@heroui/react';
 import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import type { SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
 import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import { DashboardTimeRangeControl } from '../../../../../packages/dashboard/src/components/DashboardTimeRangeControl';

@@ -1,3 +1,4 @@
+import type { DashboardUsageSummary } from '../lib/dashboard-model.ts';
 import { ArrowDownToLine } from '@gravity-ui/icons';
 import { Button, ToastQueue } from '@heroui/react';
 import { Copy } from 'lucide-react';
@@ -5,7 +6,6 @@ import { normalizeLocale, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
 import {
   copyShareCardPng,
   downloadShareCardPng,

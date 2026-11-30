@@ -1,9 +1,10 @@
+import type { DashboardData } from '../lib/dashboard-model.ts';
 import { dashboardNow } from '../lib/demo-runtime.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ensureLocalRange, fetchUsageDataset, isCliBackend } from '@/lib/api';
 import { buildDashboardDataFromDataset } from '@/lib/dashboard-data';
 import { resolveDashboardFetchDays } from 'quotern-core/dashboard-range';
-import { buildShareDataFromDataset, type ShareDashboardData } from '../lib/share-snapshot';
+import { buildShareDataFromDataset } from '../lib/share-snapshot';
 import type { ShareSnapshot } from './ShareSnapshotContext';
 import { dateRangeLookback } from '@/lib/dashboard-date-range';
 import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -12,7 +13,7 @@ import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboa
 export function useShareData(initial: ShareSnapshot | null, rangeDays: number, selectedDate: string | null, dateRange?: DashboardDateRange | null) {
   const key = `${dashboardRangeKey(rangeDays, dateRange)}:${selectedDate ?? ''}`;
   const collectDays = dateRange ? Math.min(365, dateRangeLookback(dateRange) + rangeDays) : rangeDays;
-  const cache = useRef(new Map<string, ShareDashboardData>());
+  const cache = useRef(new Map<string, DashboardData>());
   const ensuredDays = useRef(initial && !initial.loading && !initial.error ? initial.filters.dateRange ? dateRangeLookback(initial.filters.dateRange) : initial.filters.rangeDays : 0);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState(() => {

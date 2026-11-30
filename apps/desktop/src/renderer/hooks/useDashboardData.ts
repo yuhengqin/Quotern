@@ -1,3 +1,4 @@
+import type { DashboardData } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { dashboardRangeCacheKey, dashboardRangeKey, dateRangeLookback, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -9,10 +10,7 @@ import {
   buildDashboardDataFromDataset,
 } from '@/lib/dashboard-data';
 import { resolveDashboardFetchDays } from 'quotern-core/dashboard-range';
-import {
-  emptyDashboardData,
-  type DashboardMockData,
-} from '@/lib/dashboard-mock-data';
+import { emptyDashboardData } from '@/lib/dashboard-mock-data';
 import { stabilizeDashboardData } from '../../../../../packages/dashboard/src/lib/stabilize-dashboard-data';
 import { rememberRangeValue } from 'quotern-core/range-query-cache';
 import { subscribeAutomaticRefresh } from '../../../../../packages/dashboard/src/lib/dashboard-refresh';
@@ -20,7 +18,7 @@ import { subscribeAutomaticRefresh } from '../../../../../packages/dashboard/src
 export type DashboardDataSource = 'api';
 
 interface DashboardDataState {
-  data: DashboardMockData;
+  data: DashboardData;
   source: DashboardDataSource;
   loading: boolean;
   refreshing: boolean;
@@ -31,7 +29,7 @@ interface DashboardDataState {
 
 /** Last successful view per range so tab switches render instantly. */
 interface RangeCacheEntry {
-  data: DashboardMockData;
+  data: DashboardData;
   error: string | null;
 }
 
@@ -70,7 +68,7 @@ export function useDashboardData(
   const cachedHourlyDaysRef = useRef(0);
   const rangeFetchInFlightRef = useRef(false);
   const completedViewRef = useRef<{ scopeKey: string; rangeKey: string; state: DashboardDataState } | null>(null);
-  const dataRef = useRef<DashboardMockData>(emptyDashboardData);
+  const dataRef = useRef<DashboardData>(emptyDashboardData);
   const rangeCacheRef = useRef(new Map<string, RangeCacheEntry>());
   /** `lastSyncAt` seen on the most recent full fetch — poll freshness probe. */
   const lastSeenSyncAtRef = useRef<string | null>(null);
@@ -103,7 +101,7 @@ export function useDashboardData(
     }
     const fetchDays = resolveDashboardFetchDays(rangeDays, selectedDate, new Date(), dateRange);
     const needsEnsure = collectDays > ensuredMaxDaysRef.current;
-    const isEmpty = (data: DashboardMockData) => data === emptyDashboardData;
+    const isEmpty = (data: DashboardData) => data === emptyDashboardData;
     const isRangeDrivenRefresh =
       lastFetchedRangeKeyRef.current != null &&
       lastFetchedRangeKeyRef.current !== rangeKey;

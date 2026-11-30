@@ -1,3 +1,4 @@
+import type { DashboardToolUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import {
   memo,
   useCallback,
@@ -28,7 +29,6 @@ import {
 import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { buildModelSourceFallback, buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
-import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '../../../../../packages/dashboard/src/lib/format';
 import {
   HEATMAP_STOPS_LIGHT,

@@ -1,9 +1,6 @@
+import type { DashboardChartMetric, DashboardDistributionMetric } from '../lib/dashboard-model.ts';
 import { Tabs } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import type {
-  DashboardChartMetric,
-  DashboardDistributionMetric,
-} from '@/lib/dashboard-mock-data';
 
 type MetricKey = DashboardChartMetric | DashboardDistributionMetric;
 

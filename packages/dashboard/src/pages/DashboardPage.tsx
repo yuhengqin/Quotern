@@ -1,3 +1,4 @@
+import type { DashboardMetricTrends } from '../lib/dashboard-model.ts';
 import { startTransition, useEffect, useMemo, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
@@ -37,7 +38,6 @@ import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnSta
 import { localDateNow } from '@/lib/stats-timezone';
 import { isDashboardDateRange } from '@/lib/dashboard-date-range';
 import { dateRangeDays, formatDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import type { DashboardMetricTrends } from '@/lib/dashboard-mock-data';
 import { usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
 import {
   buildVisibleMetricTrends,

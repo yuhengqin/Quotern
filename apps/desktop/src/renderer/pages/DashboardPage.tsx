@@ -1,3 +1,4 @@
+import type { DashboardMetricTrends } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
@@ -34,7 +35,6 @@ import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '../../../../../packages/dashboard/src/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';
 import { dateRangeDays, formatDashboardDateRange, isDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import type { DashboardMetricTrends } from '@/lib/dashboard-mock-data';
 import { usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
 import { useShareSnapshot } from '../../../../../packages/dashboard/src/hooks/ShareSnapshotContext';
 import {

@@ -1,3 +1,4 @@
+import type { DashboardMetricTrend, DashboardMetricTrends, DashboardUsageSummary } from '../lib/dashboard-model.ts';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Card, Chip, Skeleton } from '@heroui/react';
 import { HelpPopover } from '@/components/HelpPopover';
@@ -13,11 +14,6 @@ import {
   type UsageMetricTrendPoint,
 } from 'quotern-core/dashboard-trend';
 import type { DailyUsageRow, ModelBreakdownRow } from '@/lib/api';
-import type {
-  DashboardMetricTrend,
-  DashboardMetricTrends,
-  DashboardUsageSummary,
-} from '@/lib/dashboard-mock-data';
 import {
   formatTokens,
   formatTokensExact,

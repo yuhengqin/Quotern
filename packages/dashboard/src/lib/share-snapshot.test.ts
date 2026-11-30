@@ -58,8 +58,11 @@ test('share Agent filter keeps totals, model ranking and badges in the same scop
 });
 
 test('share preserves a heatmap day instead of exporting its enclosing range', () => {
-  const data = buildDashboardDataFromDataset(dataset, 30);
-  const result = buildShareSnapshot(data, { rangeDays: 30, selectedDate: yesterday, selectedSources: ['codex'] });
+  const webData = buildDashboardDataFromDataset(dataset, 30);
+  const { metricTrends: _webTrends, ...desktopData } = webData;
+  const filters = { rangeDays: 30, selectedDate: yesterday, selectedSources: ['codex'] };
+  const result = buildShareSnapshot(desktopData, filters);
+  assert.deepEqual(result, buildShareSnapshot(webData, filters));
   assert.equal(result.summary.totalTokens, 700);
   assert.equal(result.summary.totalCostUsd, 7);
   assert.equal(result.rangeLabel, yesterday);

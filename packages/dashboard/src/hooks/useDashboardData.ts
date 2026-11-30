@@ -1,3 +1,4 @@
+import type { DashboardDataWithTrends } from '../lib/dashboard-model.ts';
 import { dashboardNow, isDemoMode } from '../lib/demo-runtime.ts';
 import { dashboardRangeCacheKey, dateRangeLookback } from '@/lib/dashboard-date-range';
 import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -12,11 +13,7 @@ import {
   withClippedTodayHourly,
 } from '@/lib/dashboard-data';
 import { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
-import {
-  dashboardMockData,
-  emptyDashboardData,
-  type DashboardMockData,
-} from '@/lib/dashboard-mock-data';
+import { dashboardMockData, emptyDashboardData } from '@/lib/dashboard-mock-data';
 import { isMockDataEnabled } from '@/lib/env';
 import { stabilizeDashboardData } from '../lib/stabilize-dashboard-data.ts';
 import { rememberRangeValue } from 'quotern-core/range-query-cache';
@@ -25,7 +22,7 @@ import { subscribeAutomaticRefresh } from '../lib/dashboard-refresh';
 export type DashboardDataSource = 'api' | 'sample';
 
 interface DashboardDataState {
-  data: DashboardMockData;
+  data: DashboardDataWithTrends;
   source: DashboardDataSource;
   loading: boolean;
   refreshing: boolean;
@@ -35,7 +32,7 @@ interface DashboardDataState {
 }
 
 interface RangeCacheEntry {
-  data: DashboardMockData;
+  data: DashboardDataWithTrends;
   source: DashboardDataSource;
   error: string | null;
 }
@@ -67,7 +64,7 @@ export function useDashboardData(
   const rangeFetchInFlightRef = useRef(false);
   const completedViewRef = useRef<{ scopeKey: string; rangeKey: string; state: DashboardDataState } | null>(null);
   const rangeCacheRef = useRef(new Map<string, RangeCacheEntry>());
-  const dataRef = useRef<DashboardMockData>(
+  const dataRef = useRef<DashboardDataWithTrends>(
     mockEnabled ? withClippedTodayHourly(dashboardMockData) : emptyDashboardData,
   );
   const [state, setState] = useState<DashboardDataState>(() => ({
@@ -102,7 +99,7 @@ export function useDashboardData(
     const fetchDays = resolveDashboardFetchDays(rangeDays, selectedDate, dashboardNow(), dateRange);
 
     const needsEnsure = cliBackend && collectDays > ensuredMaxDaysRef.current;
-    const isEmpty = (data: DashboardMockData) => data === emptyDashboardData;
+    const isEmpty = (data: DashboardDataWithTrends) => data === emptyDashboardData;
     const isRangeDrivenRefresh =
       lastFetchedRangeKeyRef.current != null &&
       lastFetchedRangeKeyRef.current !== rangeKey;

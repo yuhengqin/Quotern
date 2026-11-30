@@ -1,3 +1,10 @@
+import type {
+  DashboardDailyUsageRow,
+  DashboardData,
+  DashboardDataWithTrends,
+  DashboardMetricTrends,
+  DashboardUsageSummary,
+} from './dashboard-model.ts';
 import { mergeRequestCount, mergeKnownRequestCount } from './local-metric-details.ts';
 import { type DashboardHourlyUsageRow, buildRollingHourlyRows, buildFilledHourlyForDate, weekdayForDate, parseUtcDate } from './dashboard-hourly.ts';
 import { dashboardNow } from './demo-runtime.ts';
@@ -17,10 +24,6 @@ import {
   buildProjectModelUsage,
   buildToolModelUsage,
   dashboardMockData,
-  type DashboardDailyUsageRow,
-  type DashboardMetricTrends,
-  type DashboardMockData,
-  type DashboardUsageSummary,
 } from './dashboard-mock-data.ts';
 import {
   localDateDaysAgo,
@@ -52,9 +55,9 @@ export function clipHourlyRowsToNow(
 
 /** Sample/fallback dataset with today's hourly curve clipped to now. */
 export function withClippedTodayHourly(
-  data: DashboardMockData,
+  data: DashboardDataWithTrends,
   now = dashboardNow(),
-): DashboardMockData {
+): DashboardDataWithTrends {
   return {
     ...data,
     todayHourlyUsage: clipHourlyRowsToNow(data.todayHourlyUsage, now),
@@ -65,7 +68,7 @@ export function buildDashboardDataFromDataset(
   dataset: UsageDataset,
   rangeDays: number,
   dateRange?: DashboardDateRange | null,
-): DashboardMockData {
+): DashboardDataWithTrends {
   if (dataset.dailyRows.length === 0) {
     return dateRange ? emptyDashboardData : withClippedTodayHourly(dashboardMockData);
   }
@@ -162,9 +165,9 @@ export function buildDashboardDataFromDataset(
  * tool/model panels, and distributions to `date` (YYYY-MM-DD, Asia/Shanghai).
  */
 export function projectDashboardForDate(
-  data: DashboardMockData,
+  data: DashboardData,
   date: string,
-): DashboardMockData {
+): DashboardDataWithTrends {
   const apiDay = data.heatmapDays.find((row) => row.date === date);
   const existingDaily = data.heatmapDailyUsage.find((row) => row.date === date);
   const dayApi: DailyUsageRow = apiDay ?? {

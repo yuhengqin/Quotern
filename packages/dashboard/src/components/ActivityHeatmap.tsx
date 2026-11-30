@@ -1,3 +1,4 @@
+import type { DashboardToolUsageRow } from '../lib/dashboard-model.ts';
 import { Card } from '@heroui/react';
 import {
   memo,
@@ -31,7 +32,6 @@ import {
 import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { buildModelSourceFallback, buildModelSourceMap } from '../lib/chart-data';
-import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '../lib/format';
 import {
   HEATMAP_STOPS_LIGHT,

@@ -1,3 +1,4 @@
+import type { DashboardData, DashboardUsageSummary } from '../lib/dashboard-model.ts';
 import {
   createContext,
   useCallback,
@@ -6,12 +7,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { DashboardUsageSummary } from '../lib/dashboard-mock-data';
 import type { SharePosterDetails } from '../components/SharePosterArtwork';
-import type { ShareDashboardData, ShareFilters } from '../lib/share-snapshot';
+import type { ShareFilters } from '../lib/share-snapshot';
 
 export interface ShareSnapshot {
-  data: ShareDashboardData;
+  data: DashboardData;
   filters: ShareFilters;
   loading: boolean;
   error: string | null;

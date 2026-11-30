@@ -1,3 +1,4 @@
+import type { DashboardDailyUsageRow } from '../lib/dashboard-model.ts';
 import { type DashboardHourlyUsageRow } from '../lib/dashboard-hourly.ts';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Card, Label, ListBox, Modal, Select, Tabs } from '@heroui/react';
@@ -13,7 +14,6 @@ import { chartColor } from '../lib/chart-data';
 import { isCliBackend } from '@/lib/api';
 import { formatTokens, formatUsd } from '../lib/format';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
-import type { DashboardDailyUsageRow } from '@/lib/dashboard-mock-data';
 import { TokenUsageTrendCard } from '@/components/TokenUsageTrendCard';
 import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
 import { localDateNow } from '@/lib/stats-timezone';

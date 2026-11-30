@@ -1,13 +1,13 @@
+import type {
+  DashboardDailyUsageRow,
+  DashboardMetricTrend,
+  DashboardMetricTrends,
+  DashboardUsageSummary,
+} from './dashboard-model.ts';
 import { DASHBOARD_HOURS, type DashboardHourlyUsageRow, weekdayForDate } from './dashboard-hourly.ts';
 import { addLocalDays, localDateAndHour } from 'quotern-core/timezone';
 import type { UsageTrend, UsageTrendPoint } from 'quotern-core';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
-import {
-  type DashboardDailyUsageRow,
-  type DashboardMetricTrend,
-  type DashboardMetricTrends,
-  type DashboardUsageSummary,
-} from './dashboard-mock-data.ts';
 import { summarizeTrendRows } from './usage-filter.ts';
 
 export interface SourceFilteredTrendCostMeta {

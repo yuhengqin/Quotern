@@ -1,3 +1,4 @@
+import type { DashboardDistributionMetric, DashboardDistributionRow } from '../lib/dashboard-model.ts';
 import { useMemo, useRef, useState } from 'react';
 import { Button, Card, Modal } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
@@ -13,10 +14,6 @@ import {
   type ChartConfig,
 } from './ChartPrimitives';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
-import type {
-  DashboardDistributionMetric,
-  DashboardDistributionRow,
-} from '@/lib/dashboard-mock-data';
 import {
   formatDashboardMetric,
   formatDashboardMetricCompact,

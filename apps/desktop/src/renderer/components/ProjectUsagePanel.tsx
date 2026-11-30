@@ -1,3 +1,4 @@
+import type { DashboardProjectUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
 import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Folder } from '@gravity-ui/icons';
@@ -5,7 +6,6 @@ import { Button, Card, Modal, Switch } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '../../../../../packages/dashboard/src/components/ChartPrimitives';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import type { DashboardProjectUsageRow } from '@/lib/dashboard-mock-data';
 import {
   buildProjectModelStackedChart,
   type ProjectModelChartSegment,

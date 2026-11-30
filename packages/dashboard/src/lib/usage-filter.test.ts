@@ -1,12 +1,9 @@
+import type { DashboardDailyUsageRow, DashboardToolUsageRow } from './dashboard-model.ts';
 import { type DashboardHourlyUsageRow } from './dashboard-hourly.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { dailyModelKey } from 'quotern-core/daily-model-key';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
-import type {
-  DashboardDailyUsageRow,
-  DashboardToolUsageRow,
-} from './dashboard-mock-data.ts';
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,

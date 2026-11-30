@@ -46,6 +46,7 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 同步失败、退避与日志 | Core `sync/poll-backoff.ts`、`debug-log.ts`，Desktop `main/local-runtime.ts` | 采集错误按来源呈现，进程退出和读请求超时分别由其生命周期所有者处理 |
 | 窗口、托盘、快捷键和更新 | Desktop `src-tauri/src/`；preload 提供窗口内桥接 | 原生窗口与系统操作验证见[运行说明](runtime-notes.md)，合成 renderer 测试仅覆盖其装配的传输 |
 | 界面布局、交互与偏好 | Dashboard 与 Desktop renderer；现有共享组件见[UI 清单](ui-guidelines.md) | HTTP、演示时钟、桌面桥接和宿主窗口各有独立入口。语言资源由 `packages/i18n` 提供 |
+| Dashboard 视图数据与单日明细 | [视图模型](../packages/dashboard/src/lib/dashboard-model.ts)定义两端的公共字段及网页比较趋势；[明细投影](../packages/dashboard/src/lib/dashboard-breakdown.ts)从 Core 的统计结果构造范围汇总、项目与模型分布 | 网页、Desktop 主窗口与分享均从同一模型取数。比较日期和演示时钟由宿主提供 |
 | Desktop 跨窗口偏好 | [sidecar preferences](../apps/desktop/src/sidecar/preferences.ts) 串行写入 `desktop-prefs.json`；[外观存储](../apps/desktop/src/main/appearance-store.ts)负责 `appearance.json` | 保存后同步语言、明暗、范围和外观给相关窗口。网页按 origin 保存偏好，演示再按快照隔离 |
 | 环境变量、开发实例与发布 | Core `paths.ts`；`scripts/dev-instance.mjs`；包清单、Vite 配置、根脚本和 CI | 各 worktree 隔离数据与端口；发行版依赖平台构建、升级与包验收，参见[发布规范](../RELEASE.md) |
 
@@ -55,6 +56,8 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | --- | --- | --- |
 | Core 的静态循环 | 配置、队列和来源解析器直接依赖共用的叶模块。改为延迟导入只会隐藏依赖，注入文件服务则会把参数传到更多调用方 | npm 根导出、原子替换的权限与退避、来源排除、项目归属和游标 |
 | 两个渲染器 | 先迁移语义一致的类型和纯逻辑。整体合并待架构决策。基线 119 个同路径文件，43 对 Git blob 相同（含 13 对资源），其余包含宿主适配和已有转导出 | Web 子路径与演示、Desktop hash 路由与托盘/宠物入口 |
+| 旧模型的归属与费用 | 旧日记录没有来源标签时，按范围明细中首次出现的来源恢复归属。图表选择代表来源时按 Token 权重决定。只有从紧凑日记录恢复明细时才按比例分摊已有费用 | 保留旧数据的来源次序、未知来源、分币余数和同额排序，以及实际价格查询的独立口径 |
+| 两端概览的差异 | 公共模型描述两端现有的 19 个字段，网页的比较趋势另由必填字段表达。分享读取公共模型，选日时直接计算结果 | 保留网页样例与桌面空态、模型排序和占比精度，以及比较区间的差别。网页比较等长区间，Desktop 的变更值使用最近两行 |
 | 共享页面及其依赖 | 共享实现用相对路径指向唯一源码。需要 HTTP/IPC、本地化时长或窗口设置时，通过原有 `@/` 别名选择宿主模块。共享 Hook 和数值偏好用 `#demo-runtime` 选择网页快照或 Desktop 普通模式；网页包的 imports 也供 Node 直接运行测试 | 两端各自拥有窗口、路由、文案差异和样式入口，Desktop 为共享 Tailwind 类登记 `@source` |
 | 进程及认证边界 | 保留 Rust 窗口授权、Node 方法与路径校验、事件接收窗口过滤。保留采集 worker 与只读分析 worker 各自的退出恢复协议 | 原生授权、会话隔离、单写入方和重试行为 |
 
@@ -78,6 +81,8 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 已完成 | 热力图、小时趋势和来源筛选 | [小时投影](../packages/dashboard/src/lib/dashboard-hourly.ts)按统计自然日合并来源，保留未知请求数和未计价用量。滚动区间按日复用投影。两个宿主共用[来源筛选](../packages/dashboard/src/lib/usage-filter.ts)、热力图布局和查询订阅，各自提供时钟与事件。跨午夜并带半小时偏移的 24 小时样例保留首尾共 25 列 |
 | 已完成 | 会话概览、图表组件、操作反馈及数值格式 | 两个宿主使用同一个图表 Context、Toast Context 和会话指标卡。队列由窗口创建。网页和桌面共用 Token 单位及金额格式；演示修改单位有独立键。费用解释、会话指标和会话活动分别保有取数与刷新条件。历史页面仍可引用保留在 Dashboard 的展示组件 |
 | 已完成 | 浏览器验收的价格目录与截图 | 价格筛选等到异步目录含真实选项才操作。截图保留当前视口及滚动偏移，窄屏用例同时断言实际 PNG 宽度与页面宽度，避免把 1120px 截图误记为 375px。浏览器、桌面合成桥接与原生 WebView 各走独立入口 |
+| 已完成 | 范围汇总与按日拆分 | 两端直接使用同一份明细投影。契约样例覆盖旧模型键、无归属记录、并列权重的分币分配，以及超过六项时的“其他”汇总 |
+| 已完成 | 两端的视图类型与导出分享 | 两份夹具模块重复声明的 14 个公共类型迁至视图模型，已迁移实际引用，删除 Desktop 两个无调用方的夹具函数。[分享测试](../packages/dashboard/src/lib/share-snapshot.test.ts)用有、无网页趋势的输入验证同一日导出的金额、Token 和排名 |
 | 待确认 | 同一来源多个账号的历史总量 | 当前统计桶没有账号维度。当前账号的合法历史导出与旧账号时间范围重叠时，合并还是替换会改变已有报表；需明确账号身份、范围和旧数据迁移策略 |
 | 待确认 | 旧统计记录缺乏来源身份或覆盖证据 | Trae 本地库只覆盖 API 日汇总的一部分、旧 ZCode 截断游标遇到残缺数据库，以及无指纹无会话 ID 的旧 Codex 日志被压缩或替换时，现有记录不足以区分同一事件与新事件。选择历史优先或新来源优先会影响账面总量；须先约定可见状态、来源切换与恢复规则 |
 | 待确认 | 统一全部 renderer、移除旧 preload 方法、改变持久格式 | 分别核实外部调用方、能力和回滚边界后决定；现阶段保留 |

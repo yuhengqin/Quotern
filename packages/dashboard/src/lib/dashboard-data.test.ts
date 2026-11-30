@@ -1,3 +1,4 @@
+import { buildFilledHourlyForDate } from './dashboard-hourly.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -10,7 +11,6 @@ import {
 import type { UsageDataset } from './api.ts';
 import {
   buildDashboardDataFromDataset,
-  buildFilledHourlyForDate,
   projectDashboardForDate,
 } from './dashboard-data.ts';
 import { buildToolModelUsage } from './dashboard-mock-data.ts';
@@ -63,7 +63,7 @@ test('rolling projection uses partial days, retains both midnight sides and filt
     rollingRange: range, heatmapDays: view.rangeDailyApiRows!, modelRows: view.modelRows, toolRows: view.toolModelUsage, selectedSources: ['codex'],
   });
   assert.equal(summarizeTrendRows({ ...filtered, hourly: true }).totalTokens, 30);
-  const comparison = { currentDailyRows: filtered.dailyRows, currentHourlyRows: filtered.hourlyRows, heatmapDailyRows: view.heatmapDailyUsage,
+  const comparison = { currentDate: range.end, currentDailyRows: filtered.dailyRows, currentHourlyRows: filtered.hourlyRows, heatmapDailyRows: view.heatmapDailyUsage,
     heatmapDays: view.heatmapDays, hourlyApiRows: view.hourlyApiRows, modelRows: view.modelRows, toolRows: view.toolModelUsage,
     selectedSources: ['codex'], rangeDays: 1, hourly: true, rollingRange: range, previousHourlyApiRows: view.previousHourlyApiRows,
   };

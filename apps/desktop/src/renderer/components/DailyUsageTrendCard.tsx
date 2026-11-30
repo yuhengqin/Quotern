@@ -1,3 +1,4 @@
+import { type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
 import { memo, useId, useMemo, useState } from 'react';
 import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
@@ -23,7 +24,6 @@ import {
 } from 'quotern-core/dashboard-trend';
 import type {
   DashboardDailyUsageRow,
-  DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetricCompact } from '@/lib/dashboard-metric-format';
 import { formatTokens, formatUsd } from '@/lib/format';

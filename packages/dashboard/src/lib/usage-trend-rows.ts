@@ -1,11 +1,9 @@
+import { DASHBOARD_HOURS, type DashboardHourlyUsageRow, weekdayForDate } from './dashboard-hourly.ts';
 import { addLocalDays, localDateAndHour } from 'quotern-core/timezone';
 import type { UsageTrend, UsageTrendPoint } from 'quotern-core';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import {
-  DASHBOARD_HOURS,
-  DASHBOARD_WEEKDAYS,
   type DashboardDailyUsageRow,
-  type DashboardHourlyUsageRow,
   type DashboardMetricTrend,
   type DashboardMetricTrends,
   type DashboardUsageSummary,
@@ -46,11 +44,6 @@ function summarizeTrendCost(points: Array<UsageTrendPoint | undefined>): SourceF
     unpricedTokens,
     tokens,
   };
-}
-
-function weekdayForDate(value: string) {
-  const date = new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
-  return DASHBOARD_WEEKDAYS[(date.getUTCDay() + 6) % 7];
 }
 
 function formatDateLabel(value: string) {

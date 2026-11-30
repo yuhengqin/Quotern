@@ -45,7 +45,7 @@ import {
   filterProjectRowsBySources,
   filterTrendRowsBySources,
   summarizeTrendRows,
-} from '@/lib/usage-filter';
+} from '../../../../../packages/dashboard/src/lib/usage-filter';
 import { isCliBackend, LOCAL_RUNTIME_RECOVERING_HINT } from '@/lib/api';
 import {
   DEFAULT_DASHBOARD_RANGE,
@@ -261,7 +261,7 @@ export function DashboardPage() {
         selectedSources: selectedTools,
         rangeDays: dayScoped ? 1 : rangeDays,
         hourly: isHourly,
-        currentDate: selectedDate ?? customRange?.end,
+        currentDate: selectedDate ?? customRange?.end ?? localDateNow(),
         availableFromDate: data.availableFromDate,
         rollingRange: !selectedDate ? rollingRange : null,
         previousHourlyApiRows: data.previousHourlyApiRows,

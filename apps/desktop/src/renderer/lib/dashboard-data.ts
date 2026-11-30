@@ -1,3 +1,5 @@
+import { buildRollingHourlyRows, buildFilledHourlyForDate, weekdayForDate, parseUtcDate, type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
+import { mergeRequestCount, mergeKnownRequestCount } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 import { addLocalDays } from 'quotern-core/timezone';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
@@ -6,7 +8,6 @@ import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { normalizeProjectName } from 'quotern-core/project-label';
 import type {
   DailyUsageRow,
-  HourlyUsageRow,
   ModelBreakdownRow,
   ProjectBreakdownRow,
   UsageDataset,
@@ -15,14 +16,9 @@ import {
   buildMetricChanges,
   buildProjectModelUsage,
   buildToolModelUsage,
-  DASHBOARD_HOURS,
-  DASHBOARD_WEEKDAYS,
-  mergeRequestCount,
-  mergeKnownRequestCount,
   type DashboardDailyUsageRow,
   type DashboardDistributionRow,
   type DashboardDistributions,
-  type DashboardHourlyUsageRow,
   type DashboardMockData,
   type DashboardUsageSummary,
   emptyDashboardData,
@@ -194,128 +190,6 @@ export function buildDashboardDataFromDataset(
       dataset.projectRows,
       summary.totalTokens,
     ),
-  };
-}
-
-/** Preserve the date on the axis when a rolling window crosses midnight. */
-export function buildRollingHourlyRows(apiRows: HourlyUsageRow[], range: DashboardDateRange): DashboardHourlyUsageRow[] {
-  const from = Date.parse(range.fromTime!), to = Date.parse(range.toTime!);
-  const result: DashboardHourlyUsageRow[] = [];
-  for (let stamp = Math.floor(from / 3_600_000) * 3_600_000; stamp < to; stamp += 3_600_000) {
-    const { date, hour } = localDateAndHour(new Date(stamp));
-    const row = buildFilledHourlyForDate(apiRows, date, 23)[hour];
-    result.push({ ...row, hourLabel: `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ${String(hour).padStart(2, '0')}:00` });
-  }
-  return result;
-}
-
-/** First `YYYY-MM-DD` in a plain calendar or ISO midnight date string. */
-export function calendarDate(value: string): string {
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
-  return match?.[1] ?? '';
-}
-
-/**
- * Fill `0..upToHour` (or 0..23) from sparse API hourly rows for one local date.
- * Hours without usage are zero — no synthetic allocation.
- * Multiple source rows for the same hour are summed.
- */
-export function buildFilledHourlyForDate(
-  apiRows: HourlyUsageRow[],
-  date: string,
-  upToHour?: number,
-): DashboardHourlyUsageRow[] {
-  const maxHour =
-    upToHour === undefined ? 23 : Math.min(Math.max(upToHour, 0), 23);
-  const targetDate = calendarDate(date);
-  type HourAgg = {
-    tokens: number;
-    costUsd: number;
-    unpricedTokens: number;
-    inputTokens: number;
-    outputTokens: number;
-    cachedInputTokens: number;
-    requestCount?: number | null;
-    knownRequestCount?: number;
-  };
-  const byHour = new Map<number, HourAgg>();
-  for (const row of apiRows) {
-    if (!targetDate || calendarDate(row.date) !== targetDate) continue;
-    const hour = Number(row.hour);
-    if (!Number.isInteger(hour) || hour < 0 || hour > 23) continue;
-    const existing = byHour.get(hour) ?? {
-      tokens: 0,
-      costUsd: 0,
-      unpricedTokens: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cachedInputTokens: 0,
-    };
-    existing.tokens += row.tokens;
-    existing.costUsd += row.costUsd;
-    existing.unpricedTokens += row.unpricedTokens ?? 0;
-    existing.inputTokens += row.inputTokens;
-    existing.outputTokens += row.outputTokens;
-    existing.cachedInputTokens += row.cachedInputTokens;
-    if (row.localMetrics) {
-      existing.requestCount = mergeRequestCount(
-        existing.requestCount,
-        row.localMetrics.requestCount,
-      );
-      existing.knownRequestCount = mergeKnownRequestCount(
-        existing.knownRequestCount,
-        row.localMetrics.knownRequestCount,
-      );
-    }
-    byHour.set(hour, existing);
-  }
-  const day = weekdayForDate(targetDate || date);
-
-  return Array.from({ length: maxHour + 1 }, (_, hour) => {
-    const api = byHour.get(hour);
-    const hourLabel = DASHBOARD_HOURS[hour] ?? String(hour).padStart(2, '0');
-    if (!api) return emptyHourlyRow(day, hour, hourLabel);
-
-    const inputTokens = api.inputTokens;
-    const outputTokens = api.outputTokens;
-    // Cache is a separate column (uncached input ≠ superset of cache reads).
-    // Do not clamp cache to input, and do not fold cache into inputTokens —
-    // trend charts and metric cards both expect uncached input here.
-    const cachedInputTokens = Math.max(0, api.cachedInputTokens);
-    return {
-      day,
-      hour,
-      hourLabel,
-      inputTokens,
-      cachedInputTokens,
-      outputTokens,
-      totalTokens: api.tokens > 0 ? api.tokens : inputTokens + outputTokens + cachedInputTokens,
-      costUsd: api.costUsd,
-      ...(api.unpricedTokens > 0 ? { unpricedTokens: api.unpricedTokens } : {}),
-      durationMinutes: 0,
-      ...(api.requestCount !== undefined ? { requestCount: api.requestCount } : {}),
-      ...(api.knownRequestCount !== undefined
-        ? { knownRequestCount: api.knownRequestCount }
-        : {}),
-    };
-  });
-}
-
-function emptyHourlyRow(
-  day: (typeof DASHBOARD_WEEKDAYS)[number],
-  hour: number,
-  hourLabel: string,
-): DashboardHourlyUsageRow {
-  return {
-    day,
-    hour,
-    hourLabel,
-    inputTokens: 0,
-    cachedInputTokens: 0,
-    outputTokens: 0,
-    totalTokens: 0,
-    costUsd: 0,
-    durationMinutes: 0,
   };
 }
 
@@ -764,16 +638,6 @@ function allocateDecimal(total: number, weights: number[]): number[] {
   return allocateInteger(Math.round(total * 100), weights).map(
     (value) => value / 100,
   );
-}
-
-function weekdayForDate(value: string) {
-  const date = parseUtcDate(value);
-  const mondayIndex = (date.getUTCDay() + 6) % 7;
-  return DASHBOARD_WEEKDAYS[mondayIndex];
-}
-
-function parseUtcDate(value: string) {
-  return new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
 }
 
 function formatDateLabel(value: string) {

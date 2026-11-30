@@ -1,32 +1,12 @@
+import { DASHBOARD_WEEKDAYS, type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
 import { normalizeProjectName } from 'quotern-core/project-label';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
-import { mergeCompleteLocalMetrics } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
+import { mergeCompleteLocalMetrics, mergeRequestCount, mergeKnownRequestCount } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
-
-/** Presentation model shared by server-backed dashboard components. */
-export const DASHBOARD_WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
-export const DASHBOARD_HOURS = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
 
 export type DashboardChartMetric = 'tokens' | 'cost' | 'duration';
 export type DashboardDistributionMetric = Exclude<DashboardChartMetric, 'duration'>;
-
-export interface DashboardHourlyUsageRow {
-  day: (typeof DASHBOARD_WEEKDAYS)[number];
-  hour: number;
-  hourLabel: string;
-  inputTokens: number;
-  cachedInputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  costUsd: number;
-  unpricedTokens?: number;
-  durationMinutes: number;
-  /** From API `localMetrics.requestCount`; null when incomplete. */
-  requestCount?: number | null;
-  /** Sum of known request evidence even when the total is incomplete. */
-  knownRequestCount?: number;
-}
 
 export interface DashboardDailyUsageRow {
   day: (typeof DASHBOARD_WEEKDAYS)[number];
@@ -59,29 +39,6 @@ export interface DashboardUsageSummary {
   requestCount?: number | null;
   /** Sum of known request evidence even when the total is incomplete. */
   knownRequestCount?: number;
-}
-
-/**
- * Sum request counts. `undefined` parts are skipped; any `null` poisons the total.
- */
-export function mergeRequestCount(
-  a: number | null | undefined,
-  b: number | null | undefined,
-): number | null | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  if (a === null || b === null) return null;
-  return a + b;
-}
-
-/** Sum known request evidence; skips undefined. */
-export function mergeKnownRequestCount(
-  a: number | undefined,
-  b: number | undefined,
-): number | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a + b;
 }
 
 export interface DashboardMetricChanges {

@@ -43,7 +43,7 @@ import {
   buildVisibleMetricTrends,
   filterTrendRowsBySources,
   summarizeTrendRows,
-} from '@/lib/usage-filter';
+} from '../../../../../packages/dashboard/src/lib/usage-filter';
 import {
   TRAY_PANEL_WIDTH,
   TRAY_PANEL_MIN_HEIGHT,
@@ -272,6 +272,7 @@ export function TrayPopoverView() {
         selectedSources: [],
         rangeDays,
         hourly: dataRange === 'today',
+        currentDate: localDateNow(),
         availableFromDate: data.availableFromDate,
       }),
     [

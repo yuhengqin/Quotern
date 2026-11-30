@@ -1,3 +1,4 @@
+import { DASHBOARD_HOURS, DASHBOARD_WEEKDAYS, type DashboardHourlyUsageRow } from '../../../../../packages/dashboard/src/lib/dashboard-hourly.ts';
 import { useMemo, useState } from 'react';
 import {
   ResponsiveHeatMap,
@@ -9,10 +10,7 @@ import { useTranslation } from 'quotern-i18n/react';
 import type { SupportedLocale } from 'quotern-i18n';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
 import {
-  DASHBOARD_HOURS,
-  DASHBOARD_WEEKDAYS,
   type DashboardChartMetric,
-  type DashboardHourlyUsageRow,
 } from '@/lib/dashboard-mock-data';
 import { formatDashboardMetric } from '@/lib/dashboard-metric-format';
 

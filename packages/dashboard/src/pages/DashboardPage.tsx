@@ -47,7 +47,7 @@ import {
   filterProjectRowsBySources,
   filterTrendRowsBySources,
   summarizeTrendRows,
-} from '@/lib/usage-filter';
+} from '../lib/usage-filter';
 
 /**
  * Tabs `range` updates immediately; data fetch waits until after paint so
@@ -236,7 +236,7 @@ export function DashboardPage() {
         selectedSources: selectedTools,
         rangeDays: dayScoped ? 1 : rangeDays,
         hourly: isHourly,
-        currentDate: selectedDate ?? customRange?.end,
+        currentDate: selectedDate ?? customRange?.end ?? localDateNow(),
         availableFromDate: data.availableFromDate,
         rollingRange: !selectedDate ? rollingRange : null,
         previousHourlyApiRows: data.previousHourlyApiRows,

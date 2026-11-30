@@ -9,3 +9,26 @@ export function mergeCompleteLocalMetrics(
     ? mergeLocalMetrics(known)
     : undefined;
 }
+
+/**
+ * Sum request counts. `undefined` parts are skipped; any `null` poisons the total.
+ */
+export function mergeRequestCount(
+  a: number | null | undefined,
+  b: number | null | undefined,
+): number | null | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  if (a === null || b === null) return null;
+  return a + b;
+}
+
+/** Sum known request evidence; skips undefined. */
+export function mergeKnownRequestCount(
+  a: number | undefined,
+  b: number | undefined,
+): number | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return a + b;
+}

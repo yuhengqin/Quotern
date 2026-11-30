@@ -42,7 +42,7 @@ import {
   filterShareForDay,
   resolveActiveKeys,
   sourceInSet,
-} from '@/lib/usage-filter';
+} from '../../../../../packages/dashboard/src/lib/usage-filter';
 
 /**
  * Min cell size. Narrow: keep this size and trim older weeks.

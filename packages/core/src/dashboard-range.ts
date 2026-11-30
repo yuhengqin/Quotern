@@ -60,7 +60,8 @@ export function dashboardRangeScopeKey(days: number, range?: DashboardDateRange 
 
 export const HEATMAP_LOOKBACK_DAYS = 365;
 
-function calendarDate(value: string): string {
+/** Date prefix from a calendar label or ISO timestamp, regardless of its clock time. */
+export function calendarDatePrefix(value: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value).trim());
   return match?.[1] ?? '';
 }
@@ -70,7 +71,7 @@ export function hourlyDaysForSelectedDate(
   selectedDate: string | null | undefined,
   now = new Date(),
 ): number {
-  const date = calendarDate(selectedDate ?? '');
+  const date = calendarDatePrefix(selectedDate ?? '');
   if (!date) return 1;
   const today = localDateNow(undefined, now);
   const start = Date.parse(`${date}T00:00:00.000Z`);

@@ -1,23 +1,10 @@
+import { DASHBOARD_WEEKDAYS, DASHBOARD_HOURS, weekdayForDate, type DashboardHourlyUsageRow } from './dashboard-hourly.ts';
 import { normalizeProjectName } from 'quotern-core/project-label';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
-import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
+import { mergeCompleteLocalMetrics, mergeRequestCount, mergeKnownRequestCount } from './local-metric-details.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
-
-export const DASHBOARD_WEEKDAYS = [
-  '周一',
-  '周二',
-  '周三',
-  '周四',
-  '周五',
-  '周六',
-  '周日',
-] as const;
-
-export const DASHBOARD_HOURS = Array.from({ length: 24 }, (_, hour) =>
-  String(hour).padStart(2, '0'),
-);
 
 /** Recent calendar dates ending today (UTC), used by the 7-day sample week. */
 function buildRecentSampleDates(count: number): string[] {
@@ -118,23 +105,6 @@ export type DashboardDistributionMetric = Exclude<
   'duration'
 >;
 
-export interface DashboardHourlyUsageRow {
-  day: (typeof DASHBOARD_WEEKDAYS)[number];
-  hour: number;
-  hourLabel: string;
-  inputTokens: number;
-  cachedInputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  costUsd: number;
-  unpricedTokens?: number;
-  durationMinutes: number;
-  /** From API `localMetrics.requestCount`; null when incomplete. */
-  requestCount?: number | null;
-  /** Sum of known request evidence even when the total is incomplete. */
-  knownRequestCount?: number;
-}
-
 export interface DashboardDailyUsageRow {
   day: (typeof DASHBOARD_WEEKDAYS)[number];
   date: string;
@@ -166,29 +136,6 @@ export interface DashboardUsageSummary {
   requestCount?: number | null;
   /** Sum of known request evidence even when the total is incomplete. */
   knownRequestCount?: number;
-}
-
-/**
- * Sum request counts. `undefined` parts are skipped; any `null` poisons the total.
- */
-export function mergeRequestCount(
-  a: number | null | undefined,
-  b: number | null | undefined,
-): number | null | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  if (a === null || b === null) return null;
-  return a + b;
-}
-
-/** Sum known request evidence; skips undefined. */
-export function mergeKnownRequestCount(
-  a: number | undefined,
-  b: number | undefined,
-): number | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return a + b;
 }
 
 export interface DashboardMetricChanges {
@@ -747,7 +694,7 @@ function aggregateDailyUsage(
   const sampleDates = buildRecentSampleDates(DASHBOARD_WEEKDAYS.length);
 
   return sampleDates.map((date) => {
-    const day = weekdayLabelForDate(date);
+    const day = weekdayForDate(date);
     const dayRows = rows.filter((row) => row.day === day);
     const usage = aggregateUsage(dayRows);
     const cachedInputTokens = dayRows.reduce(
@@ -788,7 +735,7 @@ function buildHeatmapSampleUsage(
 
     return {
       ...template,
-      day: weekdayLabelForDate(date),
+      day: weekdayForDate(date),
       date,
       dateLabel: formatSampleDateLabel(date),
       inputTokens: Math.round(template.inputTokens * factor),
@@ -846,12 +793,6 @@ function buildSampleModelRows(
       ...row,
       pct: (row.tokens / denom) * 100,
     }));
-}
-
-function weekdayLabelForDate(isoDate: string) {
-  const date = new Date(`${isoDate}T00:00:00.000Z`);
-  const mondayIndex = (date.getUTCDay() + 6) % 7;
-  return DASHBOARD_WEEKDAYS[mondayIndex];
 }
 
 export function buildMetricChanges(

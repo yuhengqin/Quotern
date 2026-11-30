@@ -24,23 +24,35 @@ it('keeps Desktop services and renderer adapters out of the browser dashboard', 
   assert.deepEqual(violations.sort(), [], 'Only the shared appearance definitions may enter the browser program from Desktop.');
 });
 
-it('shares identical renderer implementations across hosts', () => {
+it('shares renderer implementations even when their import paths differ', () => {
   const dashboard = fileURLToPath(new URL('../', import.meta.url));
   const renderer = resolve(dashboard, '../../../apps/desktop/src/renderer');
   assert.ok(existsSync(join(renderer, 'main.tsx')));
-  // TanStack discovers routes per host. Settings and ThemeToggle bind host events and theme.
+  // TanStack discovers each host's routes. Settings and ThemeToggle bind host events and theme.
   const hostEntries = new Set([
     'routes/__root.tsx', 'routes/dashboard.tsx', 'routes/settings.tsx',
+    'routes/achievements.tsx', 'routes/performance.tsx', 'routes/pricing.tsx', 'routes/sessions.tsx',
     'pages/SettingsPage.tsx', 'components/ThemeToggle.tsx',
   ]);
+  const printer = ts.createPrinter({ removeComments: true }, {
+    substituteNode(_hint, node) {
+      if (ts.isStringLiteral(node) && node.parent && ts.isImportDeclaration(node.parent) &&
+          node.parent.moduleSpecifier === node) return ts.factory.createStringLiteral('<module>');
+      return node;
+    },
+  });
+  function implementation(file: string) {
+    const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    if (file.endsWith('.css')) return text;
+    return printer.printFile(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  }
   const copies = [];
   for (const name of readdirSync(dashboard, { recursive: true, encoding: 'utf8' })) {
     if (!/\.(tsx?|css)$/.test(name)) continue;
     const local = join(renderer, name);
     const key = name.split(sep).join('/');
     if (!existsSync(local) || hostEntries.has(key)) continue;
-    const normalize = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
-    if (normalize(local) === normalize(join(dashboard, name))) copies.push(key);
+    if (implementation(local) === implementation(join(dashboard, name))) copies.push(key);
   }
   assert.deepEqual(copies.sort(), [], 'Import the shared implementation or document its host-specific contract.');
 });

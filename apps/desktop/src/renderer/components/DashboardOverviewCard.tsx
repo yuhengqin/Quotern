@@ -4,7 +4,7 @@ import { HelpPopover } from '@/components/HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
 import { translate, type SupportedLocale } from 'quotern-i18n';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
-import { DashboardSessionCards } from '@/components/DashboardSessionCards';
+import { DashboardSessionCards } from '../../../../../packages/dashboard/src/components/DashboardSessionCards';
 import type { SessionMetrics, UsageReport } from 'quotern-core';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { CostExplanationLabel } from '@/components/CostExplanationLabel';

@@ -6,7 +6,7 @@ import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dash
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '../../../../../packages/dashboard/src/lib/tokens';
 import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import { SourceProgress } from '@/components/SourceProgress';
+import { SourceProgress } from '../../../../../packages/dashboard/src/components/SourceProgress';
 
 interface AgentShareCardProps {
   rows: SourceUsageRow[];

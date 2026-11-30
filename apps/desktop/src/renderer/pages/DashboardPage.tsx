@@ -15,7 +15,7 @@ import { UsageInsightsPanel } from '../../../../../packages/dashboard/src/compon
 import { DashboardRangeSyncOverlay } from '@/components/DashboardRangeSyncOverlay';
 import { UsageTrendExplorer } from '@/components/UsageTrendExplorer';
 // 分时热力图：暂时注释，保留组件便于以后恢复
-// import { HourlyActivityHeatmap } from '@/components/HourlyActivityHeatmap';
+// import { HourlyActivityHeatmap } from '../../../../../packages/dashboard/src/components/HourlyActivityHeatmap';
 import { StatusBanner } from '../../../../../packages/dashboard/src/components/StatusBanner';
 import { ProjectUsagePanel } from '@/components/ProjectUsagePanel';
 import { ToolModelUsagePanel } from '@/components/ToolModelUsagePanel';
@@ -24,8 +24,8 @@ import { ModelTokenShareCard } from '../../../../../packages/dashboard/src/compo
 import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useRollingDayRange } from '@/hooks/useRollingDayRange';
-import { useCostExplanation } from '@/hooks/useCostExplanation';
-import { useSessionMetrics } from '@/hooks/useSessionMetrics';
+import { useCostExplanation } from '../../../../../packages/dashboard/src/hooks/useCostExplanation';
+import { useSessionMetrics } from '../../../../../packages/dashboard/src/hooks/useSessionMetrics';
 import { useSourceFilteredTrendRows } from '../../../../../packages/dashboard/src/hooks/useSourceFilteredTrendRows';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { projectDashboardForDate } from '@/lib/dashboard-data';

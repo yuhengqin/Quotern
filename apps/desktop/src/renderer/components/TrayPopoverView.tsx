@@ -29,7 +29,7 @@ import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Tooltip } from '@/components/Tooltip';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
-import { useCostExplanation } from '@/hooks/useCostExplanation';
+import { useCostExplanation } from '../../../../../packages/dashboard/src/hooks/useCostExplanation';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useTrayOverviewVisibility } from '@/hooks/useTrayOverviewVisibility';

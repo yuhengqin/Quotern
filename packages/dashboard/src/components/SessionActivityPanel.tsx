@@ -8,7 +8,7 @@ import { ArrowDown, ArrowUp, ChevronRight, ChevronUp, Download, X } from 'lucide
 import { translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SessionActivity, SessionActivitySnapshot, SessionListPage } from 'quotern-core';
-import { useSessionActivity } from '@/hooks/useSessionActivity';
+import { useSessionActivity } from '../hooks/useSessionActivity';
 import { sourceLabel } from '../lib/tokens';
 import { isCliBackend } from '@/lib/api';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';

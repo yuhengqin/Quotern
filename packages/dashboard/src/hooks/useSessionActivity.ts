@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { isDemoMode } from '../lib/demo-runtime';
+import { isDemoMode } from '#demo-runtime';
 import type { SessionActivitySnapshot } from 'quotern-core';
 import { isCliBackend, request } from '@/lib/api';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';

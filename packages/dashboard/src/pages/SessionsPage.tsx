@@ -7,7 +7,7 @@ import { BackToUsageLink } from '../components/BackToUsageLink';
 import { DashboardTimeRangeControl } from '../components/DashboardTimeRangeControl';
 import { HelpPopover } from '../components/HelpPopover';
 import { FocusedSession, SessionAttributionSummary, SessionBrowser, SessionCoverageNote } from '../components/SessionActivityPanel';
-import { useSessionActivity } from '@/hooks/useSessionActivity';
+import { useSessionActivity } from '../hooks/useSessionActivity';
 import { useSessionList } from '@/hooks/useSessionList';
 import { useRollingDayRange } from '@/hooks/useRollingDayRange';
 import type { SessionListPage } from 'quotern-core';

@@ -7,6 +7,8 @@
 @source "../../../../packages/dashboard/src/components/ChartPrimitives.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardMetricTabs.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardSessionCards.tsx";
+@source "../../../../packages/dashboard/src/components/SourceProgress.tsx";
 @source "../../../../packages/dashboard/src/components/StatusBanner.tsx";
 @import "@heroui/styles";
 @import "../../../../packages/dashboard/src/components/app-toast.css";

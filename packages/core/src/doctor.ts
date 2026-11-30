@@ -19,7 +19,7 @@ import {
   runtimeKindLabel,
 } from './runtime-pid.js';
 import { getHookStatus } from './server/state.js';
-import { SYNC_SOURCE_IDS } from './sync/index.js';
+import { SYNC_SOURCE_IDS } from './sync/sources.js';
 import { isSyncSourcePresent } from './sync/source-presence.js';
 import { TOOL_CATALOG } from './tool-catalog.js';
 import type { TudConfig } from './types.js';

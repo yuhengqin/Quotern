@@ -3,11 +3,8 @@ import test from 'node:test';
 
 import { createLocalApiApp } from '../src/server/local-api.js';
 import { BucketStore, type LocalApiDeps } from '../src/server/state.js';
-import {
-  SYNC_SOURCE_IDS,
-  normalizeSyncSource,
-  type SyncResult,
-} from '../src/sync/index.js';
+import type { SyncResult } from '../src/sync/index.js';
+import { SYNC_SOURCE_IDS, normalizeSyncSource, resolveDirectSyncSource } from '../src/sync/sources.js';
 import type { TudConfig } from '../src/types.js';
 
 test('normalizeSyncSource maps missing/empty/all to full sweep', () => {
@@ -22,6 +19,46 @@ test('normalizeSyncSource maps missing/empty/all to full sweep', () => {
 test('normalizeSyncSource keeps every registered id', () => {
   for (const id of SYNC_SOURCE_IDS) {
     assert.equal(normalizeSyncSource(id), id);
+  }
+});
+
+test('source order and direct versus normalized spellings retain their contracts', () => {
+  assert.deepEqual(SYNC_SOURCE_IDS, [
+    'claude', 'codex', 'cursor', 'qoder', 'trae', 'gemini', 'opencode', 'deveco',
+    'codearts-agent', 'copilot', 'muse', 'antigravity', 'openclaw', 'autoclaw',
+    'hermes', 'zcode', 'dsh', 'kinetaios', 'pi', 'pi-desktop', 'kimi', 'roocode',
+    'droid', 'kiro', 'cline', 'amp', 'qwen', 'codebuddy', 'workbuddy', 'grok',
+    'mimo', 'every-code', 'omp', 'kilo-cli', 'kilocode', 'goose', 'zed', 'warp',
+    'qwenwork', 'command-code', 'minimax-code', 'wps-comate',
+  ]);
+  for (const id of SYNC_SOURCE_IDS) {
+    assert.equal(resolveDirectSyncSource(id), id, id);
+    assert.equal(normalizeSyncSource(id), id, id);
+  }
+  const cases = [
+    ['deveco-code', 'deveco', 'deveco'],
+    ['codearts', 'codearts-agent', 'codearts-agent'],
+    ['pidesktop', 'pi-desktop', 'pi-desktop'],
+    ['roo-code', 'roocode', 'roocode'],
+    ['qwen-code', 'qwen', 'qwen'],
+    ['grok-build', 'grok', 'grok'],
+    ['mimocode', 'mimo', 'mimo'],
+    ['everycode', 'every-code', 'every-code'],
+    ['kilo', 'kilo-cli', 'kilo-cli'],
+    ['kilo-code', 'kilocode', 'kilocode'],
+    ['minimax', undefined, 'minimax-code'],
+    ['mcode', undefined, 'minimax-code'],
+    ['commandcode', 'command-code', null],
+    ['wpscomate', 'wps-comate', null],
+    [' Claude ', undefined, 'claude'],
+    ['DSH', undefined, 'dsh'],
+    ['all', undefined, undefined],
+    ['', undefined, undefined],
+    ['does-not-exist', undefined, null],
+  ] as const;
+  for (const [raw, direct, normalized] of cases) {
+    assert.equal(resolveDirectSyncSource(raw), direct, raw);
+    assert.equal(normalizeSyncSource(raw), normalized, raw);
   }
 });
 

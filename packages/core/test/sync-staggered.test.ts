@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { SYNC_SOURCE_IDS, syncAllStaggered } from '../src/sync/index.js';
+import { syncAllStaggered } from '../src/sync/index.js';
+import { SYNC_SOURCE_IDS } from '../src/sync/sources.js';
 import type { TudConfig } from '../src/types.js';
 import {
   isolateAgentHome,

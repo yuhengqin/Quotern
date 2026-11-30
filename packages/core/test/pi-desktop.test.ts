@@ -8,7 +8,7 @@ import test from 'node:test';
 import { parsePiDesktopIncremental } from '../src/parsers/pi-desktop.js';
 import { resetSqliteQueryCache } from '../src/parsers/sqlite.js';
 import { resetProjectNameCache } from '../src/project-name.js';
-import { normalizeSyncSource } from '../src/sync/index.js';
+import { normalizeSyncSource } from '../src/sync/sources.js';
 
 const SINCE = '2026-10-20T00:00:00.000Z';
 const STARTED_AT = Date.parse('2026-10-20T10:05:00.000Z');

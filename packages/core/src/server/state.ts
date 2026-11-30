@@ -18,47 +18,10 @@ import {
   filterSince,
   loadCursors,
 } from '../queue/index.js';
+import type { SyncSourceId } from '../sync/sources.js';
 import { bucketKey } from '../queue/keys.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, recoveryFloor } from '../usage-recovery.js';
 import {
-  countClaudeRows,
-  countCodexRows,
-  countCursorRows,
-  countQoderRows,
-  countTraeRows,
-  countGeminiRows,
-  countOpencodeRows,
-  countCopilotRows,
-  countAntigravityRows,
-  countOpenclawRows,
-  countAutoclawRows,
-  countHermesRows,
-  countZcodeRows,
-  countDshRows,
-  countKinetaiosRows,
-  countPiRows,
-  countKimiRows,
-  countRoocodeRows,
-  countDroidRows,
-  countKiroRows,
-  countClineRows,
-  countAmpRows,
-  countQwenRows,
-  countCodebuddyRows,
-  countWorkbuddyRows,
-  countGrokRows,
-  countMimoRows,
-  countEveryCodeRows,
-  countOmpRows,
-  countKiloCliRows,
-  countKilocodeRows,
-  countGooseRows,
-  countZedRows,
-  countWarpRows,
-  countWpsComateRows,
-  countDevecoRows,
-  countCodeartsAgentRows,
-  countPiDesktopRows,
   syncAll,
   collectWrittenBuckets,
   type SyncResult,
@@ -167,19 +130,55 @@ export interface HookStatus {
   codex: boolean;
 }
 
+// These three parsers have no entry in the existing sync-status response.
+type PollStatusSource = Exclude<SyncSourceId, 'claude' | 'codex' | 'cursor' | 'qwenwork' | 'command-code' | 'minimax-code'>;
+const pollMessages = {
+  qoder: 'Qoder / Qoder CN 使用本地 SQLite / transcript，定时轮询同步',
+  trae: 'Trae 国际版通过本机登录态拉取官网用量，Trae CN / 本地 SQLite 需 SQLCipher 密钥（~/.quotern/trae-keys/），定时轮询同步',
+  deveco: 'DevEco Code 读取 deveco.db 的 session_message / message，定时轮询同步',
+  'codearts-agent': 'CodeArts Agent 读取 ~/.codeartsdoer/codearts-data/opencode.db，定时轮询同步',
+  gemini: 'Gemini CLI 读取 ~/.gemini/tmp 会话，定时轮询同步',
+  muse: 'Muse Code 读取本地 session.jsonl，定时轮询同步',
+  opencode: 'OpenCode 读取 opencode.db 的 session_message / message，或 storage/message，定时轮询同步',
+  copilot: 'GitHub Copilot CLI 读取 ~/.copilot/session-state，定时轮询同步',
+  antigravity: 'Antigravity 读取 ~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/brain transcript（估算 token），定时轮询同步',
+  openclaw: 'OpenClaw 读取 ~/.openclaw*/agents/*/sessions，定时轮询同步',
+  autoclaw: 'AutoClaw 读取 ~/.openclaw-autoclaw*/agents/*/sessions，定时轮询同步',
+  hermes: 'Hermes 读取 ~/.hermes/**/state.db，定时轮询同步',
+  zcode: 'ZCode 读取 ~/.zcode/cli/db/db.sqlite，定时轮询同步',
+  dsh: 'DeepSeek Harness 读取 ~/.dsh/sessions/**/session.jsonl.zstd，定时轮询同步',
+  kinetaios: 'KinetAios 读取其数据目录 history.db 的 cost_log（真实 USD），定时轮询同步',
+  pi: 'pi 读取 ~/.pi/agent/sessions，定时轮询同步',
+  'pi-desktop': 'PI-Desktop 读取 ~/.pi-desktop/pi.sqlite 的 turns 用量，定时轮询同步',
+  kimi: 'Kimi / Kimi Code 读取 wire.jsonl，定时轮询同步',
+  roocode: 'Roo Code 读取 VS Code globalStorage tasks/ui_messages.json，定时轮询同步',
+  droid: 'Droid 读取 ~/.factory/sessions/*.settings.json，定时轮询同步',
+  kiro: 'Kiro CLI 读取 sessions/cli 与 kiro-cli SQLite，定时轮询同步',
+  cline: 'Cline 读取 SDK sessions/messages.json 与 VS Code globalStorage ui_messages.json，定时轮询同步',
+  amp: 'Amp 读取 ~/.local/share/amp/threads T-*.json，定时轮询同步',
+  qwen: 'Qwen Code 读取 ~/.qwen/tmp 会话 JSONL，定时轮询同步',
+  codebuddy: 'CodeBuddy 读取 ~/.codebuddy/projects JSONL，定时轮询同步',
+  workbuddy: 'WorkBuddy 读取 ~/.workbuddy 与 ~/.workbuddy-ai 的 projects JSONL / SQLite，定时轮询同步',
+  grok: 'Grok Build 读取 ~/.grok/sessions updates.jsonl 高水位差分，定时轮询同步',
+  mimo: 'Mimo 读取 mimocode.db（仅 mimo/xiaomi provider），定时轮询同步',
+  'every-code': 'Every Code 读取 ~/.code/sessions rollout token_count 差分，定时轮询同步',
+  omp: 'OMP 读取 ~/.omp/agent/sessions JSONL（与 pi 同目录时跳过），定时轮询同步',
+  'kilo-cli': 'Kilo CLI 读取 kilo.db SQLite message 表，定时轮询同步',
+  kilocode: 'Kilo Code 读取 VS Code globalStorage tasks/ui_messages.json，定时轮询同步',
+  goose: 'Goose 读取 sessions.db accumulated_* 累计差分，定时轮询同步',
+  zed: 'Zed 读取 threads.db BLOB 累计 token 差分，定时轮询同步',
+  warp: 'Warp 读取 warp.sqlite agent_conversations 累计 token 差分，定时轮询同步',
+  'wps-comate': 'WPS Comate 读取 ~/.wpscomate/agent/task-sessions JSONL，定时轮询同步',
+} satisfies Record<PollStatusSource, string>;
+
 export function buildSyncStatus(
   config: TudConfig,
   rows: QueueBucket[],
   hooks: HookStatus,
   cursorError?: string | null,
 ): SyncStatus {
-  const poll = (_source: string, message: string, rowCount: number) => ({
-    status: 'ok' as const,
-    rows: rowCount,
-    hook: 'unsupported' as const,
-    syncMode: 'poll' as const,
-    message,
-  });
+  const counts = new Map<string, number>();
+  for (const { source } of rows) counts.set(source, (counts.get(source) ?? 0) + 1);
 
   return {
     lastSyncAt: config.lastSyncAt ?? null,
@@ -188,7 +187,7 @@ export function buildSyncStatus(
     sources: {
       claude: {
         status: 'ok',
-        rows: countClaudeRows(rows),
+        rows: counts.get('claude') ?? 0,
         hook: hooks.claude ? 'active' : 'failed',
         syncMode: hooks.claude ? 'hook' : 'poll',
         ...(!hooks.claude
@@ -197,7 +196,7 @@ export function buildSyncStatus(
       },
       codex: {
         status: 'ok',
-        rows: countCodexRows(rows),
+        rows: counts.get('codex') ?? 0,
         hook: hooks.codex ? 'active' : 'failed',
         syncMode: hooks.codex ? 'hook' : 'poll',
         ...(!hooks.codex
@@ -206,136 +205,15 @@ export function buildSyncStatus(
       },
       cursor: {
         status: cursorError ? 'skipped' : 'ok',
-        rows: countCursorRows(rows),
+        rows: counts.get('cursor') ?? 0,
         hook: 'unsupported',
         syncMode: 'poll',
         message: `Cursor 无本地 Hook，将使用定时轮询（${pollIntervalLabel()}）同步`,
         ...(cursorError ? { error: cursorError } : {}),
       },
-      qoder: poll('qoder', 'Qoder / Qoder CN 使用本地 SQLite / transcript，定时轮询同步', countQoderRows(rows)),
-      trae: poll(
-        'trae',
-        'Trae 国际版通过本机登录态拉取官网用量，Trae CN / 本地 SQLite 需 SQLCipher 密钥（~/.quotern/trae-keys/），定时轮询同步',
-        countTraeRows(rows),
-      ),
-      deveco: poll('deveco', 'DevEco Code 读取 deveco.db 的 session_message / message，定时轮询同步', countDevecoRows(rows)),
-      'codearts-agent': poll('codearts-agent', 'CodeArts Agent 读取 ~/.codeartsdoer/codearts-data/opencode.db，定时轮询同步', countCodeartsAgentRows(rows)),
-      gemini: poll('gemini', 'Gemini CLI 读取 ~/.gemini/tmp 会话，定时轮询同步', countGeminiRows(rows)),
-      muse: poll('muse', 'Muse Code 读取本地 session.jsonl，定时轮询同步', rows.filter(row => row.source === 'muse').length),
-      opencode: poll(
-        'opencode',
-        'OpenCode 读取 opencode.db 的 session_message / message，或 storage/message，定时轮询同步',
-        countOpencodeRows(rows),
-      ),
-      copilot: poll(
-        'copilot',
-        'GitHub Copilot CLI 读取 ~/.copilot/session-state，定时轮询同步',
-        countCopilotRows(rows),
-      ),
-      antigravity: poll(
-        'antigravity',
-        'Antigravity 读取 ~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/brain transcript（估算 token），定时轮询同步',
-        countAntigravityRows(rows),
-      ),
-      openclaw: poll(
-        'openclaw',
-        'OpenClaw 读取 ~/.openclaw*/agents/*/sessions，定时轮询同步',
-        countOpenclawRows(rows),
-      ),
-      autoclaw: poll(
-        'autoclaw',
-        'AutoClaw 读取 ~/.openclaw-autoclaw*/agents/*/sessions，定时轮询同步',
-        countAutoclawRows(rows),
-      ),
-      hermes: poll('hermes', 'Hermes 读取 ~/.hermes/**/state.db，定时轮询同步', countHermesRows(rows)),
-      zcode: poll('zcode', 'ZCode 读取 ~/.zcode/cli/db/db.sqlite，定时轮询同步', countZcodeRows(rows)),
-      dsh: poll('dsh', 'DeepSeek Harness 读取 ~/.dsh/sessions/**/session.jsonl.zstd，定时轮询同步', countDshRows(rows)),
-      kinetaios: poll('kinetaios', 'KinetAios 读取其数据目录 history.db 的 cost_log（真实 USD），定时轮询同步', countKinetaiosRows(rows)),
-      pi: poll('pi', 'pi 读取 ~/.pi/agent/sessions，定时轮询同步', countPiRows(rows)),
-      'pi-desktop': poll(
-        'pi-desktop',
-        'PI-Desktop 读取 ~/.pi-desktop/pi.sqlite 的 turns 用量，定时轮询同步',
-        countPiDesktopRows(rows),
-      ),
-      kimi: poll('kimi', 'Kimi / Kimi Code 读取 wire.jsonl，定时轮询同步', countKimiRows(rows)),
-      roocode: poll(
-        'roocode',
-        'Roo Code 读取 VS Code globalStorage tasks/ui_messages.json，定时轮询同步',
-        countRoocodeRows(rows),
-      ),
-      droid: poll('droid', 'Droid 读取 ~/.factory/sessions/*.settings.json，定时轮询同步', countDroidRows(rows)),
-      kiro: poll('kiro', 'Kiro CLI 读取 sessions/cli 与 kiro-cli SQLite，定时轮询同步', countKiroRows(rows)),
-      cline: poll(
-        'cline',
-        'Cline 读取 SDK sessions/messages.json 与 VS Code globalStorage ui_messages.json，定时轮询同步',
-        countClineRows(rows),
-      ),
-      amp: poll('amp', 'Amp 读取 ~/.local/share/amp/threads T-*.json，定时轮询同步', countAmpRows(rows)),
-      qwen: poll(
-        'qwen',
-        'Qwen Code 读取 ~/.qwen/tmp 会话 JSONL，定时轮询同步',
-        countQwenRows(rows),
-      ),
-      codebuddy: poll(
-        'codebuddy',
-        'CodeBuddy 读取 ~/.codebuddy/projects JSONL，定时轮询同步',
-        countCodebuddyRows(rows),
-      ),
-      workbuddy: poll(
-        'workbuddy',
-        'WorkBuddy 读取 ~/.workbuddy 与 ~/.workbuddy-ai 的 projects JSONL / SQLite，定时轮询同步',
-        countWorkbuddyRows(rows),
-      ),
-      grok: poll(
-        'grok',
-        'Grok Build 读取 ~/.grok/sessions updates.jsonl 高水位差分，定时轮询同步',
-        countGrokRows(rows),
-      ),
-      mimo: poll(
-        'mimo',
-        'Mimo 读取 mimocode.db（仅 mimo/xiaomi provider），定时轮询同步',
-        countMimoRows(rows),
-      ),
-      'every-code': poll(
-        'every-code',
-        'Every Code 读取 ~/.code/sessions rollout token_count 差分，定时轮询同步',
-        countEveryCodeRows(rows),
-      ),
-      omp: poll(
-        'omp',
-        'OMP 读取 ~/.omp/agent/sessions JSONL（与 pi 同目录时跳过），定时轮询同步',
-        countOmpRows(rows),
-      ),
-      'kilo-cli': poll(
-        'kilo-cli',
-        'Kilo CLI 读取 kilo.db SQLite message 表，定时轮询同步',
-        countKiloCliRows(rows),
-      ),
-      kilocode: poll(
-        'kilocode',
-        'Kilo Code 读取 VS Code globalStorage tasks/ui_messages.json，定时轮询同步',
-        countKilocodeRows(rows),
-      ),
-      goose: poll(
-        'goose',
-        'Goose 读取 sessions.db accumulated_* 累计差分，定时轮询同步',
-        countGooseRows(rows),
-      ),
-      zed: poll(
-        'zed',
-        'Zed 读取 threads.db BLOB 累计 token 差分，定时轮询同步',
-        countZedRows(rows),
-      ),
-      warp: poll(
-        'warp',
-        'Warp 读取 warp.sqlite agent_conversations 累计 token 差分，定时轮询同步',
-        countWarpRows(rows),
-      ),
-      'wps-comate': poll(
-        'wps-comate',
-        'WPS Comate 读取 ~/.wpscomate/agent/task-sessions JSONL，定时轮询同步',
-        countWpsComateRows(rows),
-      ),
+      ...Object.fromEntries(Object.entries(pollMessages).map(([source, message]) => [
+        source, { status: 'ok', rows: counts.get(source) ?? 0, hook: 'unsupported', syncMode: 'poll', message },
+      ])),
     },
   };
 }

@@ -1,5 +1,5 @@
 import { normalizeProjectName } from './project-label.js';
-import { normalizeSyncSource } from './sync/index.js';
+import { normalizeSyncSource } from './sync/sources.js';
 import { DEFAULT_STATS_TIMEZONE, localDateAndHour, localDateDaysAgo, localDateNow } from './timezone.js';
 import type { QueueBucket } from './types.js';
 import { inTimeBounds, validTimeBounds, type UsageBounds } from './usage-window.js';

@@ -28,7 +28,7 @@ import { aggregateSessionMetrics } from '../session-metrics.js';
 import { getEffectivePricingData, getPricingStatus } from '../pricing/index.js';
 import { localDateAndHour } from '../timezone.js';
 import { resolveLocalCollectSince } from '../config.js';
-import { normalizeSyncSource } from '../sync/index.js';
+import { normalizeSyncSource } from '../sync/sources.js';
 import { localDateNow, localDateDaysAgo } from '../timezone.js';
 import { demoMetadata } from '../demo/types.js';
 import { buildUsageReport, type UsageReportPeriod } from '../usage-report.js';

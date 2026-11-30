@@ -7,6 +7,7 @@ import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
 import { CURSOR_POLL_MIN_FETCH_INTERVAL_MS, SYNC_SOURCE_GAP_MS, syncLogPath } from '../paths.js';
 import { measureCpuPhase } from '../debug-log.js';
 import { isSyncSourcePresent } from './source-presence.js';
+import { resolveDirectSyncSource, SYNC_SOURCE_IDS } from './sources.js';
 import { parseClaudeIncremental } from '../parsers/claude.js';
 import { syncSessionSource } from '../session-collector.js';
 import { parseCommandCodeIncremental } from '../parsers/command-code.js';
@@ -917,97 +918,25 @@ export function collectWrittenBuckets(results: SyncResult[]): QueueBucket[] {
   return Array.from(map.values());
 }
 
-/** Canonical channel order for full / staggered sync rounds. */
-export const SYNC_SOURCE_IDS = [
-  'claude',
-  'codex',
-  'cursor',
-  'qoder',
-  'trae',
-  'gemini',
-  'opencode',
-  'deveco',
-  'codearts-agent',
-  'copilot',
-  'muse',
-  'antigravity',
-  'openclaw',
-  'autoclaw',
-  'hermes',
-  'zcode',
-  'dsh',
-  'kinetaios',
-  'pi',
-  'pi-desktop',
-  'kimi',
-  'roocode',
-  'droid',
-  'kiro',
-  'cline',
-  'amp',
-  'qwen',
-  'codebuddy',
-  'workbuddy',
-  'grok',
-  'mimo',
-  'every-code',
-  'omp',
-  'kilo-cli',
-  'kilocode',
-  'goose',
-  'zed',
-  'warp',
-  'qwenwork',
-  'command-code',
-  'minimax-code',
-  'wps-comate',
-] as const;
-
-export type SyncSourceId = (typeof SYNC_SOURCE_IDS)[number];
-
-/** Accepted spellings that map onto a canonical source id (see syncOneSource). */
-const SYNC_SOURCE_ALIASES: Record<string, SyncSourceId> = {
-  'deveco-code': 'deveco',
-  codearts: 'codearts-agent',
-  pidesktop: 'pi-desktop',
-  'roo-code': 'roocode',
-  'qwen-code': 'qwen',
-  'grok-build': 'grok',
-  mimocode: 'mimo',
-  everycode: 'every-code',
-  kilo: 'kilo-cli',
-  'kilo-code': 'kilocode',
-  minimax: 'minimax-code',
-  mcode: 'minimax-code',
-};
-
-/**
- * Normalize a user-supplied source filter (CLI `--source`, local API body).
- *
- * - missing / empty / `all` → `undefined`（全量同步）
- * - known id or alias（大小写不敏感）→ canonical id
- * - anything else → `null`; the caller must reject it instead of passing it
- *   on, otherwise the sync silently runs zero parsers while reporting success.
- */
-export function normalizeSyncSource(
-  raw: string | undefined | null,
-): SyncSourceId | undefined | null {
-  if (raw == null) return undefined;
-  const value = raw.trim().toLowerCase();
-  if (!value || value === 'all') return undefined;
-  if ((SYNC_SOURCE_IDS as readonly string[]).includes(value)) {
-    return value as SyncSourceId;
-  }
-  return SYNC_SOURCE_ALIASES[value] ?? null;
-}
-
 async function syncTokenSource(
   dataDir: string,
   config: TudConfig,
   source: string,
   opts?: SyncSourceOptions,
 ): Promise<SyncResult> {
-  switch (source) {
+  const id = resolveDirectSyncSource(source);
+  if (id === undefined) {
+    return {
+      source,
+      eventsParsed: 0,
+      filesProcessed: 0,
+      bucketsWritten: 0,
+      writtenBuckets: [],
+      skipped: true,
+      error: `unknown source: ${source}`,
+    };
+  }
+  switch (id) {
     case 'claude':
       return syncClaude(dataDir, config, opts);
     case 'codex':
@@ -1047,7 +976,6 @@ async function syncTokenSource(
     case 'kimi':
       return syncKimi(dataDir, config, opts);
     case 'roocode':
-    case 'roo-code':
       return syncRoocode(dataDir, config, opts);
     case 'droid':
       return syncDroid(dataDir, config, opts);
@@ -1058,28 +986,22 @@ async function syncTokenSource(
     case 'amp':
       return syncAmp(dataDir, config, opts);
     case 'qwen':
-    case 'qwen-code':
       return syncQwen(dataDir, config, opts);
     case 'codebuddy':
       return syncCodebuddy(dataDir, config, opts);
     case 'workbuddy':
       return syncWorkbuddy(dataDir, config, opts);
     case 'grok':
-    case 'grok-build':
       return syncGrok(dataDir, config, opts);
     case 'mimo':
-    case 'mimocode':
       return syncMimo(dataDir, config, opts);
     case 'every-code':
-    case 'everycode':
       return syncEveryCode(dataDir, config, opts);
     case 'omp':
       return syncOmp(dataDir, config, opts);
     case 'kilo-cli':
-    case 'kilo':
       return syncKiloCli(dataDir, config, opts);
     case 'kilocode':
-    case 'kilo-code':
       return syncKilocode(dataDir, config, opts);
     case 'goose':
       return syncGoose(dataDir, config, opts);
@@ -1090,30 +1012,15 @@ async function syncTokenSource(
     case 'qwenwork':
       return syncQwenwork(dataDir, config, opts);
     case 'deveco':
-    case 'deveco-code':
       return syncDeveco(dataDir, config, opts);
     case 'codearts-agent':
-    case 'codearts':
       return syncCodeartsAgent(dataDir, config, opts);
     case 'pi-desktop':
-    case 'pidesktop':
       return syncPiDesktop(dataDir, config, opts);
     case 'command-code':
-    case 'commandcode':
       return syncCommandCode(dataDir, config, opts);
     case 'wps-comate':
-    case 'wpscomate':
       return syncWpsComate(dataDir, config, opts);
-    default:
-      return {
-        source,
-        eventsParsed: 0,
-        filesProcessed: 0,
-        bucketsWritten: 0,
-        writtenBuckets: [],
-        skipped: true,
-        error: `unknown source: ${source}`,
-      };
   }
 }
 

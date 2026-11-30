@@ -68,6 +68,7 @@ export * from './parsers/warp.js';
 export * from './parsers/kinetaios.js';
 export * from './parsers/wps-comate.js';
 export * from './sync/index.js';
+export { SYNC_SOURCE_IDS, normalizeSyncSource, type SyncSourceId } from './sync/sources.js';
 export * from './sync/poll-backoff.js';
 export * from './hooks/claude.js';
 export * from './hooks/codex-hooks-json.js';

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { parseMiniMaxCodeIncremental } from '../src/parsers/minimax-code.js';
-import { normalizeSyncSource } from '../src/sync/index.js';
+import { normalizeSyncSource } from '../src/sync/sources.js';
 import { isolateAgentHome } from './platform-fixtures.js';
 
 const SINCE = '2026-01-01T00:00:00.000Z';

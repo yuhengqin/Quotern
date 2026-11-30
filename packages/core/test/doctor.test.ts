@@ -8,7 +8,7 @@ import test from 'node:test';
 import { runDoctorDiagnostics } from '../src/doctor.js';
 import { cursorsPath } from '../src/paths.js';
 import { pidFilePath } from '../src/runtime-pid.js';
-import { SYNC_SOURCE_IDS } from '../src/sync/index.js';
+import { SYNC_SOURCE_IDS } from '../src/sync/sources.js';
 import type { TudConfig } from '../src/types.js';
 
 function mockConfig(dir: string, overrides: Partial<TudConfig> = {}): TudConfig {

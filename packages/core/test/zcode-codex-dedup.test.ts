@@ -8,7 +8,7 @@ import test from 'node:test';
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 import { parseZcodeIncremental } from '../src/parsers/zcode.js';
 import { computeTokens } from '../src/pricing/index.js';
-import { appendBuckets, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
+import { appendBuckets, clearCursors, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
 import { syncZcode } from '../src/sync/index.js';
 
 function zstdFrame(text: string): Buffer {
@@ -295,7 +295,7 @@ test('syncZcode does not double-count 10 tokens when DB is temporarily unavailab
     assert.equal((await loadBucketsForRange(dataDir, since)).reduce((s, b) => s + computeTokens(b), 0), 10);
 
     // Clear cursors.json while DB is temporarily missing, sync once, then restore DB and sync again: must remain 10 (not 20).
-    await rm(join(dataDir, 'cursors.json'), { force: true });
+    await clearCursors(dataDir);
     await rename(dbFile, hiddenDbFile);
     await syncZcode(dataDir, cfg);
     await rename(hiddenDbFile, dbFile);

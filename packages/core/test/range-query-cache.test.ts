@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RangeQueryCache } from './range-query-cache.js';
+import { RangeQueryCache } from '../src/range-query-cache.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

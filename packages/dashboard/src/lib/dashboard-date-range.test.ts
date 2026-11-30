@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { appendDashboardRangeQuery, dashboardRangeCacheKey, dashboardRangeKey, dateRangeDays, dateRangeLookback, isDashboardDateRange, previousRollingRange, rollingDayRange } from './dashboard-date-range.ts';
 import { resolveDashboardFetchDays } from './dashboard-fetch-days.ts';
-import { RangeQueryCache } from './range-query-cache.ts';
+import { RangeQueryCache } from 'quotern-core/range-query-cache';
 
 const now = new Date('2026-10-14T01:00:00Z');
 test('1D is a moving 24-hour interval, separate from today and serialized as instants', () => {

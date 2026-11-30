@@ -14,7 +14,7 @@ const require = createRequire(join(source, 'packages/dashboard/package.json'));
 const { build, createServer, loadConfigFromFile } = await import(pathToFileURL(require.resolve('vite')).href);
 const imports = [
   'achievements', 'daily-model-key', 'timezone', 'project-label', 'dashboard-trend', 'session-csv',
-  'leaderboard', 'pricing-matcher', 'local-metrics', 'quota/shared/quota-presentation',
+  'leaderboard', 'pricing-matcher', 'local-metrics', 'range-query-cache', 'quota/shared/quota-presentation',
   'quota/shared/subscription-channels', 'quota/shared/quota-shortcut',
 ];
 const entry = imports.map(name => `export * from 'quotern-core/${name}';`).join('\n')

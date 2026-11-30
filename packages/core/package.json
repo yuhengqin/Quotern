@@ -68,6 +68,10 @@
       "types": "./dist/project-label.d.ts",
       "import": "./dist/project-label.js"
     },
+    "./range-query-cache": {
+      "types": "./dist/range-query-cache.d.ts",
+      "import": "./dist/range-query-cache.js"
+    },
     "./local-metrics": {
       "types": "./dist/local-metrics.d.ts",
       "import": "./dist/local-metrics.js"

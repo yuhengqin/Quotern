@@ -17,7 +17,7 @@ import {
   type DashboardMockData,
 } from '@/lib/dashboard-mock-data';
 import { fingerprintUsageDataset } from '@/lib/usage-dataset-fingerprint';
-import { rememberRangeValue } from '@/lib/range-query-cache';
+import { rememberRangeValue } from 'quotern-core/range-query-cache';
 import { subscribeAutomaticRefresh } from '@/lib/dashboard-refresh';
 
 export type DashboardDataSource = 'api';

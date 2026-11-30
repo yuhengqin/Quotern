@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dashboardRangeScopeKey, dashboardRangeKey } from './dashboard-range-scope.js';
-import { RangeQueryCache } from './range-query-cache.js';
 
 test('a rolling window keeps its reading while revalidating across local midnight', async () => {
+  const { RangeQueryCache } = await import('quotern-core/range-query-cache');
   const beforeMidnight = new Date('2026-10-14T15:59:30Z');
   const afterMidnight = new Date('2026-10-14T16:00:30Z');
   const firstRange = { start: '2026-10-13', end: '2026-10-14', fromTime: '2026-10-13T15:59:30.000Z', toTime: beforeMidnight.toISOString() };

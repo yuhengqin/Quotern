@@ -17,13 +17,18 @@ export async function fetchPricingCatalog(url?: string): Promise<PricingCatalogR
   } catch { return fetchPublishedPricingCatalog(); }
 }
 import type {
+  DailyUsageResponse,
+  DailyUsageRow,
+  HourlyUsageResponse,
+  HourlyUsageRow,
   LeaderboardMetric,
   LeaderboardOverviewResponse,
   LeaderboardRange,
   LeaderboardResponse,
+  ModelBreakdownRow,
   UsageReport,
+  UsageSummary,
 } from 'quotern-core';
-import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import type { SessionMetrics } from 'quotern-core';
 import { appendDeviceIdsQuery } from './device-filter.ts';
 import type { AchievementSnapshot, AchievementOperation, AchievementNotice } from 'quotern-core/achievements';
@@ -62,6 +67,11 @@ export async function updateAchievements(operation: AchievementOperation): Promi
 }
 
 export type {
+  DailyProjectUsage,
+  DailyUsageResponse,
+  DailyUsageRow,
+  HourlyUsageResponse,
+  HourlyUsageRow,
   LeaderboardBoard,
   LeaderboardMetric,
   LeaderboardOverviewResponse,
@@ -69,7 +79,11 @@ export type {
   LeaderboardResponse,
   LeaderboardRow,
   LeaderboardUserProfile,
+  ModelBreakdownRow,
+  ModelUsageRow,
+  SourceUsageRow,
   ToolLeaderboard,
+  UsageSummary,
 } from 'quotern-core';
 
 export interface LeaderboardFilterOptions {
@@ -80,14 +94,6 @@ export interface LeaderboardFilterOptions {
 export interface LeaderboardFilters {
   tool?: string;
   model?: string;
-}
-
-export interface ModelUsageRow {
-  localMetrics?: LocalUsageMetrics;
-  model: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
 }
 
 /**
@@ -131,84 +137,6 @@ export async function request<T>(input: string, init?: RequestInit): Promise<T> 
     throw new Error(code);
   }
   return body.data;
-}
-
-export interface SourceUsageRow {
-  localMetrics?: LocalUsageMetrics;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-  models: ModelUsageRow[];
-}
-
-export interface UsageSummary {
-  localMetrics?: LocalUsageMetrics;
-  todayLocalMetrics?: LocalUsageMetrics;
-  totalTokens: number;
-  totalCostUsd: number;
-  todayTokens: number;
-  todayCostUsd: number;
-  statsSince: string;
-  bySource: SourceUsageRow[];
-}
-
-export interface DailyProjectUsage {
-  project: string;
-  tokens: number;
-  models: Record<string, number>;
-}
-
-export interface DailyUsageRow {
-  date: string;
-  tokens: number;
-  costUsd: number;
-  unpricedTokens?: number;
-  models: Record<string, number>;
-  projects?: DailyProjectUsage[];
-  inputTokens?: number;
-  outputTokens?: number;
-  cachedInputTokens?: number;
-  cacheCreationInputTokens?: number;
-  sources?: Array<{
-    source: string;
-    tokens: number;
-    costUsd: number;
-    localMetrics: LocalUsageMetrics;
-  }>;
-  localMetrics?: LocalUsageMetrics;
-}
-
-export interface DailyUsageResponse {
-  days: DailyUsageRow[];
-}
-
-export interface HourlyUsageRow {
-  date: string;
-  hour: number;
-  /** Tool / integration channel (e.g. `claude`, `cursor`). */
-  source: string;
-  tokens: number;
-  costUsd: number;
-  unpricedTokens?: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedInputTokens: number;
-  localMetrics?: LocalUsageMetrics;
-}
-
-export interface HourlyUsageResponse {
-  hours: HourlyUsageRow[];
-  timeZone: string;
-}
-
-export interface ModelBreakdownRow {
-  localMetrics?: LocalUsageMetrics;
-  model: string;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
 }
 
 export interface ProjectModelBreakdownRow {

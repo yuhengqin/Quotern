@@ -56,7 +56,7 @@ for (const file of [
           dashboardRangeKey: (range: number) => `last:${range}`,
           dateRangeLookback: () => 0,
         },
-        '@/lib/range-query-cache': {
+        'quotern-core/range-query-cache': {
           rememberRangeValue: (cache: Map<string, unknown>, key: string, value: unknown) => cache.set(key, value),
         },
         '@/lib/dashboard-refresh': {
@@ -180,7 +180,7 @@ for (const file of [
       react,
       '../lib/demo-runtime.ts': { dashboardNow: () => new Date(), isDemoMode: () => false },
       '@/lib/dashboard-date-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0 },
-      '@/lib/range-query-cache': { rememberRangeValue: () => {} },
+      'quotern-core/range-query-cache': { rememberRangeValue: () => {} },
       '@/lib/dashboard-refresh': { subscribeAutomaticRefresh: () => { pollSubscribes++; return () => {}; } },
       '@/lib/api': {
         isCliBackend: () => true,

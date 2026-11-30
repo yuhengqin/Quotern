@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { RangeQueryCache } from '@/lib/range-query-cache';
+import { RangeQueryCache } from 'quotern-core/range-query-cache';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { subscribeAutomaticRefresh } from '@/lib/dashboard-refresh';
 import { isDemoMode } from '../lib/demo-runtime';

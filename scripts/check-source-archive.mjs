@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, realpathSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -10,10 +10,19 @@ import { parseArgs } from 'node:util';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function tar(args) {
-  // Git stores names as UTF-8. Windows bsdtar otherwise uses the system code page.
-  const windows = process.platform === 'win32';
-  const executable = windows ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
-  execFileSync(executable, [...(windows ? ['--options', 'hdrcharset=UTF-8'] : []), ...args], { stdio: 'inherit' });
+  if (process.platform === 'win32') {
+    const execPath = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
+    const gitTar = resolve(execPath, '../../../usr/bin/tar.exe');
+    if (existsSync(gitTar)) {
+      // Git's UTF-8 tar handles names outside the Windows system code page.
+      execFileSync(gitTar, ['--force-local', ...args], { env: { ...process.env, LC_ALL: 'C.UTF-8' }, stdio: 'inherit' });
+      return;
+    }
+    // Minimal Git distributions may rely on the Windows-provided tar.
+    execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['--options', 'hdrcharset=UTF-8', ...args], { stdio: 'inherit' });
+    return;
+  }
+  execFileSync('tar', args, { stdio: 'inherit' });
 }
 const OMIT = new Set(['.git', 'node_modules', 'dist', 'out', 'dist-test', 'release', '.quotern-dev', 'reference']);
 

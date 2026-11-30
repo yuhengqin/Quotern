@@ -14,6 +14,8 @@ for (const file of [
   new URL('./useDashboardData.ts', import.meta.url),
   new URL('../../../../apps/desktop/src/renderer/hooks/useDashboardData.ts', import.meta.url),
 ]) {
+  const refreshImport = file.pathname.includes('/apps/desktop/')
+    ? '../../../../../packages/dashboard/src/lib/dashboard-refresh' : '../lib/dashboard-refresh';
   for (const warmB of [false, true]) {
     test(`${file.pathname} (B cached: ${warmB}): cached A → pending B → A restores idle and polling${warmB ? '' : ', then same-range refresh updates data'}`, async () => {
       const slots: unknown[] = [];
@@ -80,7 +82,7 @@ for (const file of [
         'quotern-core/range-query-cache': {
           rememberRangeValue: (cache: Map<string, unknown>, key: string, value: unknown) => cache.set(key, value),
         },
-        '@/lib/dashboard-refresh': {
+        [refreshImport]: {
           subscribeAutomaticRefresh: (fn: () => void, opts?: { onFocus?: () => void }) => {
             listeners.set('poll', fn);
             listeners.set('focus', opts?.onFocus ?? fn);
@@ -248,7 +250,7 @@ for (const file of [
       '@/lib/dashboard-date-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0 },
       'quotern-core/dashboard-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0, resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }) },
       'quotern-core/range-query-cache': { rememberRangeValue: () => {} },
-      '@/lib/dashboard-refresh': { subscribeAutomaticRefresh: () => { pollSubscribes++; return () => {}; } },
+      [refreshImport]: { subscribeAutomaticRefresh: () => { pollSubscribes++; return () => {}; } },
       '@/lib/api': {
         isCliBackend: () => true,
         ensureLocalRange: async () => { ensureCalls++; },

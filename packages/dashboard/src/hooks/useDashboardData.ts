@@ -20,7 +20,7 @@ import {
 import { isMockDataEnabled } from '@/lib/env';
 import { stabilizeDashboardData } from '../lib/stabilize-dashboard-data.ts';
 import { rememberRangeValue } from 'quotern-core/range-query-cache';
-import { subscribeAutomaticRefresh } from '@/lib/dashboard-refresh';
+import { subscribeAutomaticRefresh } from '../lib/dashboard-refresh';
 
 export type DashboardDataSource = 'api' | 'sample';
 

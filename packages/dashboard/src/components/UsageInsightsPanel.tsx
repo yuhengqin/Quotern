@@ -3,7 +3,7 @@ import { useTranslation } from 'quotern-i18n/react';
 import type { UsageReport } from 'quotern-core';
 import { HelpPopover } from './HelpPopover';
 import { formatSessionTokens } from '@/lib/session-metric-format';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import { parseSessionPageSearch } from '../lib/session-page';
 import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';
 

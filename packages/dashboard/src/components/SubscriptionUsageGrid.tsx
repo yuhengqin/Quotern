@@ -1,7 +1,7 @@
 import { useTranslation } from 'quotern-i18n/react';
 import { QuotaUsageCard } from './QuotaUsageCard';
 import { useQuotaState } from '../hooks/useQuotaState';
-import { distinctQuotaAllowances, isQuotaStatusOnly } from '../lib/quota-presentation';
+import { distinctQuotaAllowances, isQuotaStatusOnly } from 'quotern-core/quota/shared/quota-presentation';
 import { QuotaProfilesManager } from './QuotaProfilesManager';
 import { BillingPanel } from './BillingPanel';
 import { AgentActivityButton } from './AgentActivityPanel';

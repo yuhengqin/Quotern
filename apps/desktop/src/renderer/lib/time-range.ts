@@ -6,7 +6,7 @@ import type {
 } from './api';
 import { localDateDaysAgo, localDateNow } from './stats-timezone';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
-import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
+import { mergeCompleteLocalMetrics } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 import { i18n, normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 
 export type TimeRangeKey = 'week' | 'month' | 'all';

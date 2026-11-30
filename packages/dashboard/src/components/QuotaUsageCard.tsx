@@ -10,7 +10,7 @@ import type { QuotaAnalysis, QuotaPreferences, QuotaPreferencePatch, QuotaProvid
 import type { SubscriptionChannelId } from 'quotern-core/quota/shared/subscription-channels';
 import { SubscriptionBrandIcon } from './SubscriptionBrandIcon';
 import { formatSubscriptionResetTime, formatSubscriptionCountdown } from '../lib/subscription-time';
-import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows, primaryQuotaWindow } from '../lib/quota-presentation';
+import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows, primaryQuotaWindow } from 'quotern-core/quota/shared/quota-presentation';
 import { QuotaServiceDetails } from './QuotaServiceDetails';
 import { FilterSelectPopover } from './FilterMenu';
 import { QuotaRecoveryActions } from './QuotaRecoveryActions';

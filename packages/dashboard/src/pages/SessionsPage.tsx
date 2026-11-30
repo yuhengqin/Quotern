@@ -13,7 +13,7 @@ import { useRollingDayRange } from '@/hooks/useRollingDayRange';
 import type { SessionListPage } from 'quotern-core';
 import { isCliBackend } from '@/lib/api';
 import { isDemoMode } from '@/lib/demo-runtime';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { parseSessionPageSearch, selectSessionPageRange, sessionAttributionKey, sessionPageRows, sessionTimeRangeControl, updateSessionPageSearch, type SessionPageSearch } from '../lib/session-page';
 import type { DashboardRange } from '../lib/dashboard-range';

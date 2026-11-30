@@ -3,7 +3,7 @@ import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type { DailyUsageRow } from '@/lib/api';
-import { buildTokenTrend } from '@/lib/chart-data';
+import { buildTokenTrend } from '../../../../../packages/dashboard/src/lib/chart-data';
 import { formatTokens, formatUsd } from '@/lib/format';
 import {
   ChartContainer,

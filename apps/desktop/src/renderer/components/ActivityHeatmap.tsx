@@ -26,13 +26,13 @@ import {
   type HeatmapCell,
 } from '@/lib/activity-heatmap';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
-import { buildModelSourceMap } from '@/lib/chart-data';
+import { buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import { formatTokens, formatTokensExact } from '@/lib/format';
 import {
   HEATMAP_STOPS_LIGHT,
   sourceLabel,
-} from '@/lib/tokens';
+} from '../../../../../packages/dashboard/src/lib/tokens';
 import {
   buildModelSourceFallback,
   collectPlatformSources,

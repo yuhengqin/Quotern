@@ -3,7 +3,7 @@ import { HelpPopover } from '@/components/HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SessionMetrics } from 'quotern-core';
 import { formatSessionDuration, sessionMetricValue } from '@/lib/session-metric-format';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 
 const cards = [
   { key: 'taskSeconds', labelKey: 'usage.session.taskDuration', duration: true, helpKey: 'usage.session.taskHelp' },

@@ -6,7 +6,7 @@ import { HelpPopover } from '../components/HelpPopover';
 import { ACHIEVEMENT_FAMILIES, ACHIEVEMENT_CATEGORY_LABELS, type AchievementCategory, type AchievementFamily } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import { useAchievements } from './AchievementProvider';
 import { BadgeArtwork } from './BadgeArtwork';
 import { achievementCategoryLabel, achievementDisplayName, achievementFamilyLabel, achievementGroupSummary, achievementProgressText, achievementRecordLabel, closestAchievements, formatAchievementAmount, formatAchievementDate, formatAchievementMonth, groupAchievements, recommendShowcase, type AchievementGroup } from './view-model';

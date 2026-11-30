@@ -11,9 +11,9 @@ import {
   type ProjectModelChartSegment,
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
-} from '@/lib/chart-data';
+} from '../../../../../packages/dashboard/src/lib/chart-data';
 import { formatPct, formatTokens, formatUsd } from '@/lib/format';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import { cn } from '@/lib/utils';
 import { HelpPopover } from '../../../../../packages/dashboard/src/components/HelpPopover';
 import { UsageRowDetails } from '../../../../../packages/dashboard/src/components/UsageRowDetails';

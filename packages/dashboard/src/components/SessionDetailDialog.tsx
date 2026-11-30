@@ -8,7 +8,7 @@ import type { SupportedLocale } from 'quotern-i18n';
 import type { SessionActivity, SessionActivitySnapshot, SessionDetailResponse } from 'quotern-core';
 import { request } from '@/lib/api';
 import { formatSessionDuration, formatSessionTokens, formatSessionUsd } from '@/lib/session-metric-format';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';
 import { accountLabel, costLabel, modeLabel, serviceLabel } from '../lib/session-labels';
 import { createSessionDetailSearch } from '../lib/session-page';

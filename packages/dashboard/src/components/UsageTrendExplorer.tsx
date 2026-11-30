@@ -8,7 +8,7 @@ import type { UsageTrend } from 'quotern-core';
 import { CHART_TOOLTIP_SURFACE_CLASSNAME, ChartContainer, ChartTooltip, type ChartConfig } from '@/components/ChartPrimitives';
 import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
 import { useUsageTrend } from '../hooks/useUsageTrend';
-import { chartColor } from '@/lib/chart-data';
+import { chartColor } from '../lib/chart-data';
 import { isCliBackend } from '@/lib/api';
 import { formatTokens, formatUsd } from '@/lib/format';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';

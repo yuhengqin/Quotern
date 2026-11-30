@@ -31,7 +31,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useShareSnapshot } from '@/hooks/ShareSnapshotContext';
 import { isCliBackend } from '@/lib/api';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
-import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
+import { scheduleAfterPaint } from '../lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '@/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';

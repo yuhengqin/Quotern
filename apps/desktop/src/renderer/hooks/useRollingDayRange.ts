@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { rollingDayRange } from 'quotern-core/dashboard-range';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
-import { ROLLING_DAY_TICK_MS } from '@/lib/dashboard-refresh';
+import { ROLLING_DAY_TICK_MS } from '../../../../../packages/dashboard/src/lib/dashboard-refresh';
 
 /** All cards and requests share one clock boundary; resume advances it too. */
 export function useRollingDayRange(active: boolean) {

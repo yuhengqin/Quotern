@@ -35,10 +35,10 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useTrayOverviewVisibility } from '@/hooks/useTrayOverviewVisibility';
 import { fetchSyncStatus } from '@/lib/api';
 import { formatTokens, formatUsd } from '@/lib/format';
-import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
+import { scheduleAfterPaint } from '../../../../../packages/dashboard/src/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
-import { sourceColor, sourceLabel } from '@/lib/tokens';
+import { sourceColor, sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import {
   buildVisibleMetricTrends,
   filterTrendRowsBySources,

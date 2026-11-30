@@ -7,7 +7,7 @@ import type { QuotaProviderState } from 'quotern-core/quota/shared/quota';
 import type { QuotaLayoutEditor } from '../hooks/useQuotaLayout';
 import { useQuotaLayoutDrag } from '../hooks/useQuotaLayoutDrag';
 import { FilterMenuPopover } from './FilterMenu';
-import { isQuotaStatusOnly } from '../lib/quota-presentation';
+import { isQuotaStatusOnly } from 'quotern-core/quota/shared/quota-presentation';
 import { quotaLayoutGroups } from '../lib/quota-layout';
 import './quota-layout.css';
 export { orderQuotaProviders } from '../lib/quota-layout';

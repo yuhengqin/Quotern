@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { QuotaAnalysis, QuotaProviderState, QuotaWindow } from '../../shared/quota';
 import { normalizeQuotaSnapshot } from '../../shared/quota-analysis';
 import { mapGrokBilling } from '../../shared/grok-subscription';
-import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows } from './quota-presentation';
+import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows } from 'quotern-core/quota/shared/quota-presentation';
 
 const window = (id: string, resetsAt: number | null, timeKind?: 'reset' | 'expiry'): QuotaWindow => ({ id, label: id, usedPercent: 40, resetsAt, timeKind });
 

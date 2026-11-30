@@ -4,7 +4,7 @@ import type { SessionActivity } from 'quotern-core';
 import { HelpPopover } from './HelpPopover';
 import { formatSessionTokens } from '@/lib/session-metric-format';
 import type { DetailFormat } from './SessionUsageBreakdown';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import { createSessionDetailSearch } from '../lib/session-page';
 import type { DetailRange } from '../lib/session-detail';
 import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';

@@ -12,7 +12,7 @@ import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import type { SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import { DashboardTimeRangeControl } from '../../../../../packages/dashboard/src/components/DashboardTimeRangeControl';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { FilterSelectPopover } from './FilterMenu';

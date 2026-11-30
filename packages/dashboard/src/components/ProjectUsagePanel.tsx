@@ -11,9 +11,9 @@ import {
   type ProjectModelChartSegment,
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
-} from '@/lib/chart-data';
+} from '../lib/chart-data';
 import { formatPct, formatTokens, formatUsd } from '@/lib/format';
-import { sourceLabel } from '@/lib/tokens';
+import { sourceLabel } from '../lib/tokens';
 import { cn } from '@/lib/utils';
 import { HelpPopover } from './HelpPopover';
 import { UsageRowDetails } from './UsageRowDetails';

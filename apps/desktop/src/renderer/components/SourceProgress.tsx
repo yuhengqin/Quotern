@@ -1,4 +1,4 @@
-import { sourceColor } from '@/lib/tokens';
+import { sourceColor } from '../../../../../packages/dashboard/src/lib/tokens';
 
 interface SourceProgressProps {
   source: string;

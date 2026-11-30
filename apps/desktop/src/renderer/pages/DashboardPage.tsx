@@ -29,7 +29,7 @@ import { useSessionMetrics } from '@/hooks/useSessionMetrics';
 import { useSourceFilteredTrendRows } from '../../../../../packages/dashboard/src/hooks/useSourceFilteredTrendRows';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
-import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
+import { scheduleAfterPaint } from '../../../../../packages/dashboard/src/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '../../../../../packages/dashboard/src/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';

@@ -5,7 +5,7 @@ import { QuotaProfilesManager } from './QuotaProfilesManager';
 import { BillingPanel } from '../../../../../packages/dashboard/src/components/BillingPanel';
 import { AgentActivityButton } from '../../../../../packages/dashboard/src/components/AgentActivityPanel';
 import { useQuotaState } from '../hooks/useQuotaState';
-import { distinctQuotaAllowances, isQuotaStatusOnly, resolveQuotaNavigation } from '../lib/quota-presentation';
+import { distinctQuotaAllowances, isQuotaStatusOnly, resolveQuotaNavigation } from 'quotern-core/quota/shared/quota-presentation';
 import { useQuotaNavigation } from '../hooks/useQuotaNavigation';
 import { QuotaLayoutControl, QuotaLayoutCards } from '../../../../../packages/dashboard/src/components/QuotaLayoutControl';
 import { useQuotaLayout } from '../../../../../packages/dashboard/src/hooks/useQuotaLayout';

@@ -6,7 +6,7 @@ import {
   SUPPORTED_TOOLS,
   appVersion,
   formatSupportedTool,
-} from '@/lib/about';
+} from '../../../../../packages/dashboard/src/lib/about';
 
 const FEEDBACK_URL = 'https://github.com/yuhengqin/Quotern/issues/new';
 const GITHUB_REPO_URL = 'https://github.com/yuhengqin/Quotern';

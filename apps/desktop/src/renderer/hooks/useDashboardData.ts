@@ -15,7 +15,7 @@ import {
 } from '@/lib/dashboard-mock-data';
 import { stabilizeDashboardData } from '../../../../../packages/dashboard/src/lib/stabilize-dashboard-data';
 import { rememberRangeValue } from 'quotern-core/range-query-cache';
-import { subscribeAutomaticRefresh } from '@/lib/dashboard-refresh';
+import { subscribeAutomaticRefresh } from '../../../../../packages/dashboard/src/lib/dashboard-refresh';
 
 export type DashboardDataSource = 'api';
 

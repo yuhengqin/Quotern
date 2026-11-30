@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Check, ChevronDown } from '@gravity-ui/icons';
 import { Button, Popover } from '@heroui/react';
 import { FilterMenuPopover } from './FilterMenu';
-import { TOOLTIP_SHADOW } from '@/lib/tokens';
+import { TOOLTIP_SHADOW } from '../../../../../packages/dashboard/src/lib/tokens';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'quotern-i18n/react';
 

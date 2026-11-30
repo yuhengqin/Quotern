@@ -1,7 +1,7 @@
 import { Link } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { SupportedToolsGrid } from '@/components/SupportedToolsGrid';
-import { APP_DISPLAY_NAME, appVersion } from '@/lib/about';
+import { APP_DISPLAY_NAME, appVersion } from '../lib/about';
 import { GITHUB_REPO_URL } from '@/lib/downloads';
 
 const FEEDBACK_URL = 'https://github.com/yuhengqin/Quotern/issues/new';

@@ -7,7 +7,7 @@ import {
   SUPPORTED_TOOLS,
   formatSupportedTool,
   type SupportedToolLine,
-} from '@/lib/about';
+} from '../lib/about';
 import { cn } from '@/lib/utils';
 
 const BRAND_GLYPH_COLOR: Record<string, string> = {

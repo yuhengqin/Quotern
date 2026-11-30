@@ -1,7 +1,7 @@
 import { normalizeProjectName } from 'quotern-core/project-label';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
-import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
+import { mergeCompleteLocalMetrics } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
 
 /** Presentation model shared by server-backed dashboard components. */

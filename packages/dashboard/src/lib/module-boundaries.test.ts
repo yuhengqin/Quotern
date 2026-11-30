@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -21,4 +22,25 @@ it('keeps Desktop services and renderer adapters out of the browser dashboard', 
     }
   }
   assert.deepEqual(violations.sort(), [], 'Only the shared appearance definitions may enter the browser program from Desktop.');
+});
+
+it('shares identical renderer implementations across hosts', () => {
+  const dashboard = fileURLToPath(new URL('../', import.meta.url));
+  const renderer = resolve(dashboard, '../../../apps/desktop/src/renderer');
+  assert.ok(existsSync(join(renderer, 'main.tsx')));
+  // TanStack discovers routes per host. Settings and ThemeToggle bind host events and theme.
+  const hostEntries = new Set([
+    'routes/__root.tsx', 'routes/dashboard.tsx', 'routes/settings.tsx',
+    'pages/SettingsPage.tsx', 'components/ThemeToggle.tsx',
+  ]);
+  const copies = [];
+  for (const name of readdirSync(dashboard, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.(tsx?|css)$/.test(name)) continue;
+    const local = join(renderer, name);
+    const key = name.split(sep).join('/');
+    if (!existsSync(local) || hostEntries.has(key)) continue;
+    const normalize = (file: string) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    if (normalize(local) === normalize(join(dashboard, name))) copies.push(key);
+  }
+  assert.deepEqual(copies.sort(), [], 'Import the shared implementation or document its host-specific contract.');
 });

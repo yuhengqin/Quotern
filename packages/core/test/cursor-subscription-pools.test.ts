@@ -10,7 +10,12 @@ import {
   mapCursorPeriodUsage,
 } from '../src/quota/shared/cursor-subscription.js';
 import { fetchCursorSubscription, readCursorSubscription, configureCursorSubscriptionReader } from '../src/quota/readers/cursor-subscription.js';
-import { CURSOR_SAFE_STORAGE_PREFIX, CursorSafeStorageError } from '../src/quota/readers/cursor-safe-storage.js';
+import {
+  CURSOR_SAFE_STORAGE_PREFIX,
+  CursorSafeStorageError,
+  resetCursorSafeStorageCache,
+  sealCursorAccessTokenForTests,
+} from '../src/quota/readers/cursor-safe-storage.js';
 import { quotaIdentity } from '../src/quota/readers/quota-identity.js';
 import { normalizeQuotaSnapshot } from '../src/quota/shared/quota-analysis.js';
 
@@ -383,4 +388,148 @@ test('Cursor subscription refuses non-official origins without reading credentia
     );
     assert.equal(calls, 0);
   }
+});
+
+test('Cursor prevents stale same-account tokens from sending late requests or wiping newer token caches', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-token-rotation-race-'));
+  const dbPath = join(dir, 'state.vscdb');
+  const prevDb = process.env.CURSOR_STATE_DB_PATH;
+  const prevBase = process.env.CURSOR_WEB_BASE_URL;
+  const writeToken = (value: string) => {
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE IF NOT EXISTS ItemTable (key TEXT PRIMARY KEY, value TEXT)');
+    db.exec('DELETE FROM ItemTable');
+    db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', value);
+    db.close();
+  };
+  t.after(() => {
+    resetCursorSafeStorageCache();
+    if (prevDb === undefined) delete process.env.CURSOR_STATE_DB_PATH;
+    else process.env.CURSOR_STATE_DB_PATH = prevDb;
+    if (prevBase === undefined) delete process.env.CURSOR_WEB_BASE_URL;
+    else process.env.CURSOR_WEB_BASE_URL = prevBase;
+    configureCursorSubscriptionReader({});
+    rmSync(dir, { recursive: true, force: true });
+  });
+  resetCursorSafeStorageCache();
+  process.env.CURSOR_STATE_DB_PATH = dbPath;
+  delete process.env.CURSOR_WEB_BASE_URL;
+
+  const sameSubPayload = Buffer.from('{"sub":"auth0|user_same_sub"}').toString('base64url');
+  const jwtOld = `eyJ.${sameSubPayload}.sigOldToken`;
+  const jwtNew = `eyJ.${sameSubPayload}.sigNewToken`;
+
+  // Scenario A: older call paused while decrypting old sealed token; newer call succeeds with new token first.
+  const sealedOld = sealCursorAccessTokenForTests(jwtOld, 'fixture-key');
+  writeToken(sealedOld);
+
+  let releaseDecrypt!: () => void;
+  const decryptGate = new Promise<void>((resolve) => {
+    releaseDecrypt = resolve;
+  });
+  let notifyDecryptPaused!: () => void;
+  const decryptPaused = new Promise<void>((resolve) => {
+    notifyDecryptPaused = resolve;
+  });
+
+  const seenCookies: string[] = [];
+  const mockFetchScenarioA: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const cookie = String((init?.headers as Record<string, string> | undefined)?.Cookie ?? '');
+    if (url.pathname === '/api/usage-summary') {
+      seenCookies.push(cookie);
+      return Response.json({
+        membershipType: 'pro',
+        individualUsage: { plan: { autoPercentUsed: 20, apiPercentUsed: 0 } },
+      });
+    }
+    if (url.pathname === '/api/dashboard/get-plan-info') {
+      return Response.json({ planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_MONTHLY' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  const pausedOldCall = readCursorSubscription({
+    forceRefresh: true,
+    platform: 'darwin',
+    fetch: mockFetchScenarioA,
+    readKeychainPassword: async () => {
+      notifyDecryptPaused();
+      await decryptGate;
+      return 'fixture-key';
+    },
+  });
+  await decryptPaused;
+
+  writeToken(jwtNew);
+  const freshNewCall = await readCursorSubscription({
+    forceRefresh: true,
+    fetch: mockFetchScenarioA,
+  });
+  assert.equal(freshNewCall.status, 'ready');
+  assert.equal(freshNewCall.cursorModels?.usedPercent, 20);
+
+  releaseDecrypt();
+  const resOldPaused = await pausedOldCall;
+  assert.notEqual(resOldPaused.status, 'ready');
+  assert.equal(seenCookies.some((c) => c.includes(jwtOld)), false);
+
+  const countBeforeCachedA = seenCookies.length;
+  const cachedAfterA = await readCursorSubscription({
+    fetch: mockFetchScenarioA,
+  });
+  assert.equal(cachedAfterA.status, 'ready');
+  assert.equal(cachedAfterA.cursorModels?.usedPercent, 20);
+  assert.equal(seenCookies.length, countBeforeCachedA);
+
+  // Scenario B: older in-flight request with jwtOld returns 401 after jwtNew has already cached quota.
+  writeToken(jwtOld);
+  let releaseOldHttp!: () => void;
+  const oldHttpGate = new Promise<void>((resolve) => {
+    releaseOldHttp = resolve;
+  });
+  let notifyOldHttpSent!: () => void;
+  const oldHttpSent = new Promise<void>((resolve) => {
+    notifyOldHttpSent = resolve;
+  });
+
+  let summaryCalls = 0;
+  const mockFetchScenarioB: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const cookie = String((init?.headers as Record<string, string> | undefined)?.Cookie ?? '');
+    if (url.pathname === '/api/usage-summary') {
+      summaryCalls++;
+      if (cookie.includes(jwtOld)) {
+        notifyOldHttpSent();
+        await oldHttpGate;
+        return new Response('', { status: 401 });
+      }
+      return Response.json({
+        membershipType: 'pro',
+        individualUsage: { plan: { autoPercentUsed: 25, apiPercentUsed: 0 } },
+      });
+    }
+    if (url.pathname === '/api/dashboard/get-plan-info') {
+      return Response.json({ planInfo: { includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_MONTHLY' } });
+    }
+    return new Response('', { status: 404 });
+  };
+
+  const inFlightOldCall = readCursorSubscription({ forceRefresh: true, fetch: mockFetchScenarioB });
+  await oldHttpSent;
+
+  writeToken(jwtNew);
+  const newCall = await readCursorSubscription({ forceRefresh: true, fetch: mockFetchScenarioB });
+  assert.equal(newCall.status, 'ready');
+  assert.equal(newCall.cursorModels?.usedPercent, 25);
+
+  releaseOldHttp();
+  const late401Result = await inFlightOldCall;
+  assert.notEqual(late401Result.status, 'ready');
+
+  const countBeforeCachedB = summaryCalls;
+  const cachedAfterB = await readCursorSubscription({ fetch: mockFetchScenarioB });
+  assert.equal(cachedAfterB.status, 'ready');
+  assert.equal(cachedAfterB.cursorModels?.usedPercent, 25);
+  assert.equal(summaryCalls, countBeforeCachedB);
 });

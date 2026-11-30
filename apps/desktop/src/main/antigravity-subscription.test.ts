@@ -283,3 +283,83 @@ test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503
   assert.doesNotMatch(transient503.message ?? '', /切换/);
   assert.match(transient503.message ?? '', /暂时无法读取/);
 });
+
+test('Antigravity discards local IDE 75% quota when concurrent logout completes during final findLocalLanguageServer check', async (t) => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'antigravity-final-server-logout-'));
+  const geminiDir = join(fakeHome, '.gemini');
+  mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+  const prevHome = process.env.HOME;
+  const prevUserProfile = process.env.USERPROFILE;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = prevUserProfile;
+    rmSync(fakeHome, { recursive: true, force: true });
+  });
+  process.env.HOME = fakeHome;
+  process.env.USERPROFILE = fakeHome;
+
+  const credsPath = join(geminiDir, 'oauth_creds.json');
+  writeFileSync(credsPath, JSON.stringify({
+    access_token: 'antigravity-concurrent-logout-token',
+    expiry_date: Date.now() + 300_000,
+  }));
+
+  const ideServer = { baseUrl: 'http://127.0.0.1:44001', csrfToken: 'csrf-final' };
+  const resetIso = new Date(Date.now() + 3600_000).toISOString();
+  const mockFetch: typeof fetch = async () => Response.json({
+    userStatus: {
+      email: 'a@example.test',
+      planStatus: { planInfo: { planName: 'Pro' } },
+      cascadeModelConfigData: {
+        clientModelConfigs: [{
+          label: 'Gemini Pro',
+          modelOrAlias: { model: 'gemini-pro' },
+          quotaInfo: { remainingFraction: 0.25, resetTime: resetIso },
+        }],
+      },
+    },
+  });
+
+  let releaseFinalServerCheck!: () => void;
+  const finalServerGate = new Promise<void>((resolve) => {
+    releaseFinalServerCheck = resolve;
+  });
+  let notifyPausedOnFinalCheck!: () => void;
+  const pausedOnFinalCheck = new Promise<void>((resolve) => {
+    notifyPausedOnFinalCheck = resolve;
+  });
+
+  let call1FindCount = 0;
+  const call1 = readAntigravitySubscription({
+    forceRefresh: true,
+    fetch: mockFetch,
+    findLocalLanguageServer: async () => {
+      call1FindCount++;
+      // Call sequence inside call1: entry(1), serverBefore(2), serverAfterFirst(3), serverAfterConfirm(4), finalServer(5).
+      if (call1FindCount === 5) {
+        notifyPausedOnFinalCheck();
+        await finalServerGate;
+      }
+      return ideServer;
+    },
+  });
+
+  await pausedOnFinalCheck;
+
+  // Sign out and let Call 2 confirm not-signed-in while Call 1 is paused on finalServer.
+  rmSync(credsPath, { force: true });
+  const call2 = await readAntigravitySubscription({
+    fetch: mockFetch,
+    findLocalLanguageServer: async () => ideServer,
+  });
+  assert.equal(call2.status, 'not-signed-in');
+  assert.deepEqual(call2.limits, []);
+
+  // Release Call 1: it must NOT return ready / 75% quota.
+  releaseFinalServerCheck();
+  const res1 = await call1;
+  assert.equal(res1.status, 'not-signed-in');
+  assert.deepEqual(res1.limits, []);
+});

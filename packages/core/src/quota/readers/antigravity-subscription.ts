@@ -265,8 +265,13 @@ async function verifyAntigravityCredentials(
   expectedKey: string,
   generation: number,
 ): Promise<{ ok: true } | { ok: false; snapshot: AntigravitySubscriptionSnapshot }> {
+  const invalidatedSnapshot = (): AntigravitySubscriptionSnapshot => (
+    lastCredentialKey === null
+      ? (latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Antigravity'))
+      : unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度')
+  );
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
-    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度') };
+    return { ok: false, snapshot: invalidatedSnapshot() };
   }
   if (!isInstalled()) {
     const snap = unavailable('not-installed', '未检测到本机 Antigravity');
@@ -275,7 +280,7 @@ async function verifyAntigravityCredentials(
   }
   const current = await readGoogleCredentials();
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
-    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度') };
+    return { ok: false, snapshot: invalidatedSnapshot() };
   }
   if (!current) {
     const snap = unavailable('not-signed-in', '请先登录 Antigravity');
@@ -324,12 +329,17 @@ async function fetchFreshAntigravitySubscription(
       const verified = await verifyAntigravityCredentials(key, generation);
       if (!verified.ok) return verified.snapshot;
       const finalServer = await findServer();
+      if (generation !== cacheGeneration || key !== lastCredentialKey) {
+        return lastCredentialKey === null
+          ? (latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Antigravity'))
+          : unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度');
+      }
       if (!sameLocalServer(local.server, finalServer)) {
         return unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度');
       }
       // The IDE engine and Gemini OAuth file may belong to different accounts.
       // Never cache IDE snapshots under Gemini's credential key or attribute historical samples without an identity.
-      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
+      lastSuccess = null;
       return { status: 'ready', planLabel: local.planLabel, limits: local.limits, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
     }
     const assist = await requestCloudCode('/v1internal:loadCodeAssist', credentials.accessToken, { metadata: METADATA }, fetchImpl);

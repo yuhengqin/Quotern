@@ -114,3 +114,101 @@ test('ZCode discards late quota responses when signed out mid-flight', async (t)
   assert.deepEqual(late.limits, []);
 });
 
+test('ZCode never lets concurrent refreshes on account B hit account A cache or clobber account B state', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'zcode-concurrent-ab-'));
+  const zcodeDir = path.join(root, 'zcode');
+  const prevZcode = process.env.ZCODE_HOME;
+  const prevSecret = process.env.ZCODE_CREDENTIAL_SECRET;
+  t.after(() => {
+    if (prevZcode === undefined) delete process.env.ZCODE_HOME;
+    else process.env.ZCODE_HOME = prevZcode;
+    if (prevSecret === undefined) delete process.env.ZCODE_CREDENTIAL_SECRET;
+    else process.env.ZCODE_CREDENTIAL_SECRET = prevSecret;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  mkdirSync(path.join(zcodeDir, 'v2'), { recursive: true });
+  process.env.ZCODE_HOME = zcodeDir;
+  process.env.ZCODE_CREDENTIAL_SECRET = 'test-zcode-secret';
+  writeFileSync(path.join(zcodeDir, 'v2', 'config.json'), JSON.stringify({
+    provider: { 'builtin:zai': { enabled: true } },
+  }));
+
+  const tokenA = 'zcode-jwt-account-a-1234567890123456';
+  const tokenB = 'zcode-jwt-account-b-1234567890123456';
+  const credFile = path.join(zcodeDir, 'v2', 'credentials.json');
+  const writeAccount = (token: string) => {
+    writeFileSync(credFile, JSON.stringify({
+      'oauth:active_provider': 'zai',
+      zcodejwttoken: encrypt(token, 'test-zcode-secret'),
+    }));
+  };
+
+  let releaseHoldA!: () => void;
+  const holdA = new Promise<void>((resolve) => {
+    releaseHoldA = resolve;
+  });
+  let holdNextTokenARequest = false;
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+    const isA = auth.includes(tokenA);
+    if (isA && holdNextTokenARequest && url.includes('quota/limit')) {
+      await holdA;
+    }
+    if (url.includes('billing/current')) {
+      return Response.json({
+        data: { plans: [{ status: 'active', plan_id: isA ? 'zai-pro-monthly' : 'zai-max-monthly' }] },
+      });
+    }
+    return Response.json({
+      data: {
+        limits: [{
+          type: 'TOKENS_LIMIT',
+          unit: 3,
+          number: 5,
+          percentage: isA ? 75 : 15,
+          nextResetTime: Date.now() + 3600_000,
+        }],
+      },
+    });
+  };
+
+  // Warm account A first so lastSuccess holds A's 75% snapshot.
+  writeAccount(tokenA);
+  const warmA = await readZcodeSubscription({ forceRefresh: true, fetch: mockFetch });
+  assert.equal(warmA.status, 'ready');
+  assert.equal(warmA.planLabel, 'Pro');
+  assert.equal(warmA.limits[0]?.usedPercent, 75);
+
+  // Start a slow refresh on A, switch disk auth to B, then fire direct concurrent calls for B while A resolves.
+  holdNextTokenARequest = true;
+  const refreshA = readZcodeSubscription({ forceRefresh: true, fetch: mockFetch });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  writeAccount(tokenB);
+  holdNextTokenARequest = false;
+  const concurrentB1 = readZcodeSubscription({ fetch: mockFetch });
+  const concurrentB2 = readZcodeSubscription({ fetch: mockFetch });
+  releaseHoldA();
+
+  const [resA, resB1, resB2] = await Promise.all([refreshA, concurrentB1, concurrentB2]);
+  assert.notEqual(resA.status, 'ready');
+  assert.deepEqual(resA.limits, []);
+
+  assert.equal(resB1.status, 'ready');
+  assert.equal(resB1.planLabel, 'Max');
+  assert.equal(resB1.limits[0]?.usedPercent, 15);
+
+  assert.equal(resB2.status, 'ready');
+  assert.equal(resB2.planLabel, 'Max');
+  assert.equal(resB2.limits[0]?.usedPercent, 15);
+
+  // Cached follow-up read for B must return B's cache, never A's 75%.
+  const cachedB = await readZcodeSubscription({ fetch: mockFetch });
+  assert.equal(cachedB.status, 'ready');
+  assert.equal(cachedB.planLabel, 'Max');
+  assert.equal(cachedB.limits[0]?.usedPercent, 15);
+});
+

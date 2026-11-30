@@ -44,6 +44,7 @@ await once(cursorEndpoint, 'listening');
 const env = {SystemRoot:process.env.SystemRoot,TEMP:home,TMP:home,TMPDIR:home,
   HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:config,XDG_DATA_HOME:data,
   CURSOR_STATE_DB_PATH:cursorDb,CURSOR_WEB_BASE_URL:'http://127.0.0.1:'+cursorEndpoint.address().port,
+  QUOTERN_CURSOR_TEST_LOOPBACK:'1',
   QUOTERN_CONFIG_HOME:config,QUOTERN_DATA_DIR:data,QUOTERN_DESKTOP_USER_DATA:profile,QUOTERN_DEV_ISOLATED:'1'};
 await prepareQuotaCliFixture(home, env);
 const exe=join(desktop,'src-tauri','binaries','quotern-node-'+hostNodeTriple()+(process.platform==='win32'?'.exe':''));

@@ -19,9 +19,18 @@ const CLOUD_CODE_URL = 'https://cloudcode-pa.googleapis.com';
 const METADATA = { ideType: 'ANTIGRAVITY', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI' };
 
 interface GoogleCredentials { accessToken: string; expiresAt: number | null; }
-let lastSuccess: AntigravitySubscriptionSnapshot | null = null;
+export interface LocalLanguageServer { baseUrl: string; csrfToken: string; }
+export interface AntigravitySubscriptionReadOptions {
+  forceRefresh?: boolean;
+  fetch?: typeof fetch;
+  findLocalLanguageServer?: () => Promise<LocalLanguageServer | null>;
+}
+
+let lastSuccess: { key: string; snapshot: AntigravitySubscriptionSnapshot } | null = null;
 let lastCredentialKey: string | null = null;
 let cacheGeneration = 0;
+let credentialReadSeq = 0;
+let latestCommittedReadOrder = 0;
 let requestInFlight: { key: string; promise: Promise<AntigravitySubscriptionSnapshot> } | null = null;
 const execFile = promisify(execFileCallback);
 
@@ -42,8 +51,10 @@ function unavailable(status: Exclude<AntigravitySubscriptionSnapshot['status'], 
   return { status, planLabel: null, limits: [], fetchedAt: null, stale: false, message };
 }
 
-function staleFallback(message: string): AntigravitySubscriptionSnapshot {
-  return lastSuccess ? { ...lastSuccess, stale: true, message } : unavailable('temporarily-unavailable', message);
+function staleFallback(expectedKey: string, message: string): AntigravitySubscriptionSnapshot {
+  return lastSuccess && lastSuccess.key === expectedKey
+    ? { ...lastSuccess.snapshot, stale: true, message }
+    : unavailable('temporarily-unavailable', message);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -106,8 +117,6 @@ function antigravityPlan(value: unknown): string | null {
   return canonicalSubscriptionPlanLabel(tier?.name);
 }
 
-interface LocalLanguageServer { baseUrl: string; csrfToken: string; }
-
 /** Discover the running official language server without logging its ephemeral CSRF token. */
 async function findLocalLanguageServer(): Promise<LocalLanguageServer | null> {
   try {
@@ -145,9 +154,38 @@ function localStatusPlan(value: unknown): string | null {
   return canonicalSubscriptionPlanLabel(planInfo?.planName);
 }
 
-async function readLocalLanguageServerQuota(fetchImpl: typeof fetch = quotaNodeFetch): Promise<Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'limits'> | null> {
-  const server = await findLocalLanguageServer();
-  if (!server) return null;
+function pickLocalIdentityFields(record: Record<string, unknown> | null): Record<string, string> {
+  if (!record) return {};
+  const picked: Record<string, string> = {};
+  for (const field of ['email', 'userId', 'id', 'accountId', 'uid', 'sub', 'name'] as const) {
+    const raw = record[field];
+    if (typeof raw === 'string' && raw.trim()) picked[field] = raw.trim();
+  }
+  return picked;
+}
+
+function localStatusSignature(
+  value: unknown,
+  planLabel: string | null,
+  limits: AntigravitySubscriptionSnapshot['limits'],
+): string {
+  const root = asRecord(value);
+  const status = asRecord(root?.userStatus) ?? root;
+  const identity = {
+    root: pickLocalIdentityFields(root),
+    status: pickLocalIdentityFields(status),
+    user: pickLocalIdentityFields(asRecord(status?.user)),
+    account: pickLocalIdentityFields(asRecord(status?.account)),
+  };
+  const hasExplicitIdentity = Object.values(identity).some((group) => Object.keys(group).length > 0);
+  const payload = hasExplicitIdentity ? identity : { planLabel, limits };
+  return `${hasExplicitIdentity ? 'id' : 'shape'}:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
+}
+
+async function queryLocalLanguageServer(
+  server: LocalLanguageServer,
+  fetchImpl: typeof fetch,
+): Promise<(Pick<AntigravitySubscriptionSnapshot, 'planLabel' | 'limits'> & { signature: string }) | null> {
   try {
     const response = await fetchImpl(`${server.baseUrl}/exa.language_server_pb.LanguageServerService/GetUserStatus`, {
       method: 'POST',
@@ -162,8 +200,47 @@ async function readLocalLanguageServerQuota(fetchImpl: typeof fetch = quotaNodeF
     if (!response.ok) return null;
     const value = await response.json();
     const limits = mapAntigravityModels(localStatusModels(value));
-    return limits.length ? { planLabel: localStatusPlan(value), limits } : null;
+    if (!limits.length) return null;
+    const planLabel = localStatusPlan(value);
+    return { planLabel, limits, signature: localStatusSignature(value, planLabel, limits) };
   } catch { return null; }
+}
+
+type LocalQuotaResult =
+  | { kind: 'absent' }
+  | { kind: 'switched' }
+  | { kind: 'ready'; planLabel: string | null; limits: AntigravitySubscriptionSnapshot['limits'] };
+
+async function readLocalLanguageServerQuota(
+  fetchImpl: typeof fetch = quotaNodeFetch,
+  findServer: () => Promise<LocalLanguageServer | null> = findLocalLanguageServer,
+): Promise<LocalQuotaResult> {
+  const serverBefore = await findServer();
+  if (!serverBefore) return { kind: 'absent' };
+  const first = await queryLocalLanguageServer(serverBefore, fetchImpl);
+  const serverAfter = await findServer();
+  if (!first) {
+    if (
+      serverAfter
+      && (serverAfter.baseUrl !== serverBefore.baseUrl || serverAfter.csrfToken !== serverBefore.csrfToken)
+    ) {
+      return { kind: 'switched' };
+    }
+    return { kind: 'absent' };
+  }
+  if (
+    !serverAfter
+    || serverAfter.baseUrl !== serverBefore.baseUrl
+    || serverAfter.csrfToken !== serverBefore.csrfToken
+  ) {
+    return { kind: 'switched' };
+  }
+  // Re-probe the same loopback server to detect in-place IDE account switches.
+  const confirmed = await queryLocalLanguageServer(serverAfter, fetchImpl);
+  if (!confirmed || confirmed.signature !== first.signature) {
+    return { kind: 'switched' };
+  }
+  return { kind: 'ready', planLabel: confirmed.planLabel, limits: confirmed.limits };
 }
 
 async function verifyAntigravityCredentials(
@@ -174,10 +251,13 @@ async function verifyAntigravityCredentials(
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度') };
   }
   if (!isInstalled()) {
-    clearAntigravityCache();
+    if (generation === cacheGeneration && expectedKey === lastCredentialKey) clearAntigravityCache();
     return { ok: false, snapshot: unavailable('not-installed', '未检测到本机 Antigravity') };
   }
   const current = await readGoogleCredentials();
+  if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度') };
+  }
   if (!current) {
     clearAntigravityCache();
     return { ok: false, snapshot: unavailable('not-signed-in', '请先登录 Antigravity') };
@@ -187,9 +267,8 @@ async function verifyAntigravityCredentials(
     return { ok: false, snapshot: unavailable('expired', 'Antigravity 登录已过期，请重新登录') };
   }
   const currentKey = antigravityCredentialKey(current);
-  if (currentKey !== expectedKey || generation !== cacheGeneration) {
+  if (currentKey !== expectedKey) {
     clearAntigravityCache();
-    lastCredentialKey = currentKey;
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度') };
   }
   return { ok: true };
@@ -200,67 +279,80 @@ async function fetchFreshAntigravitySubscription(
   key: string,
   generation: number,
   fetchImpl: typeof fetch,
+  findServer: () => Promise<LocalLanguageServer | null>,
 ): Promise<AntigravitySubscriptionSnapshot> {
   try {
-    const local = await readLocalLanguageServerQuota(fetchImpl);
-    if (local) {
+    const local = await readLocalLanguageServerQuota(fetchImpl, findServer);
+    if (local.kind === 'switched') {
+      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
+      return unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度');
+    }
+    if (local.kind === 'ready') {
       const verified = await verifyAntigravityCredentials(key, generation);
       if (!verified.ok) return verified.snapshot;
-      const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', ...local, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
       // The IDE engine and Gemini OAuth file may belong to different accounts.
-      // Display its live quota, but do not attribute historical samples without an identity.
-      lastSuccess = snapshot;
-      return snapshot;
+      // Never cache IDE snapshots under Gemini's credential key or attribute historical samples without an identity.
+      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
+      return { status: 'ready', planLabel: local.planLabel, limits: local.limits, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
     }
     const assist = await requestCloudCode('/v1internal:loadCodeAssist', credentials.accessToken, { metadata: METADATA }, fetchImpl);
     const verifiedAssist = await verifyAntigravityCredentials(key, generation);
     if (!verifiedAssist.ok) return verifiedAssist.snapshot;
     if (assist.status === 401 || assist.status === 403) {
-      lastSuccess = null;
+      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
       return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
     }
-    if (assist.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
-    if (assist.status < 200 || assist.status >= 300) return staleFallback('暂时无法读取 Antigravity 订阅配额');
+    if (assist.status === 429) return staleFallback(key, 'Antigravity 配额请求过于频繁，请稍后重试');
+    if (assist.status < 200 || assist.status >= 300) return staleFallback(key, '暂时无法读取 Antigravity 订阅配额');
     const models = await requestCloudCode('/v1internal:fetchAvailableModels', credentials.accessToken, projectId(assist.value) ? { project: projectId(assist.value) } : {}, fetchImpl);
     const verifiedModels = await verifyAntigravityCredentials(key, generation);
     if (!verifiedModels.ok) return verifiedModels.snapshot;
     if (models.status === 401 || models.status === 403) {
-      lastSuccess = null;
+      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
       return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
     }
-    if (models.status === 429) return staleFallback('Antigravity 配额请求过于频繁，请稍后重试');
+    if (models.status === 429) return staleFallback(key, 'Antigravity 配额请求过于频繁，请稍后重试');
     const limits = models.status >= 200 && models.status < 300 ? mapAntigravityModels(models.value) : [];
-    if (!limits.length) return staleFallback('Antigravity 暂未返回可用的订阅配额');
+    if (!limits.length) return staleFallback(key, 'Antigravity 暂未返回可用的订阅配额');
     const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', planLabel: antigravityPlan(assist.value), limits, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
     markQuotaIdentity(snapshot, credentials);
-    lastSuccess = snapshot;
+    if (generation === cacheGeneration && key === lastCredentialKey) {
+      lastSuccess = { key, snapshot };
+    }
     return snapshot;
   } catch {
     const verified = await verifyAntigravityCredentials(key, generation);
     if (!verified.ok) return verified.snapshot;
-    return staleFallback('网络异常，暂时无法读取 Antigravity 配额');
+    return staleFallback(key, '网络异常，暂时无法读取 Antigravity 配额');
   }
 }
 
 /** Read-only official Antigravity account quota lookup; no tokens are refreshed or persisted. */
-export async function readAntigravitySubscription(options: { forceRefresh?: boolean; fetch?: typeof fetch } = {}): Promise<AntigravitySubscriptionSnapshot> {
+export async function readAntigravitySubscription(options: AntigravitySubscriptionReadOptions = {}): Promise<AntigravitySubscriptionSnapshot> {
+  const readOrder = ++credentialReadSeq;
+  const findServer = options.findLocalLanguageServer ?? findLocalLanguageServer;
   if (hasCustomAntigravityConfiguration(process.env)) {
-    clearAntigravityCache();
+    if (readOrder >= latestCommittedReadOrder) clearAntigravityCache();
     return unavailable('custom-provider', '自定义模型无法获取配额');
   }
   if (!isInstalled()) {
-    clearAntigravityCache();
+    if (readOrder >= latestCommittedReadOrder) clearAntigravityCache();
     return unavailable('not-installed', '未检测到本机 Antigravity');
   }
   const credentials = await readGoogleCredentials();
   if (!credentials) {
-    clearAntigravityCache();
+    if (readOrder >= latestCommittedReadOrder) clearAntigravityCache();
     return unavailable('not-signed-in', '请先登录 Antigravity');
   }
   if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) {
-    clearAntigravityCache();
+    if (readOrder >= latestCommittedReadOrder) clearAntigravityCache();
     return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
   }
+  const localServer = await findServer();
+  if (readOrder < latestCommittedReadOrder) {
+    return unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度');
+  }
+  latestCommittedReadOrder = readOrder;
   const key = antigravityCredentialKey(credentials);
   if (key !== lastCredentialKey) {
     lastSuccess = null;
@@ -268,14 +360,21 @@ export async function readAntigravitySubscription(options: { forceRefresh?: bool
     lastCredentialKey = key;
     cacheGeneration += 1;
   }
-  const cacheAge = lastSuccess?.fetchedAt ? Date.now() - lastSuccess.fetchedAt * 1_000 : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight && requestInFlight.key === key && !options.forceRefresh) return requestInFlight.promise;
-  if (requestInFlight && requestInFlight.key === key && options.forceRefresh) {
+  const inFlightKey = localServer
+    ? `${key}|local:${createHash('sha256').update(`${localServer.baseUrl}\0${localServer.csrfToken}`).digest('hex')}`
+    : key;
+  const cached = !localServer && lastSuccess && lastSuccess.key === key ? lastSuccess.snapshot : null;
+  const cacheAge = cached?.fetchedAt ? Date.now() - cached.fetchedAt * 1_000 : Number.POSITIVE_INFINITY;
+  if (!options.forceRefresh && cached && cacheAge <= CACHE_TTL_MS) return cached;
+  if (requestInFlight && requestInFlight.key === inFlightKey && !options.forceRefresh) return requestInFlight.promise;
+  if (requestInFlight && requestInFlight.key === inFlightKey && options.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
   }
+  if (key !== lastCredentialKey || readOrder < latestCommittedReadOrder) {
+    return unavailable('temporarily-unavailable', 'Antigravity 账号已切换，请刷新额度');
+  }
   const generation = cacheGeneration;
-  const pending = fetchFreshAntigravitySubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch);
-  requestInFlight = { key, promise: pending };
+  const pending = fetchFreshAntigravitySubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch, findServer);
+  requestInFlight = { key: inFlightKey, promise: pending };
   try { return await pending; } finally { if (requestInFlight?.promise === pending) requestInFlight = null; }
 }

@@ -34,9 +34,11 @@ interface ZcodeAccountCredentials {
   provider: 'zai' | 'bigmodel';
 }
 
-let lastSuccess: ZcodeSubscriptionSnapshot | null = null;
+let lastSuccess: { key: string; snapshot: ZcodeSubscriptionSnapshot } | null = null;
 let lastCredentialKey: string | null = null;
 let cacheGeneration = 0;
+let credentialReadSeq = 0;
+let latestCommittedReadOrder = 0;
 let requestInFlight: { key: string; promise: Promise<ZcodeSubscriptionSnapshot> } | null = null;
 
 function clearZcodeCache(): void {
@@ -86,9 +88,9 @@ function unavailable(
   };
 }
 
-function staleFallback(message: string): ZcodeSubscriptionSnapshot {
-  if (!lastSuccess) return unavailable('temporarily-unavailable', message);
-  return { ...lastSuccess, stale: true, message };
+function staleFallback(expectedKey: string, message: string): ZcodeSubscriptionSnapshot {
+  if (!lastSuccess || lastSuccess.key !== expectedKey) return unavailable('temporarily-unavailable', message);
+  return { ...lastSuccess.snapshot, stale: true, message };
 }
 
 function credentialSecret(): string {
@@ -207,17 +209,23 @@ async function verifyZcodeCredentials(
     return { ok: false, snapshot: unavailable('not-installed', '未检测到本机 ZCode') };
   }
   const current = await readZcodeCredentials();
+  if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
+  }
   if (!current) {
     clearZcodeCache();
     return { ok: false, snapshot: unavailable('not-signed-in', '请先通过 ZCode 账号授权登录') };
   }
   const currentKey = zcodeCredentialKey(current);
-  if (currentKey !== expectedKey || generation !== cacheGeneration) {
+  if (currentKey !== expectedKey) {
     clearZcodeCache();
-    lastCredentialKey = currentKey;
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
   }
-  if (!await hasBuiltinAccountProvider(current.provider)) {
+  const builtin = await hasBuiltinAccountProvider(current.provider);
+  if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
+    return { ok: false, snapshot: unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度') };
+  }
+  if (!builtin) {
     clearZcodeCache();
     return { ok: false, snapshot: unavailable('custom-provider', '自定义模型无法获取配额') };
   }
@@ -244,18 +252,18 @@ async function fetchFreshZcodeSubscription(
     const quotaAuthFailed =
       quota.status === 401 || quota.status === 403 || zcodeResponseAuthFailed(quota.value);
     if (billingAuthFailed && quotaAuthFailed) {
-      lastSuccess = null;
+      if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
       return unavailable('expired', 'ZCode 登录已过期，请重新登录');
     }
     if (billing.status === 429 || quota.status === 429) {
-      return staleFallback('ZCode 配额请求过于频繁，请稍后重试');
+      return staleFallback(key, 'ZCode 配额请求过于频繁，请稍后重试');
     }
     const mapped = quota.status >= 200 && quota.status < 300 ? mapZcodeQuota(quota.value) : {
       planLabel: null,
       limits: [],
     };
     if (mapped.limits.length === 0) {
-      return staleFallback('ZCode 暂未返回可用的订阅配额');
+      return staleFallback(key, 'ZCode 暂未返回可用的订阅配额');
     }
     const snapshot: ZcodeSubscriptionSnapshot = {
       status: 'ready',
@@ -267,12 +275,14 @@ async function fetchFreshZcodeSubscription(
       message: null,
     };
     markQuotaIdentity(snapshot, credentials);
-    lastSuccess = snapshot;
+    if (generation === cacheGeneration && key === lastCredentialKey) {
+      lastSuccess = { key, snapshot };
+    }
     return snapshot;
   } catch {
     const verified = await verifyZcodeCredentials(key, generation);
     if (!verified.ok) return verified.snapshot;
-    return staleFallback('网络异常，暂时无法读取 ZCode 配额');
+    return staleFallback(key, '网络异常，暂时无法读取 ZCode 配额');
   }
 }
 
@@ -280,19 +290,24 @@ async function fetchFreshZcodeSubscription(
 export async function readZcodeSubscription(
   options: { forceRefresh?: boolean; fetch?: typeof fetch } = {},
 ): Promise<ZcodeSubscriptionSnapshot> {
+  const readOrder = ++credentialReadSeq;
   if (!existsSync(zcodeHome())) {
-    clearZcodeCache();
+    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
     return unavailable('not-installed', '未检测到本机 ZCode');
   }
   const credentials = await readZcodeCredentials();
   if (!credentials) {
-    clearZcodeCache();
+    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
     return unavailable('not-signed-in', '请先通过 ZCode 账号授权登录');
   }
   if (!await hasBuiltinAccountProvider(credentials.provider)) {
-    clearZcodeCache();
+    if (readOrder >= latestCommittedReadOrder) clearZcodeCache();
     return unavailable('custom-provider', '自定义模型无法获取配额');
   }
+  if (readOrder < latestCommittedReadOrder) {
+    return unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
+  }
+  latestCommittedReadOrder = readOrder;
   const key = zcodeCredentialKey(credentials);
   if (key !== lastCredentialKey) {
     lastSuccess = null;
@@ -300,13 +315,17 @@ export async function readZcodeSubscription(
     lastCredentialKey = key;
     cacheGeneration += 1;
   }
-  const cacheAge = lastSuccess?.fetchedAt
-    ? Date.now() - lastSuccess.fetchedAt * 1_000
+  const cached = lastSuccess && lastSuccess.key === key ? lastSuccess.snapshot : null;
+  const cacheAge = cached?.fetchedAt
+    ? Date.now() - cached.fetchedAt * 1_000
     : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
+  if (!options.forceRefresh && cached && cacheAge <= CACHE_TTL_MS) return cached;
   if (requestInFlight && requestInFlight.key === key && !options.forceRefresh) return requestInFlight.promise;
   if (requestInFlight && requestInFlight.key === key && options.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
+  }
+  if (key !== lastCredentialKey || readOrder < latestCommittedReadOrder) {
+    return unavailable('temporarily-unavailable', 'ZCode 账号已切换，请刷新额度');
   }
   const generation = cacheGeneration;
   const pending = fetchFreshZcodeSubscription(credentials, key, generation, options.fetch ?? quotaNodeFetch);

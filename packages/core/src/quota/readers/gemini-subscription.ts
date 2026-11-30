@@ -133,7 +133,7 @@ export function createGeminiSubscriptionReader(deps: {
     return cache(identity, async () => {
       const annotate = (value: GeminiSnapshot) => markQuotaEvidence(markQuotaIdentity(value, ['gemini', identity]),
         { source: 'native', observer: 'Gemini CLI Cloud Code 查询', observedAt: value.fetchedAt, identityVerified: false });
-      const verifyCurrentAccount = async (snapshot: GeminiSnapshot): Promise<GeminiSnapshot> => {
+      const verifyStillSignedIn = async (): Promise<GeminiSnapshot | null> => {
         const current = await readAuth(false);
         if (!current.ok) {
           cache.clear();
@@ -143,7 +143,10 @@ export function createGeminiSubscriptionReader(deps: {
           cache.clear();
           return { status: 'not-signed-in', message: 'Gemini CLI 账号已切换，请刷新额度', stale: false, fetchedAt: null, planLabel: null, windows: [] };
         }
-        return snapshot;
+        return null;
+      };
+      const verifyCurrentAccount = async (snapshot: GeminiSnapshot): Promise<GeminiSnapshot> => {
+        return (await verifyStillSignedIn()) ?? snapshot;
       };
       const query = async (method: string, body: object) => {
         const response = await deps.fetch(`${ENDPOINT}${method}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -158,10 +161,12 @@ export function createGeminiSubscriptionReader(deps: {
         const configured = deps.project?.trim();
         const project = configured && /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(configured) ? configured : undefined;
         const loaded = await query('loadCodeAssist', { metadata: { ideType: 'IDE_UNSPECIFIED', platform: 'PLATFORM_UNSPECIFIED', pluginType: 'GEMINI', ...(project ? { duetProject: project } : {}) }, ...(project ? { cloudaicompanionProject: project } : {}) });
-        if (!loaded.data) return await verifyCurrentAccount(httpFailure(loaded.status));
+        const midFlight = await verifyStillSignedIn();
+        if (midFlight) return midFlight;
+        if (!loaded.data) return httpFailure(loaded.status);
         const initialized = loaded.data.currentTier !== null && typeof loaded.data.currentTier === 'object' && !Array.isArray(loaded.data.currentTier);
         const assigned = text(loaded.data.cloudaicompanionProject) || (initialized ? project ?? '' : '');
-        if (!assigned || assigned.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(assigned)) return await verifyCurrentAccount(annotate(fail('unavailable', 'MISSING_PROJECT', 'parse')));
+        if (!assigned || assigned.length > 256 || !/^[a-zA-Z0-9_-]+$/.test(assigned)) return annotate(fail('unavailable', 'MISSING_PROJECT', 'parse'));
         const quota = await query('retrieveUserQuota', { project: assigned });
         if (!quota.data) return await verifyCurrentAccount(httpFailure(quota.status));
         const windows = mapGeminiQuota(quota.data);

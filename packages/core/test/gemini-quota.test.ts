@@ -45,7 +45,7 @@ test('Gemini accepts commented CLI settings while preserving comment markers ins
   const result = await reader(async url => { calls++; return url.endsWith('loadCodeAssist') ? json({ cloudaicompanionProject: 'fixture-project' }) : json({ buckets: [bucket] }); },
     { readSettings: async () => commented, readCredentials: async () => { reads++; return credentials(); } })();
   assert.equal(result.status, 'ready'); assert.equal(result.windows[0].usedPercent, 58.00000000000001);
-  assert.equal(calls, 2); assert.equal(reads, 2);
+  assert.equal(calls, 2); assert.equal(reads, 3);
 });
 
 test('Gemini still rejects malformed comments or strings before reading credentials', async () => {
@@ -172,4 +172,41 @@ test('Gemini discards late 75% quota responses and stale caches when the user si
   assert.equal(lateFailureLogout.status, 'not-signed-in');
   assert.equal(lateFailureLogout.stale, false);
   assert.deepEqual(lateFailureLogout.windows, []);
+});
+
+test('Gemini skips retrieveUserQuota completely when signed out or switched during loadCodeAssist', async () => {
+  let activeToken: string | null = 'token-a';
+  let mode: 'none' | 'logout' | 'switch' = 'logout';
+  const calls: string[] = [];
+
+  const read = createGeminiSubscriptionReader({
+    readSettings: async () => settings,
+    readCredentials: async () => {
+      if (!activeToken) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return credentials(activeToken);
+    },
+    fetch: async (url) => {
+      calls.push(url.split(':').at(-1) ?? url);
+      if (url.endsWith('loadCodeAssist')) {
+        if (mode === 'logout') activeToken = null;
+        if (mode === 'switch') activeToken = 'token-b';
+        return json({ cloudaicompanionProject: 'fixture-project' });
+      }
+      return json({ buckets: [bucket] });
+    },
+    now: () => now,
+  });
+
+  const loggedOut = await read({ forceRefresh: true });
+  assert.equal(loggedOut.status, 'not-signed-in');
+  assert.deepEqual(loggedOut.windows, []);
+  assert.deepEqual(calls, ['loadCodeAssist']);
+
+  calls.length = 0;
+  activeToken = 'token-a';
+  mode = 'switch';
+  const switched = await read({ forceRefresh: true });
+  assert.equal(switched.status, 'not-signed-in');
+  assert.deepEqual(switched.windows, []);
+  assert.deepEqual(calls, ['loadCodeAssist']);
 });

@@ -215,22 +215,27 @@ export function readSqliteWithSnapshot<T>(
     if (!isSqliteLockError(err)) throw err;
     const before = snapshotSourceInfo(dbPath);
     if (!before || before.totalBytes > MAX_SNAPSHOT_BYTES) throw err;
+    const hasJournal = existsSync(`${dbPath}-journal`);
+    const hasWal = existsSync(`${dbPath}-wal`);
+    if (!hasJournal && !hasWal) throw err;
     const snapshotDir = mkdtempSync(join(tmpdir(), 'quotern-sqlite-'));
     const snapshotPath = join(snapshotDir, 'state.vscdb');
     try {
       copyFileSync(dbPath, snapshotPath);
+      let copiedCompanion = false;
       for (const suffix of ['-journal', '-wal']) {
         const companion = `${dbPath}${suffix}`;
-        if (existsSync(companion)) copyFileSync(companion, `${snapshotPath}${suffix}`);
+        if (existsSync(companion)) {
+          copyFileSync(companion, `${snapshotPath}${suffix}`);
+          copiedCompanion = true;
+        }
       }
       const after = snapshotSourceInfo(dbPath);
-      if (!after || after.stamp !== before.stamp) throw err;
-      if (existsSync(`${snapshotPath}-journal`) || existsSync(`${snapshotPath}-wal`)) {
-        try {
-          recoverTempSnapshot(snapshotPath);
-        } catch {
-          throw err;
-        }
+      if (!after || after.stamp !== before.stamp || !copiedCompanion) throw err;
+      try {
+        recoverTempSnapshot(snapshotPath);
+      } catch {
+        throw err;
       }
       activeSnapshotPaths.add(snapshotPath);
       return query(snapshotPath);

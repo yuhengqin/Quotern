@@ -424,7 +424,7 @@ export function codexNotifyOriginalPath(dataDir: string): string {
   return join(dataDir, 'hooks', 'codex-notify-original.json');
 }
 
-function cursorAppDir(): string {
+export function cursorAppDir(): string {
   const plat = platform();
   if (plat === 'darwin') {
     return join(homedir(), 'Library', 'Application Support', 'Cursor');

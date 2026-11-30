@@ -5,10 +5,12 @@ import {
 import { proxyAwareFetch } from '../quota/readers/quota-fetch-state.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { readFile } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
-import { cursorCliConfigPath, cursorStateVscdbPath } from '../paths.js';
+import { cursorAppDir, cursorCliConfigPath, cursorStateVscdbPath } from '../paths.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
@@ -35,7 +37,7 @@ function cursorFetchTimeoutMs(): number {
 /** Re-read the session cookie from state.vscdb at most this often (invalidated on 401). */
 const COOKIE_CACHE_TTL_MS = 30 * 60_000;
 
-let cookieCache: { cookie: string; cachedAt: number } | null = null;
+let cookieCache: { cookie: string; dbPath: string; baseUrl: string; cachedAt: number } | null = null;
 
 /** Test seam. */
 export function resetCursorCookieCache(): void {
@@ -124,17 +126,21 @@ function readAccessToken(dbPath: string): string | null {
   return trimmed || null;
 }
 
-function sessionCookiesFromJwt(jwt: string): string[] {
-  return collectCursorSessionUserIds(jwt, readCliAuthId(cursorCliConfigPath())).map(
+function sessionCookiesFromJwt(jwt: string, baseUrl: string): string[] {
+  const cliAuthId = baseUrl.startsWith('https:') ? readCliAuthId(cursorCliConfigPath()) : null;
+  return collectCursorSessionUserIds(jwt, cliAuthId).map(
     (userId) => `${SESSION_COOKIE}=${userId}%3A%3A${jwt}`,
   );
 }
 
-async function fetchUsageCsvTrying(cookies: string[]): Promise<{ csv: string; cookie: string }> {
+async function fetchUsageCsvTrying(
+  cookies: string[],
+  baseUrl: string,
+): Promise<{ csv: string; cookie: string }> {
   let lastAuthError: CursorNotLoggedInError | null = null;
   for (const cookie of cookies) {
     try {
-      return { csv: await fetchUsageCsv(cookie), cookie };
+      return { csv: await fetchUsageCsv(cookie, baseUrl), cookie };
     } catch (err) {
       if (err instanceof CursorNotLoggedInError) {
         lastAuthError = err;
@@ -148,7 +154,35 @@ async function fetchUsageCsvTrying(cookies: string[]): Promise<{ csv: string; co
 
 const OFFICIAL_CURSOR_ORIGINS = new Set(['https://cursor.com', 'https://www.cursor.com']);
 
-function resolveCursorUsageBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+function expandUserHome(value: string): string {
+  if (value === '~') return homedir();
+  if (value.startsWith('~/') || value.startsWith('~\\')) return join(homedir(), value.slice(2));
+  return value;
+}
+
+function canonicalContainmentPath(targetPath: string): string {
+  const resolved = resolve(targetPath);
+  let real = resolved;
+  try {
+    real = realpathSync(resolved);
+  } catch {
+    try {
+      real = join(realpathSync(dirname(resolved)), basename(resolved));
+    } catch {
+      real = resolved;
+    }
+  }
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? real.toLowerCase()
+    : real;
+}
+
+function isWithinDirectory(targetPath: string, directoryPath: string): boolean {
+  const rel = relative(canonicalContainmentPath(directoryPath), canonicalContainmentPath(targetPath));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+export function resolveCursorUsageBaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = env.CURSOR_WEB_BASE_URL?.trim();
   if (!raw) return 'https://cursor.com';
   try {
@@ -165,8 +199,12 @@ function resolveCursorUsageBaseUrl(env: NodeJS.ProcessEnv = process.env): string
     if (parsed.protocol === 'https:' && OFFICIAL_CURSOR_ORIGINS.has(parsed.origin)) {
       return parsed.origin;
     }
+    const explicitDbPath = env.CURSOR_STATE_DB_PATH?.trim();
     if (
       env.QUOTERN_DEV_ISOLATED === '1'
+      && env.QUOTERN_CURSOR_TEST_LOOPBACK === '1'
+      && explicitDbPath
+      && !isWithinDirectory(expandUserHome(explicitDbPath), cursorAppDir())
       && parsed.protocol === 'http:'
       && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
     ) {
@@ -178,11 +216,7 @@ function resolveCursorUsageBaseUrl(env: NodeJS.ProcessEnv = process.env): string
   }
 }
 
-async function fetchUsageCsv(cookie: string): Promise<string> {
-  const baseUrl = resolveCursorUsageBaseUrl();
-  if (!baseUrl) {
-    throw new CursorSyncSkippedError('自定义 Cursor 地址不受支持');
-  }
+async function fetchUsageCsv(cookie: string, baseUrl: string): Promise<string> {
   const url = `${baseUrl}/api/dashboard/export-usage-events-csv?strategy=tokens`;
 
   let resp: Response;
@@ -444,6 +478,15 @@ export async function parseCursorIncremental(
     }
   }
 
+  const baseUrl = resolveCursorUsageBaseUrl();
+  if (!baseUrl) {
+    cursors.cursor.lastError = '自定义 Cursor 地址不受支持';
+    return {
+      result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: cursors.cursor.lastError },
+      cursors,
+    };
+  }
+
   const dbPath = cursorStateVscdbPath();
   if (!existsSync(dbPath)) {
     cursors.cursor.lastError = 'Cursor 未安装或未登录';
@@ -454,7 +497,12 @@ export async function parseCursorIncremental(
   }
 
   const cachedCookie =
-    cookieCache && Date.now() - cookieCache.cachedAt < COOKIE_CACHE_TTL_MS ? cookieCache.cookie : null;
+    cookieCache
+    && cookieCache.dbPath === dbPath
+    && cookieCache.baseUrl === baseUrl
+    && Date.now() - cookieCache.cachedAt < COOKIE_CACHE_TTL_MS
+      ? cookieCache.cookie
+      : null;
 
   const loadCookies = async (): Promise<{ cookies: string[] } | { skip: string }> => {
     let rawToken: string | null;
@@ -480,7 +528,7 @@ export async function parseCursorIncremental(
       }
       return { skip: '无法解密 Cursor 登录信息' };
     }
-    const cookies = sessionCookiesFromJwt(jwt);
+    const cookies = sessionCookiesFromJwt(jwt, baseUrl);
     if (cookies.length === 0) return { skip: '无法解析 Cursor 会话凭证' };
     return { cookies };
   };
@@ -512,7 +560,7 @@ export async function parseCursorIncremental(
 
     let fetched: { csv: string; cookie: string };
     try {
-      fetched = await fetchUsageCsvTrying(cookies);
+      fetched = await fetchUsageCsvTrying(cookies, baseUrl);
     } catch (err) {
       if (!(cachedCookie && err instanceof CursorNotLoggedInError)) throw err;
       cookieCache = null;
@@ -524,10 +572,10 @@ export async function parseCursorIncremental(
           cursors,
         };
       }
-      fetched = await fetchUsageCsvTrying(loaded.cookies);
+      fetched = await fetchUsageCsvTrying(loaded.cookies, baseUrl);
     }
 
-    cookieCache = { cookie: fetched.cookie, cachedAt: Date.now() };
+    cookieCache = { cookie: fetched.cookie, dbPath, baseUrl, cachedAt: Date.now() };
     const records = parseCursorCsv(fetched.csv);
     const buckets = recordsToBuckets(records, statsSince);
 

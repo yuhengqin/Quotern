@@ -10,6 +10,36 @@ import test from 'node:test';
 const scriptsDir = fileURLToPath(new URL('./', import.meta.url));
 const desktopDir = join(scriptsDir, '..');
 
+test('finite Tauri builds and bundles finish when CI closes stdin before preparation', async t => {
+  const fixture = await mkdtemp(join(tmpdir(), 'tauri-ci-eof-'));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const scripts = join(fixture, 'scripts');
+  await mkdir(scripts);
+  await copyFile(join(scriptsDir, 'run-tauri.mjs'), join(scripts, 'run-tauri.mjs'));
+  await writeFile(join(scripts, 'prepare-tauri-node.mjs'), `export const hostNodeTriple = () => 'test';
+    export const getNodeTarget = () => ({os:'win',arch:'x64',triple:'test'});
+    export const prepareTauriNode = () => new Promise(resolve => setTimeout(resolve, 60));`);
+  for (const name of ['prepare-tauri-pet.mjs', 'build-sidecar.mjs']) await writeFile(join(scripts, name), '');
+  for (const [name, bin] of [['vite', 'vite'], ['@tauri-apps/cli', 'tauri']]) {
+    const dir = join(fixture, 'node_modules', name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ name, bin: { [bin]: 'command.mjs' } }));
+    await writeFile(join(dir, 'command.mjs'), 'console.log(process.argv.slice(2).join(" "));');
+  }
+  for (const mode of ['build', 'bundle']) {
+    const child = spawn(process.execPath, [join(scripts, 'run-tauri.mjs'), mode], {
+      stdio: 'pipe', windowsHide: true, env: { ...process.env, QUOTERN_UPDATER_PUBLIC_KEY: '' },
+    });
+    const done = new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.stdin.end();
+    assert.equal(await done, 0, output);
+    assert.match(output, mode === 'build' ? /^build --no-bundle$/m : /^build$/m);
+  }
+});
+
 test('run-tauri.mjs exits promptly after child terminates even when parent keeps stdin open', async (t) => {
   const targetDir = await mkdtemp(join(tmpdir(), 'run-tauri-stdin-'));
   t.after(() => rm(targetDir, { recursive: true, force: true }));

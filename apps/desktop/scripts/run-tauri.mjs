@@ -37,7 +37,9 @@ function isLiveStdinPipe() {
 }
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
-const watchStdin = isLiveStdinPipe();
+const [mode = 'dev', ...options] = process.argv.slice(2);
+// The parent pipe owns live sessions. CI can close stdin before a finite build starts.
+const watchStdin = (mode === 'start' || mode === 'dev') && isLiveStdinPipe();
 if (watchStdin) {
   process.stdin.resume();
   // Do not keep Node's event loop alive on an open non-interactive stdin pipe after child exit.
@@ -53,7 +55,6 @@ async function run(exe, args, env = process.env) {
   child = undefined;
   if (code !== 0) throw Error(`${exe} exited with ${signal ?? code}`);
 }
-const [mode = 'dev', ...options] = process.argv.slice(2);
 const targetIndex = options.indexOf('--target');
 const target = getNodeTarget(targetIndex < 0 ? hostNodeTriple() : options[targetIndex+1]);
 const env = { ...process.env, TAURI_ENV_PLATFORM: target.os === 'win' ? 'windows' : target.os === 'darwin' ? 'macos' : target.os, QUOTERN_TARGET_ARCH: target.arch };

@@ -34,7 +34,7 @@ function cursorFetchTimeoutMs(): number {
     : DEFAULT_FETCH_TIMEOUT_MS;
 }
 
-/** Re-read the session cookie from state.vscdb at most this often (invalidated on 401). */
+/** Prefer the last accepted candidate only while the current login still supplies it. */
 const COOKIE_CACHE_TTL_MS = 30 * 60_000;
 
 let cookieCache: { cookie: string; dbPath: string; baseUrl: string; cachedAt: number } | null = null;
@@ -496,83 +496,55 @@ export async function parseCursorIncremental(
     };
   }
 
-  const cachedCookie =
-    cookieCache
-    && cookieCache.dbPath === dbPath
-    && cookieCache.baseUrl === baseUrl
-    && Date.now() - cookieCache.cachedAt < COOKIE_CACHE_TTL_MS
-      ? cookieCache.cookie
-      : null;
-
-  const loadCookies = async (): Promise<{ cookies: string[] } | { skip: string }> => {
-    let rawToken: string | null;
+  const cacheAtStart = cookieCache;
+  const currentToken = (): string => {
     try {
-      rawToken = readAccessToken(dbPath);
+      const token = existsSync(dbPath) && readAccessToken(dbPath);
+      if (!token) throw new CursorSyncSkippedError('Cursor 未登录');
+      return token;
     } catch (err) {
       if (err instanceof Error && err.message.includes('ENOENT')) {
-        return { skip: '需要 sqlite3 CLI 或 Node >= 22.5 以读取 Cursor 数据库' };
+        throw new CursorSyncSkippedError('需要 sqlite3 CLI 或 Node >= 22.5 以读取 Cursor 数据库');
       }
       if (isSqliteLockError(err)) {
-        return { skip: 'Cursor 数据库被锁定，本轮跳过' };
+        throw new CursorSyncSkippedError('Cursor 数据库被锁定，本轮跳过');
       }
       throw err;
     }
-    if (!rawToken) return { skip: 'Cursor 未登录' };
+  };
+
+  const loadSession = async () => {
+    const rawToken = currentToken();
     let jwt: string;
     try {
       // Background sync never triggers a system Keychain/keyring prompt.
       jwt = await unwrapCursorAccessToken(rawToken, { allowKeychainPrompt: false });
     } catch (err) {
       if (err instanceof CursorSafeStorageError) {
-        return { skip: err.message };
+        throw new CursorSyncSkippedError(err.message);
       }
-      return { skip: '无法解密 Cursor 登录信息' };
+      throw new CursorSyncSkippedError('无法解密 Cursor 登录信息');
     }
     const cookies = sessionCookiesFromJwt(jwt, baseUrl);
-    if (cookies.length === 0) return { skip: '无法解析 Cursor 会话凭证' };
-    return { cookies };
+    if (cookies.length === 0) throw new CursorSyncSkippedError('无法解析 Cursor 会话凭证');
+    return { rawToken, cookies };
   };
 
   try {
-    const cookies: string[] = [];
-    if (cachedCookie) {
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cookieCache = null;
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      cookies.push(cachedCookie);
-    } else {
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      cookies.push(...loaded.cookies);
-    }
-
-    let fetched: { csv: string; cookie: string };
+    let session = await loadSession();
+    const preferred = cacheAtStart?.dbPath === dbPath && cacheAtStart.baseUrl === baseUrl
+      && Date.now() - cacheAtStart.cachedAt < COOKIE_CACHE_TTL_MS && session.cookies.includes(cacheAtStart.cookie)
+      ? cacheAtStart.cookie : null;
+    let fetched;
     try {
-      fetched = await fetchUsageCsvTrying(cookies, baseUrl);
-    } catch (err) {
-      if (!(cachedCookie && err instanceof CursorNotLoggedInError)) throw err;
-      cookieCache = null;
-      const loaded = await loadCookies();
-      if ('skip' in loaded) {
-        cursors.cursor.lastError = loaded.skip;
-        return {
-          result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: loaded.skip },
-          cursors,
-        };
-      }
-      fetched = await fetchUsageCsvTrying(loaded.cookies, baseUrl);
+      fetched = await fetchUsageCsvTrying(preferred ? [preferred] : session.cookies, baseUrl);
+    } catch (error) {
+      if (!preferred || !(error instanceof CursorNotLoggedInError)) throw error;
+      session = await loadSession();
+      fetched = await fetchUsageCsvTrying(session.cookies, baseUrl);
+    }
+    if (cursorStateVscdbPath() !== dbPath || currentToken() !== session.rawToken) {
+      throw new CursorSyncSkippedError('Cursor 登录状态已变化，本轮用量将在下次同步时重新读取');
     }
 
     cookieCache = { cookie: fetched.cookie, dbPath, baseUrl, cachedAt: Date.now() };
@@ -597,8 +569,7 @@ export async function parseCursorIncremental(
       cursors,
     };
   } catch (err) {
-    if (err instanceof CursorNotLoggedInError) {
-      // The cached cookie may be stale; force a fresh read next round.
+    if (err instanceof CursorNotLoggedInError && cookieCache === cacheAtStart) {
       cookieCache = null;
     }
     if (err instanceof CursorNotLoggedInError || err instanceof CursorSyncSkippedError) {

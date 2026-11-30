@@ -279,5 +279,45 @@ test('resolveCursorUsageBaseUrl and parseCursorIncremental restrict loopback HTT
   assert.equal(allowed.result.skipped, undefined);
   assert.equal(fetchedUrls.length, 1);
   assert.ok(fetchedUrls[0]!.startsWith('http://127.0.0.1:43210/'));
+
+  await t.test('switching accounts discards a late export and selects the current session', async () => {
+    const writeSession = (subject: string) => {
+      const payload = Buffer.from(JSON.stringify({ sub: 'auth0|' + subject })).toString('base64url');
+      const connection = new DatabaseSync(syntheticDb);
+      try {
+        connection.prepare('UPDATE ItemTable SET value = ? WHERE key = ?')
+          .run(header + '.' + payload + '.sig', 'cursorAuth/accessToken');
+      } finally { connection.close(); }
+    };
+    const csv = 'Date,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n2026-10-01T10:00:00Z,fixture,7,7,0,3,10,0\n';
+    const previous = { lastSyncAt: '2026-01-01T00:00:00Z', lastRecordTimestamp: '2026-01-01T00:00:00Z' };
+    globalThis.fetch = async () => {
+      writeSession('user_second');
+      return new Response(csv);
+    };
+    const stale = await parseCursorIncremental({ cursor: { ...previous } }, previous.lastSyncAt);
+    assert.equal(stale.result.skipped, true);
+    assert.deepEqual(stale.result.buckets, []);
+    assert.equal(stale.cursors.cursor?.lastSyncAt, previous.lastSyncAt);
+    assert.equal(stale.cursors.cursor?.lastRecordTimestamp, previous.lastRecordTimestamp);
+    globalThis.fetch = async (_url, init) => {
+      assert.ok(new Headers(init?.headers).get('Cookie')?.includes('user_second%3A%3A'));
+      return new Response(csv);
+    };
+    const current = await parseCursorIncremental(stale.cursors, previous.lastSyncAt);
+    assert.equal(current.result.buckets[0]?.total_tokens, 10);
+    let attempts = 0;
+    globalThis.fetch = async (_url, init) => {
+      if (++attempts === 1) {
+        writeSession('user_rotated');
+        return new Response(null, { status: 401 });
+      }
+      assert.ok(new Headers(init?.headers).get('Cookie')?.includes('user_rotated%3A%3A'));
+      return new Response(csv);
+    };
+    const refreshed = await parseCursorIncremental(current.cursors, previous.lastSyncAt);
+    assert.equal(attempts, 2);
+    assert.equal(refreshed.result.buckets[0]?.total_tokens, 10);
+  });
 });
 

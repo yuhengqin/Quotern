@@ -16,8 +16,8 @@ import {
   ChartContainer,
   ChartTooltip,
   type ChartConfig,
-} from '@/components/ChartPrimitives';
-import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+} from './ChartPrimitives';
+import { DashboardMetricTabs } from './DashboardMetricTabs';
 import {
   buildUsageTrendChartRows,
   type UsageTrendChartPoint,

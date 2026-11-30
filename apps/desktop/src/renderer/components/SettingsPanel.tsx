@@ -31,7 +31,7 @@ import {
 } from '@/lib/api';
 import { AboutContent } from '@/components/AboutContent';
 import { AppToastProvider } from './AppToastProvider';
-import { StatusBanner } from '@/components/StatusBanner';
+import { StatusBanner } from '../../../../../packages/dashboard/src/components/StatusBanner';
 import { PetSettingsCard } from '@/components/PetSettingsCard';
 import type { PetSettingsRequest } from '../../shared/settings-navigation';
 import { useLocalePreference } from '@/hooks/useLocalePreference';

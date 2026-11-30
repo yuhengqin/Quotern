@@ -5,7 +5,7 @@ import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
 import { AchievementEntry } from '../achievements/AchievementEntry';
-import { useAppToastQueue } from '@/components/AppToastContext';
+import { useAppToastQueue } from './AppToastContext';
 import { CHROME_ICON_BUTTON_CLASS_NAME } from './chrome-action-styles';
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {

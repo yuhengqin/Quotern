@@ -22,7 +22,7 @@ import type {
   DailyUsageRow,
   ModelBreakdownRow,
 } from './api';
-import type { ChartConfig } from '@/components/ChartPrimitives';
+import type { ChartConfig } from '../components/ChartPrimitives';
 import type {
   DashboardProjectUsageRow,
   DashboardToolUsageRow,

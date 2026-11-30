@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import { CHART_TOOLTIP_SURFACE_CLASSNAME } from '@/components/ChartPrimitives';
+import { CHART_TOOLTIP_SURFACE_CLASSNAME } from './ChartPrimitives';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import {

@@ -15,7 +15,7 @@ import {
   ChartContainer,
   ChartTooltip,
   type ChartConfig,
-} from '@/components/ChartPrimitives';
+} from './ChartPrimitives';
 import {
   buildUsageTrendChartRows,
   type UsageTrendChartPoint,

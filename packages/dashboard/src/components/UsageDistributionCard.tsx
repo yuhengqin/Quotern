@@ -11,8 +11,8 @@ import {
   ChartTooltipContent,
   CHART_TOOLTIP_SURFACE_CLASSNAME,
   type ChartConfig,
-} from '@/components/ChartPrimitives';
-import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+} from './ChartPrimitives';
+import { DashboardMetricTabs } from './DashboardMetricTabs';
 import type {
   DashboardDistributionMetric,
   DashboardDistributionRow,

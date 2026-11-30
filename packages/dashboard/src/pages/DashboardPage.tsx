@@ -8,13 +8,13 @@ import {
   DashboardFilter,
   type DashboardRange,
 } from '@/components/DashboardFilter';
-import { DashboardLoadingSkeleton } from '@/components/DashboardLoadingSkeleton';
+import { DashboardLoadingSkeleton } from '../components/DashboardLoadingSkeleton';
 import { DashboardOverviewCard } from '@/components/DashboardOverviewCard';
 import { DashboardRangeSyncOverlay } from '@/components/DashboardRangeSyncOverlay';
 import { UsageTrendExplorer } from '@/components/UsageTrendExplorer';
 // 分时热力图：暂时注释，保留组件便于以后恢复
 // import { HourlyActivityHeatmap } from '@/components/HourlyActivityHeatmap';
-import { StatusBanner } from '@/components/StatusBanner';
+import { StatusBanner } from '../components/StatusBanner';
 import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
 import { SessionActivityPanel } from '@/components/SessionActivityPanel';
 import { UsageInsightsPanel } from '../components/UsageInsightsPanel';

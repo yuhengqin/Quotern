@@ -9,7 +9,7 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-} from '@/components/ChartPrimitives';
+} from '../../../../../packages/dashboard/src/components/ChartPrimitives';
 
 interface TokenTrendChartProps {
   data: DailyUsageRow[];

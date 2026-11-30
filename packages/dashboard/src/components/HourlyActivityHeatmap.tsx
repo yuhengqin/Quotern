@@ -8,7 +8,7 @@ import {
 import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SupportedLocale } from 'quotern-i18n';
-import { DashboardMetricTabs } from '@/components/DashboardMetricTabs';
+import { DashboardMetricTabs } from './DashboardMetricTabs';
 import {
   type DashboardChartMetric,
 } from '@/lib/dashboard-mock-data';

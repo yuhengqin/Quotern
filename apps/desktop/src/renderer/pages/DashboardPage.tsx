@@ -8,7 +8,7 @@ import {
   DashboardFilter,
   type DashboardRange,
 } from '@/components/DashboardFilter';
-import { DashboardLoadingSkeleton } from '@/components/DashboardLoadingSkeleton';
+import { DashboardLoadingSkeleton } from '../../../../../packages/dashboard/src/components/DashboardLoadingSkeleton';
 import { DashboardOverviewCard } from '@/components/DashboardOverviewCard';
 import { SessionActivityPanel } from '@/components/SessionActivityPanel';
 import { UsageInsightsPanel } from '../../../../../packages/dashboard/src/components/UsageInsightsPanel';
@@ -16,7 +16,7 @@ import { DashboardRangeSyncOverlay } from '@/components/DashboardRangeSyncOverla
 import { UsageTrendExplorer } from '@/components/UsageTrendExplorer';
 // 分时热力图：暂时注释，保留组件便于以后恢复
 // import { HourlyActivityHeatmap } from '@/components/HourlyActivityHeatmap';
-import { StatusBanner } from '@/components/StatusBanner';
+import { StatusBanner } from '../../../../../packages/dashboard/src/components/StatusBanner';
 import { ProjectUsagePanel } from '@/components/ProjectUsagePanel';
 import { ToolModelUsagePanel } from '@/components/ToolModelUsagePanel';
 import { UsageDistributionCard } from '@/components/UsageDistributionCard';

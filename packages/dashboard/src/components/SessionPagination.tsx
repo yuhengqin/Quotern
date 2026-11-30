@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Button, Input, Label, ListBox, Pagination, Select } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import { useAppToastQueue } from '@/components/AppToastContext';
+import { useAppToastQueue } from './AppToastContext';
 import { isDemoMode } from '@/lib/demo-runtime';
 import { FilterSelectPopover } from './FilterMenu';
 import { paginationItems, parsePageJump } from '../lib/session-list-query';

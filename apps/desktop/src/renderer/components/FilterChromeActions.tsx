@@ -6,7 +6,7 @@ import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
 import { AchievementEntry } from '../achievements/AchievementEntry';
 import { AutoUpdateAction } from '@/components/AutoUpdateAction';
-import { useAppToastQueue } from '@/components/AppToastContext';
+import { useAppToastQueue } from '../../../../../packages/dashboard/src/components/AppToastContext';
 import { CHROME_ICON_BUTTON_CLASS_NAME } from '../../../../../packages/dashboard/src/components/chrome-action-styles';
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {

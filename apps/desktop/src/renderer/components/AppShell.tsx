@@ -10,7 +10,7 @@ import { useTranslation } from 'quotern-i18n/react';
 //   writeSidebarCollapsed,
 // } from './AppSidebar';
 import { AboutModal } from './AboutModal';
-import { AppToastProvider as AppToastQueueProvider } from './AppToastContext';
+import { AppToastProvider as AppToastQueueProvider } from '../../../../../packages/dashboard/src/components/AppToastContext';
 import { AutoUpdateNotice } from './AutoUpdateNotice';
 import {
   AppToastProvider,

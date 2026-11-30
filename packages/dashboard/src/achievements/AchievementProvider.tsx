@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AchievementSnapshot, AchievementOperation, AchievementNotice, AchievementPreferences, AchievementFamily } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
-import { useAppToastQueue } from '@/components/AppToastContext';
+import { useAppToastQueue } from '../components/AppToastContext';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { subscribeAutomaticRefresh } from '../lib/dashboard-refresh';
 import { dismissTransientOverlays } from '../lib/overlay-dismiss';

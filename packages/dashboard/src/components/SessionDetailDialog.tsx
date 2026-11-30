@@ -15,7 +15,7 @@ import { createSessionDetailSearch } from '../lib/session-page';
 import { SessionDetailCache, sessionDetailQuery, sessionDetailItemQuery, isMissingSessionEndpoint } from '../lib/session-detail-cache';
 import { buildSessionDetail, type DetailMember, type DetailRange, type DetailScope } from '../lib/session-detail';
 import { ProviderIcon } from './ProviderIcon';
-import { useAppToastQueue } from '@/components/AppToastContext';
+import { useAppToastQueue } from './AppToastContext';
 import { DetailDisclosure, DetailValue, SessionModelBreakdown, SessionPricingDetails, type DetailFormat } from './SessionUsageBreakdown';
 import { HelpPopover } from './HelpPopover';
 import { SessionDiagnosticsSection } from './SessionDiagnosticsSection';

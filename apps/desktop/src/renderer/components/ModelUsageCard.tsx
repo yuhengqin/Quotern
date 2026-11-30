@@ -26,7 +26,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
   useChart,
-} from '@/components/ChartPrimitives';
+} from '../../../../../packages/dashboard/src/components/ChartPrimitives';
 
 interface ModelUsageCardProps {
   daily: DailyUsageRow[];

@@ -4,6 +4,10 @@
 @source "../../../../packages/dashboard/src/components/LocalBackupPanel.tsx";
 @source "../../../../packages/dashboard/src/components/UsageRecoveryPanel.tsx";
 @source "../../../../packages/dashboard/src/components/PerformanceTrend.tsx";
+@source "../../../../packages/dashboard/src/components/ChartPrimitives.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardMetricTabs.tsx";
+@source "../../../../packages/dashboard/src/components/StatusBanner.tsx";
 @import "@heroui/styles";
 @import "../../../../packages/dashboard/src/components/app-toast.css";
 @import "../../../../packages/dashboard/src/components/help-overlays.css";

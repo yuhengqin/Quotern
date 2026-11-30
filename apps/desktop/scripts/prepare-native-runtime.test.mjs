@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -20,7 +20,7 @@ const targets = [
 const common = ['@img/colour', 'detect-libc', 'semver', 'sharp'];
 
 async function fixture(t) {
-  const app = await mkdtemp(path.join(tmpdir(), 'quotern-native-runtime-'));
+  const app = await realpath(await mkdtemp(path.join(tmpdir(), 'quotern-native-runtime-')));
   t.after(() => rm(app, { recursive: true, force: true }));
   await mkdir(path.join(app, 'scripts'));
   await cp(script, path.join(app, 'scripts/prepare-native-runtime.cjs'));

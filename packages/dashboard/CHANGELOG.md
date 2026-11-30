@@ -1,5 +1,17 @@
 # quotern-dashboard
 
+## 0.2.1
+
+### Patch Changes
+
+- aaca294: 筛选、读数刷新和分享卡片保留当前操作，读取失败可就近重试。
+- 353d80c: 项目榜先加载可见摘要，打开全部项目时再提供完整明细。
+- Updated dependencies [7c52e1e]
+- Updated dependencies [05c21be]
+- Updated dependencies [9039f9f]
+  - quotern-core@0.2.1
+  - quotern-i18n@0.2.1
+
 按版本记录与当前维护范围相关的变更；现行使用方式和限制见[本包 README](./README.md)。
 
 ## 0.2.0

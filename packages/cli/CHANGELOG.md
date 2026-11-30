@@ -1,5 +1,18 @@
 # quotern
 
+## 0.2.1
+
+### Patch Changes
+
+- 0d86307: 修复刷新或切换日期范围后，图表仍显示旧的每日用量、项目或费用的问题。
+- 05c21be: Cursor 切换账户期间，Quotern 会跳过旧登录返回的用量，并在后续同步中读取当前账户。
+- aaca294: 切换日期时保留已选 Agent，读取失败可直接重试。读数和分享卡片即时更新，刷新期间可以继续操作。关闭设置后仍可回来查看备份恢复结果。
+- Updated dependencies [7c52e1e]
+- Updated dependencies [05c21be]
+- Updated dependencies [9039f9f]
+  - quotern-core@0.2.1
+  - quotern-i18n@0.2.1
+
 按版本记录与当前维护范围相关的变更；现行使用方式和限制见[本包 README](./README.md)。
 
 ## 0.2.0

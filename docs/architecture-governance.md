@@ -25,6 +25,8 @@ flowchart TD
 
 CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP 消费 API。Desktop renderer 直接引用部分 Dashboard 页面，两个 Vite 项目分别解析自己的 `@/`。修改共享页面前须确认注入的 API、Tailwind 扫描目录和宿主路由。Node 服务、读磁盘的命令和浏览器模块有不同的加载边界。
 
+在 `bcdb1cc3` 按两个宿主的别名分别解析静态导入、再加入可解析的字面量动态导入，均未发现文件级循环。Desktop renderer 有 61 处静态导入指向 Dashboard；反方向的 5 处值导入只使用不依赖平台的 `apps/desktop/src/shared/appearance.ts`，由[主题设计决策](superpowers/specs/2026-11-13-appearance-themes-design.md)约定。Desktop 主窗口可达的 Dashboard 源码中有 114 处引用在该宿主下解析到 40 个 Desktop 模块，包含会话页面的 IPC 数据入口。此统计不解析计算出的模块名、原生调用或运行时注入的 IPC。
+
 ## 所有权与并行修改边界
 
 | 业务概念或运行状态 | 权威入口 | 调用方与验证 |
@@ -55,6 +57,7 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 已完成 | 解除 Core 两个静态环 | 基线守卫检出两条环，迁移后为零。631 个根运行时导出名称一致。Core 测试通过 1054 项，跳过 2 项；定价脚本可单独执行。[静态导入检查](../packages/core/test/module-boundaries.test.ts) |
 | 已完成 | 报表与趋势共用有效桶及覆盖范围 | [选择规则](../packages/core/src/usage-selection.ts)保留请求范围与实际采集起点。趋势按一次费用解释填充模型、点位和排序。负会话数的样例在迁移前多计 100 万 Token，回归测试现与报表一致 |
 | 已完成 | 两端的范围查询缓存及用量响应类型 | 两端消费 Core 定义的九种响应类型与 [RangeQueryCache](../packages/core/src/range-query-cache.ts)，保留旧响应可缺省的项目明细。乱序、挂起刷新、失败、零值与容量测试随实现迁移，两端保留宿主联动测试 |
+| 已完成 | 干净工作区及三条界面验收路径 | 根测试先生成 i18n 的包入口再读取翻译目录。浏览器及合成桥接覆盖实际的五个设置栏目；真实 WebView 对照同一合成运行时核实整组卡片身份、四列占满网格、窄屏单列。会话详情另经生产构建验证 |
 | 待治理 | 两端查询日期、缓存键和小时取数范围 | 演示时间与真实时间均有测试，保持滚动日和自然日的差异 |
 | 待治理 | 同步来源的有序表、别名、分派及状态计数 | 核对每个来源的全量/单项调度顺序、跳过、Hook 与错误呈现。新增公开别名或状态行单独决策 |
 | 待治理 | Desktop provider 的元数据与 reader 分派 | 保留各来源访问方式、会话授权和 CLI 描述符差异，用类型检查遗漏 |

@@ -505,7 +505,7 @@ async function exerciseDashboardFixes(window, client, mode) {
   await until(() => client.evaluate('Boolean(document.querySelector("input[value=international]"))'), mode + ' token preferences');
   if (mode === 'browser') {
     assert.equal(await client.evaluate('document.querySelector("[role=dialog] [role=tablist]")?.getAttribute("aria-orientation")'), 'vertical', 'browser settings use vertical category tabs');
-    assert.deepEqual(await client.evaluate('[...document.querySelectorAll("[role=dialog] [role=tablist] [role=tab]")].map(tab => tab.textContent.trim())'), ['常规设置', 'Agent 集成', '数据与备份', '关于'], 'browser settings categories keep the fixed order');
+    assert.deepEqual(await client.evaluate('[...document.querySelectorAll("[role=dialog] [role=tablist] [role=tab]")].map(tab => tab.textContent.trim())'), ['常规设置', '订阅', 'Agent 集成', '数据与备份', '关于'], 'browser settings categories keep the fixed order');
     assert.equal(await client.evaluate('[...document.querySelectorAll("[role=dialog] [role=tablist] [role=tab]")].find(tab => tab.getAttribute("aria-selected") === "true")?.textContent.trim()'), '常规设置', 'legacy app settings event opens General settings');
   }
   await client.click('document.querySelector("input[value=international]").closest("label")');

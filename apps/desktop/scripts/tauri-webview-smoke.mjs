@@ -24,19 +24,25 @@ const probe=await launchProbe(executable,root,{webview2:true,prepare:async env=>
   await writeFile(join(env.QUOTERN_DATA_DIR,'config.json'),JSON.stringify({deviceId:'c1fa9205-51a7-4b5c-90fc-93013f43c001',hostname:'Synthetic acceptance',dataDir:env.QUOTERN_DATA_DIR,statsSince:since,localCollectSince:since,serverPort:8252,lastSyncAt:null}));
 }});
 const until=async (check,label)=>{for(let i=0;i<300;i++){const value=await check();if(value)return value;await wait(100);}throw Error(`Timed out: ${label}`);};
-async function exerciseQuota(client) {
+async function exerciseQuota(client, providers) {
   const quotaCard = id => `document.querySelector('[data-quota-card="${id}"]')`;
   await client.evaluate('window.tud.setLocalePreference("en")');
   await client.evaluate('window.tud.setThemeMode("light")');
   await until(()=>client.evaluate(`${quotaCard('claude')}?.textContent.includes('63%')`), 'automatic Claude quota on the dashboard');
   await until(()=>client.evaluate(`${quotaCard('codex')}?.textContent.includes('Install the CLI')`), 'missing CLI status');
   const statusGroup = `${quotaCard('opencode')}.closest('[data-quota-status-group]')`;
+  const expectedStatusIds = providers.map(provider => provider.id).filter(id => id !== 'claude');
   await client.call('Emulation.setDeviceMetricsOverride', { width: 1120, height: 900, deviceScaleFactor: 1, mobile: false });
   await until(()=>client.evaluate(`(() => {
     const group = ${statusGroup};
-    return group.children.length === 13
-      && new Set(Array.from(group.children, child => child.getBoundingClientRect().left)).size === 4
-      && Math.abs(group.clientWidth - group.parentElement.clientWidth) < 2;
+    const cards = Array.from(group.querySelectorAll('[data-quota-card]'));
+    const ids = new Set(cards.map(card => card.dataset.quotaCard));
+    const bounds = cards.map(card => card.getBoundingClientRect());
+    const expected = ${JSON.stringify(expectedStatusIds)};
+    return cards.length === expected.length && expected.every(id => ids.has(id))
+      && bounds.every(rect => rect.width > 0 && rect.height > 0)
+      && new Set(bounds.map(rect => rect.left)).size === 4
+      && Math.abs(group.clientWidth - group.closest('section').clientWidth) < 2;
   })()`), 'long desktop status group uses all four columns');
   await client.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
   if (await client.evaluate('Boolean(document.querySelector(".help-popup"))')) await client.key('Escape');
@@ -57,7 +63,14 @@ async function exerciseQuota(client) {
   await client.call('Emulation.setDeviceMetricsOverride',{ width: 390, height: 760, deviceScaleFactor: 1, mobile: false });
   await client.evaluate('window.tud.setThemeMode("dark")');
   await until(()=>client.evaluate(`document.documentElement.classList.contains("dark") && ${quotaCard('claude')}?.textContent.includes('Sign in to the CLI')`), 'narrow dark quota cards');
-  await until(()=>client.evaluate(`new Set(Array.from(${statusGroup}.children, child => child.getBoundingClientRect().left)).size === 1`), 'long desktop status group wraps to one column');
+  await until(()=>client.evaluate(`(() => {
+    const cards = Array.from(${statusGroup}.querySelectorAll('[data-quota-card]'));
+    const ids = new Set(cards.map(card => card.dataset.quotaCard));
+    const bounds = cards.map(card => card.getBoundingClientRect());
+    return ${JSON.stringify(expectedStatusIds)}.every(id => ids.has(id))
+      && bounds.every(rect => rect.width > 0 && rect.height > 0)
+      && new Set(bounds.map(rect => rect.left)).size === 1;
+  })()`), 'long desktop status group wraps to one column');
   await client.evaluate(`${statusGroup}.scrollIntoView({ block: 'start' }); true`);
   await client.screenshot(join(root,'quota-dark-narrow.png'));
   await client.call('Emulation.clearDeviceMetricsOverride');
@@ -144,7 +157,7 @@ try {
   const capture=await client.call('Page.captureScreenshot',{format:'png'});
   await writeFile(join(root,'main.png'),Buffer.from(capture.data,'base64'));
   const quotaClient = await probe.connect(page => page.id === client.target.id, { waitForActionability: true });
-  await exerciseQuota(quotaClient);
+  await exerciseQuota(quotaClient, cards);
   console.log(JSON.stringify({profile:root,hostPid:probe.child.pid,sidecarPid:owner.pid,quotaAndHealthMs:Math.round(work-cold),totalTokens:summary.body.data.totalTokens,...timings,image,video,media}));
   assert.ok(summary.body.data.totalTokens>=300000000,JSON.stringify(summary));
 } finally { await probe.close(); }

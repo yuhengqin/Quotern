@@ -1,6 +1,6 @@
 import { normalizeProjectName } from './project-label.js';
 import { normalizeSyncSource } from './sync/sources.js';
-import { DEFAULT_STATS_TIMEZONE, localDateAndHour, localDateDaysAgo, localDateNow } from './timezone.js';
+import { DEFAULT_STATS_TIMEZONE, isCalendarDate, localDateAndHour, localDateDaysAgo, localDateNow } from './timezone.js';
 import type { QueueBucket } from './types.js';
 import { inTimeBounds, validTimeBounds, type UsageBounds } from './usage-window.js';
 
@@ -37,12 +37,6 @@ export interface UsageScope {
   };
 }
 
-export function isUsageReportDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const stamp = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value;
-}
-
 function validBucket(row: QueueBucket): boolean {
   return !!row && typeof row.source === 'string' && typeof row.model === 'string' && typeof row.project === 'string'
     && Number.isFinite(Date.parse(row.hour_start))
@@ -58,7 +52,7 @@ export function selectUsageBuckets(rows: readonly QueueBucket[], query: UsageSel
   const explicitRange = query.fromDate !== undefined || query.toDate !== undefined;
   const timeRange = query.fromTime !== undefined || query.toTime !== undefined;
   if (timeRange && (explicitRange || query.days !== undefined || !validTimeBounds(query))) throw new Error('时间须同时提供有效的 fromTime/toTime，且不能同时指定日期或 days');
-  if (explicitRange && (query.days !== undefined || !isUsageReportDate(query.fromDate) || !isUsageReportDate(query.toDate))) {
+  if (explicitRange && (query.days !== undefined || !isCalendarDate(query.fromDate) || !isCalendarDate(query.toDate))) {
     throw new Error('日期须同时提供有效的 fromDate/toDate，且不能同时指定 days');
   }
   const fromDate = query.fromTime ? localDateAndHour(query.fromTime).date : query.fromDate ?? localDateDaysAgo(query.days ?? 7, DEFAULT_STATS_TIMEZONE, now);

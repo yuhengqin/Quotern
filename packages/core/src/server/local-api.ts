@@ -26,10 +26,9 @@ import {
 import { readSessionMetrics, readSessionHistory, type SessionHistory } from '../session-collector.js';
 import { aggregateSessionMetrics } from '../session-metrics.js';
 import { getEffectivePricingData, getPricingStatus } from '../pricing/index.js';
-import { localDateAndHour } from '../timezone.js';
+import { isCalendarDate, localDateAndHour, localDateDaysAgo, localDateNow } from '../timezone.js';
 import { resolveLocalCollectSince } from '../config.js';
 import { normalizeSyncSource } from '../sync/sources.js';
-import { localDateNow, localDateDaysAgo } from '../timezone.js';
 import { demoMetadata } from '../demo/types.js';
 import { buildUsageReport, type UsageReportPeriod } from '../usage-report.js';
 import { aggregateUsageTrend, type TrendGranularity } from '../usage-trend.js';
@@ -52,12 +51,7 @@ function readDateBounds(c: Context, now?: Date): UsageBounds | null | undefined 
     return fromDate === undefined && toDate === undefined && validTimeBounds({ fromTime, toTime }) ? { fromTime, toTime } : null;
   }
   if (fromDate === undefined && toDate === undefined) return undefined;
-  const valid = (date: string | undefined): date is string => {
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-    const stamp = Date.parse(`${date}T00:00:00Z`);
-    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === date;
-  };
-  if (!valid(fromDate) || !valid(toDate) || fromDate > toDate || toDate > localDateNow(undefined, now)) return null;
+  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate) || fromDate > toDate || toDate > localDateNow(undefined, now)) return null;
   return { fromDate, toDate };
 }
 

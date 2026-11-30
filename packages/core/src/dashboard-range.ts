@@ -1,4 +1,4 @@
-import { addLocalDays, localDateDaysAgo, localDateNow } from './timezone.js';
+import { addLocalDays, isCalendarDate, localDateDaysAgo, localDateNow } from './timezone.js';
 
 export interface DashboardDateRange { start: string; end: string; fromTime?: string; toTime?: string }
 export const CUSTOM_RANGE_LOOKBACK_DAYS = 365;
@@ -34,12 +34,7 @@ export function isDashboardDateRange(value: unknown, now = new Date()): value is
   // Instant windows are transient and must not become a saved custom date range.
   if ('fromTime' in value || 'toTime' in value) return false;
   const { start, end } = value as DashboardDateRange;
-  const valid = (date: unknown): date is string => {
-    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-    const stamp = Date.parse(`${date}T00:00:00Z`);
-    return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === date;
-  };
-  return valid(start) && valid(end) && start <= end && end <= localDateNow(undefined, now)
+  return isCalendarDate(start) && isCalendarDate(end) && start <= end && end <= localDateNow(undefined, now)
     && start >= localDateDaysAgo(CUSTOM_RANGE_LOOKBACK_DAYS, undefined, now);
 }
 

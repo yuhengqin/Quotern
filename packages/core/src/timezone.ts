@@ -1,6 +1,12 @@
 /** Default timezone for usage day/hour bucketing (UTC+8). */
 export const DEFAULT_STATS_TIMEZONE = 'Asia/Shanghai';
 
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const stamp = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0, 10) === value;
+}
+
 export interface LocalDateHour {
   /** Calendar date in the stats timezone: `YYYY-MM-DD`. */
   date: string;

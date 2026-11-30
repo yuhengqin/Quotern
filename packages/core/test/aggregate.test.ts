@@ -12,6 +12,7 @@ import { roundCostUsd } from '../src/pricing/index.js';
 import { dailyModelKey, parseDailyModelKey } from '../src/daily-model-key.js';
 import {
   DEFAULT_STATS_TIMEZONE,
+  isCalendarDate,
   localDateAndHour,
   localDateNow,
 } from '../src/timezone.js';
@@ -230,6 +231,16 @@ test('aggregateDaily nests projects with source+model keys', () => {
   assert.ok(aiUsage);
   assert.equal(aiUsage.models[dailyModelKey('claude', 'opus')], 200);
   assert.equal(aiUsage.models[dailyModelKey('codex', 'gpt-5')], 100);
+});
+
+test('isCalendarDate accepts only real four-digit calendar dates', () => {
+  const cases: Array<[unknown, boolean]> = [
+    ['0000-02-29', true], ['0099-12-31', true], ['2000-02-29', true], ['9999-12-31', true],
+    ['1900-02-29', false], ['2023-02-29', false], ['2024-02-30', false],
+    ['2024-00-01', false], ['2024-13-01', false], ['2024-04-31', false],
+    ['2024-2-09', false], ['2024-02-09T00:00:00Z', false], ['', false], [null, false], [20240209, false],
+  ];
+  for (const [value, expected] of cases) assert.equal(isCalendarDate(value), expected, String(value));
 });
 
 test('localDateAndHour maps UTC evening into Asia/Shanghai next-day morning', () => {

@@ -1,6 +1,7 @@
 import { dashboardNow } from './demo-runtime.ts';
 import type { SessionActivitySnapshot } from 'quotern-core';
 import { dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { isCalendarDate } from 'quotern-core/timezone';
 import { DASHBOARD_RANGE_DAYS, isDashboardRange, type DashboardRange } from './dashboard-range.ts';
 import { localDateDaysAgo, localDateNow } from './stats-timezone.ts';
 import { relatedSessionActivity, type SessionSort, type SessionSortDirection } from './session-activity.ts';
@@ -39,15 +40,13 @@ export interface SessionPageSearch {
   performanceReturn?: PerformanceSearch;
 }
 
-const date = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 const strings = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string' && Boolean(item)))] : [];
 
 /** Validate direct links and browser history, including JSON-encoded multi-selects. */
 export function parseSessionPageSearch(raw: Record<string, unknown>, { firstPageOnly = false }: { firstPageOnly?: boolean } = {}): SessionPageSearch {
   const days = Number(raw.days), page = Number(raw.page);
   const preset = isDashboardRange(raw.range) ? raw.range : undefined;
-  const calendar = !preset && date(raw.start) && date(raw.end) && raw.start <= raw.end;
+  const calendar = !preset && isCalendarDate(raw.start) && isCalendarDate(raw.end) && raw.start <= raw.end;
   const instants = calendar && typeof raw.fromTime === 'string' && typeof raw.toTime === 'string'
     && Number.isFinite(Date.parse(raw.fromTime)) && Number.isFinite(Date.parse(raw.toTime)) && Date.parse(raw.fromTime) < Date.parse(raw.toTime);
   const target = ['codex', 'claude', 'dsh', 'antigravity', 'muse'].includes(String(raw.sessionSource)) && typeof raw.sessionId === 'string' && raw.sessionId.length > 0 && raw.sessionId.length <= 512 && !/[\u0000-\u001f]/.test(raw.sessionId);

@@ -27,7 +27,8 @@ import {
   getActivityHeatmapLayout,
   getTimezoneLabel,
   type HeatmapCell,
-} from '@/lib/activity-heatmap';
+} from '../lib/activity-heatmap';
+import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { buildModelSourceMap } from '../lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
@@ -383,6 +384,7 @@ export function ActivityHeatmap({
     sourceFallback,
   ]);
 
+  const today = localDateNow();
   const heatmap = useMemo(
     () =>
       buildActivityHeatmap(
@@ -391,9 +393,10 @@ export function ActivityHeatmap({
           tokens: d.tokens,
           models: d.models,
         })),
+        today,
         HEATMAP_WEEKS,
       ),
-    [filteredDays],
+    [filteredDays, today],
   );
 
   const weeks = heatmap.weeks;

@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { fetchSessionMetrics, isCliBackend } from '@/lib/api';
 import { dashboardRangeCacheKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import { useCachedRangeQuery } from './useCachedRangeQuery';
+import { useCachedRangeQuery } from '../../../../../packages/dashboard/src/hooks/useCachedRangeQuery';
 
 /** Session metadata has its own refresh path: it can change without tokens. */
 export function useSessionMetrics(days: number, selectedDate: string | null, dateRange: DashboardDateRange | null, sources: readonly string[], enabled: boolean) {

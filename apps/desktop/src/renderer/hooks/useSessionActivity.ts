@@ -5,7 +5,7 @@ import { isCliBackend, request } from '@/lib/api';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { sessionActivityQuery } from '../../../../../packages/dashboard/src/lib/session-activity-query';
 import { dashboardRangeScopeKey } from 'quotern-core/dashboard-range';
-import { useCachedRangeQuery } from './useCachedRangeQuery';
+import { useCachedRangeQuery } from '../../../../../packages/dashboard/src/hooks/useCachedRangeQuery';
 
 export function useSessionActivity(days: number, selectedDate: string | null, dateRange: DashboardDateRange | null, sources: readonly string[], enabled: boolean, target?: { source: string; sessionId: string; period?: 'selected' }, preview = false) {
   const start = selectedDate ?? dateRange?.start, end = selectedDate ?? dateRange?.end;

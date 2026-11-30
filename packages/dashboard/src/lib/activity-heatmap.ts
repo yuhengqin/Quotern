@@ -1,5 +1,3 @@
-import { localDateNow } from './stats-timezone.ts';
-
 export interface HeatmapCell {
   day: string;
   value: number;
@@ -64,9 +62,10 @@ function clampLevel(level: number): number {
 
 export function buildActivityHeatmap(
   dailyRows: DailyInput[],
+  today: string,
   weeks = 26,
 ): ActivityHeatmapData {
-  const endDate = parseDate(localDateNow()) ?? new Date();
+  const endDate = parseDate(today) ?? new Date();
   const start = addUtcDays(endDate, -(weeks * 7 - 1));
 
   const startDow = start.getUTCDay();

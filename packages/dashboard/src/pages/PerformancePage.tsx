@@ -6,7 +6,7 @@ import { useTranslation } from 'quotern-i18n/react';
 import type { PerformanceGroup, PerformanceReport } from 'quotern-core';
 import { request } from '@/lib/api';
 import { sourceLabel } from '../lib/tokens';
-import { useCachedRangeQuery } from '@/hooks/useCachedRangeQuery';
+import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { BackToUsageLink } from '../components/BackToUsageLink';
 import { InsightSelect } from '../components/InsightSelect';
 import { HelpPopover } from '../components/HelpPopover';

@@ -24,7 +24,8 @@ import {
   buildMonthMarkers,
   getActivityHeatmapLayout,
   type HeatmapCell,
-} from '@/lib/activity-heatmap';
+} from '../../../../../packages/dashboard/src/lib/activity-heatmap';
+import { localDateNow } from '@/lib/stats-timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { buildModelSourceMap } from '../../../../../packages/dashboard/src/lib/chart-data';
 import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
@@ -376,6 +377,7 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
     sourceFallback,
   ]);
 
+  const today = localDateNow();
   const heatmap = useMemo(
     () =>
       buildActivityHeatmap(
@@ -384,9 +386,10 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
           tokens: d.tokens,
           models: d.models,
         })),
+        today,
         HEATMAP_WEEKS,
       ),
-    [filteredDays],
+    [filteredDays, today],
   );
 
   const weeks = heatmap.weeks;

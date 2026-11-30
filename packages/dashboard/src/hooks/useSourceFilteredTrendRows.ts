@@ -5,7 +5,7 @@ import { request } from '@/lib/api';
 import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { dashboardRangeScopeKey } from 'quotern-core/dashboard-range';
 import { localDateDaysAgo, localDateNow, localHourNow } from '@/lib/stats-timezone';
-import { useCachedRangeQuery } from '@/hooks/useCachedRangeQuery';
+import { useCachedRangeQuery } from './useCachedRangeQuery';
 import { projectSourceFilteredTrend, type SourceFilteredTrendData } from '../lib/usage-trend-rows';
 
 async function fetchTrend(

@@ -226,7 +226,16 @@ async function main() {
   const window = new BrowserWindow({ width: 1080, height: 900, show: true, desktop: true, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } }); windows.push(window);
   await window.loadFile(path.join(desktop, 'out/renderer/index.html'), { hash: '/sessions?sessionSource=codex&sessionId=fixture-root&sessionFocus=initial' });
   const client = await connect(window);
-  await until(async () => (await text(client)).includes(title), 'notification target detail');
+  await until(async () => {
+    const routeError = await client.evaluate(`(() => {
+      const details = [...document.querySelectorAll('button')].find(button => button.textContent === 'Show Error');
+      if (!details) return null;
+      details.click();
+      return true;
+    })()`);
+    if (routeError) throw Error(await client.evaluate('document.body.innerText'));
+    return (await text(client)).includes(title);
+  }, 'notification target detail');
   await wait(300);
   assert.ok((await text(client)).includes('$6'));
   assert.ok(!(await text(client)).includes('≥ $9.9'));
@@ -876,4 +885,4 @@ async function main() {
   console.log(JSON.stringify({ ok: true, checks, output }));
 }
 const deadline = setTimeout(() => app.exit(2), 120_000);
-void app.whenReady().then(main).catch(async error => { console.error(error); await mkdir(output, { recursive: true }); await writeFile(path.join(output, 'failure.txt'), String(error.stack ?? error)); await writeFile(path.join(output, 'diagnostics.json'), JSON.stringify({ activityCalls, windows: windows.map(window => window.isDestroyed() ? null : window.webContents.getURL()), errors: clients.map(client => client.errors) }, null, 2)); for (let i = 0; i < clients.length; i++) { if (windows[i]?.isDestroyed()) continue; try { await clients[i].screenshot(path.join(output, `failure-${i}.png`)); await writeFile(path.join(output, `failure-${i}.txt`), await clients[i].evaluate('document.body.innerText')); } catch {} } process.exitCode = 1; }).finally(async () => { for (const client of clients) client.close(); for (const window of windows) if (!window.isDestroyed()) window.destroy(); if (server) await new Promise(resolve => server.close(resolve)); clearTimeout(deadline); app.exit(process.exitCode ?? 0); });
+void app.whenReady().then(main).catch(async error => { console.error(error); await mkdir(output, { recursive: true }); await writeFile(path.join(output, 'failure.txt'), String(error.stack ?? error)); await writeFile(path.join(output, 'diagnostics.json'), JSON.stringify({ activityCalls, windows: windows.map(window => window.isDestroyed() ? null : window.webContents.getURL()), errors: clients.map(client => client.errors) }, null, 2)); for (let i = 0; i < clients.length; i++) { if (windows[i]?.isDestroyed()) continue; try { await clients[i].screenshot(path.join(output, `failure-${i}.png`)); await writeFile(path.join(output, `failure-${i}.txt`), await clients[i].evaluate('document.body.innerText')); } catch {} } process.exitCode = 1; }).finally(async () => { for (const client of clients) client.close(); for (const window of windows) if (!window.isDestroyed()) window.destroy(); if (server) await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); clearTimeout(deadline); app.exit(process.exitCode ?? 0); });

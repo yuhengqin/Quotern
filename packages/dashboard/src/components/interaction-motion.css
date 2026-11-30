@@ -1,0 +1,89 @@
+:root {
+  --motion-press: 90ms;
+  --motion-feedback: 140ms;
+  --motion-panel: 180ms;
+  --motion-settle: cubic-bezier(.2, .8, .2, 1);
+}
+
+.button {
+  will-change: auto;
+  transform: none;
+}
+
+.range-refresh {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  color: var(--accent);
+}
+.range-refresh[data-active] { opacity: 1; }
+.range-refresh::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+
+@keyframes reading-arrives { from { opacity: .64; } to { opacity: 1; } }
+@keyframes panel-arrives { from { opacity: .84; } to { opacity: 1; } }
+@keyframes range-pending { from { transform: translateX(-100%); } to { transform: translateX(330%); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .button {
+    transition: transform var(--motion-feedback) var(--motion-settle),
+      background-color var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+  }
+  .button:is(:active, [data-pressed="true"]) {
+    transform: scale(.98);
+    transition-duration: var(--motion-press);
+  }
+  :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover,
+      .modal__backdrop, .modal__container)[data-entering] {
+    animation-duration: var(--motion-panel);
+    animation-timing-function: var(--motion-settle);
+  }
+  :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover,
+      .modal__backdrop, .modal__container)[data-exiting] {
+    animation-duration: var(--motion-press);
+  }
+  .drawer__dialog {
+    --drawer-enter-duration: var(--motion-panel);
+    --drawer-exit-duration: var(--motion-press);
+    --drawer-enter-ease: var(--motion-settle);
+    --drawer-exit-ease: ease-out;
+  }
+  .drawer__backdrop { transition-duration: var(--motion-panel); }
+  .drawer__backdrop[data-exiting] { transition-duration: var(--motion-press); }
+  .metric-reading, .share-card-face { animation: reading-arrives var(--motion-feedback) ease-out; }
+  .panel-arrival, .route-content > :last-child > :is(header, [aria-label]):first-child { animation: panel-arrives var(--motion-feedback) ease-out; }
+  .share-card-stack { transition: transform var(--motion-panel) var(--motion-settle), opacity var(--motion-feedback) ease-out; }
+  .quota-segment-fill { transition: transform var(--motion-panel) var(--motion-settle); }
+  .range-refresh { transition: opacity var(--motion-press) ease-out; }
+  .range-refresh[data-active] { transition-delay: 150ms; }
+  .range-refresh[data-active]::before {
+    width: 32%;
+    animation: range-pending 1.1s ease-in-out infinite;
+  }
+  ::view-transition-new(.toast-top):only-child, ::view-transition-new(.toast-bottom):only-child {
+    animation-duration: var(--motion-panel);
+  }
+  ::view-transition-old(.toast-top):only-child, ::view-transition-old(.toast-bottom):only-child {
+    animation-duration: var(--motion-feedback);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover):is([data-entering], [data-exiting]),
+  .skeleton--shimmer::before, .skeleton--shimmer::after, .skeleton--pulse {
+    animation: none;
+    transition: none;
+  }
+  :is(.button, .modal__trigger):is(:active, [data-pressed="true"]) { transform: none; }
+  ::view-transition-group(.toast-top), ::view-transition-group(.toast-bottom),
+  ::view-transition-new(.toast-top):only-child, ::view-transition-new(.toast-bottom):only-child,
+  ::view-transition-old(.toast-top):only-child, ::view-transition-old(.toast-bottom):only-child { animation: none; }
+}

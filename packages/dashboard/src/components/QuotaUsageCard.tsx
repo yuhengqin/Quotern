@@ -529,7 +529,7 @@ function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = f
           {Array.from({ length: QUOTA_SEGMENTS }, (_, index) => {
             const fill = Math.max(0, Math.min(100, remaining * QUOTA_SEGMENTS - index * 100));
             return <span key={index} data-quota-segment aria-hidden="true" className="h-full overflow-hidden rounded-full bg-foreground/10">
-              <span className="block h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${fill}%` }} />
+              <span className="quota-segment-fill block h-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${fill / 100})` }} />
             </span>;
           })}
         </ProgressBar.Track>

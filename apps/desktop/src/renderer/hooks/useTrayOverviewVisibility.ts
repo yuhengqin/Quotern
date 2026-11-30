@@ -22,8 +22,9 @@ export function useTrayOverviewVisibility() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
   const save = useCallback((next: TrayOverviewVisibility) => {
-    setVisibility(next);
-    setSaveFailed(!writeTrayOverviewVisibility(next));
+    const saved = writeTrayOverviewVisibility(next);
+    setSaveFailed(!saved);
+    if (saved) setVisibility(next);
   }, []);
   const setEnabled = (id: TrayOverviewModuleId, enabled: boolean) => {
     save({ ...visibility, [id]: enabled });

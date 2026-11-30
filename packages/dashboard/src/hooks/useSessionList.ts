@@ -20,11 +20,10 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
       return request<SessionActivitySnapshot>(fallbackQuery, { signal: AbortSignal.timeout(30_000) });
     }
   }, [query, fallbackQuery]);
-  const [retryToken, setRetryToken] = useState(0);
-  const state = useCachedRangeQuery(query, `${query}|retry:${retryToken}`, load, enabled);
+  const state = useCachedRangeQuery(query, query, load, enabled);
   const [previous, setPrevious] = useState<SessionActivitySnapshot | SessionListPage | null>(null);
   useEffect(() => { if (state.data) setPrevious(state.data); }, [state.data]);
-  const data = state.data ?? previous;
+  const data = state.data ?? (state.error ? null : previous);
   const exportCsv = async () => {
     try {
       return (await request<{ csv: string }>(sessionListQuery(search, range, true), { signal: AbortSignal.timeout(30_000) })).csv;
@@ -36,5 +35,5 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
       return sessionCsv(sortSessionActivity(rows, search.sort, search.direction));
     }
   };
-  return { data, currentData: state.data, error: state.error, loading: state.loading, exportCsv, retry: () => setRetryToken(value => value + 1) };
+  return { ...state, data, currentData: state.data, exportCsv };
 }

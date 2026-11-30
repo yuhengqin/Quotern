@@ -58,7 +58,13 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
   const [previewRevision, setPreviewRevision] = useState(0);
   const [configRevision, setConfigRevision] = useState(0);
   const [pending, setPending] = useState(0);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resetButton = useRef<HTMLButtonElement>(null), cancelResetButton = useRef<HTMLButtonElement>(null), restoreResetFocus = useRef(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve()), foreground = useRef(0);
+  useEffect(() => {
+    if (confirmReset) cancelResetButton.current?.focus();
+    else if (restoreResetFocus.current) { restoreResetFocus.current = false; resetButton.current?.focus(); }
+  }, [confirmReset]);
   useEffect(() => { let live = true; const off = window.tud.dshPet.onState(next => { if (live) setState(next); }); const offQuota = window.tud.quota.onChanged(next => { if (live) setQuota(next); }); void window.tud.dshPet.getState().then(next => { if (live) setState(next); }).catch(() => { if (live) { setFailed(true); setFeedback(text('unavailable')); } }); void window.tud.quota.getState().then(next => { if (live) setQuota(next); }); return () => { live = false; off(); offQuota(); }; }, []);
   const run = (source: ActionSource, background = false): Promise<unknown> => {
     // Blur commits must not disable the button receiving that same pointer click.
@@ -74,10 +80,12 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
           const response = result as { status: number; body?: string };
           const value = JSON.parse(response.body ?? '{}') as { ok?: boolean; reason?: string; message?: string };
           if (response.status >= 400 || value.ok === false) throw new Error(value.message ?? value.reason ?? text('operationFailed'));
-          setFeedback(text('saved'));
-        } else setFeedback(text('saved'));
-        setState(await window.tud.dshPet.getState());
+        }
+        const next = await window.tud.dshPet.getState();
+        setState(next);
         if (action.type === 'save-config' || action.type === 'reset-config') setConfigRevision(value => value + 1);
+        if (action.type === 'retry' && next.status === 'error') return undefined;
+        setFeedback(text('saved'));
         return result;
       } catch (error) {
         setFailed(true); setFeedback((error instanceof Error ? error.message : text('operationFailed')).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
@@ -127,6 +135,6 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
       <Field label={text('interval.balance')}><SavedInput revision={configRevision} className={inputClass} type="number" min={1} value={Number(obj(main.eventsRefreshSec).balance)} disabled={busy} onSave={text => { const value = Number(text); return patch(current => ({ eventsRefreshSec: { ...obj(current.eventsRefreshSec), balance: value } }), true); }} /></Field>
     </Group>
     <Group title={text('activity')}><p className="text-xs text-muted">{text('activityHelp')}</p>{state.sources.map(source => <div key={source.source} className="text-xs"><strong>{source.source}</strong><span> · {source.states.join(', ') || text('unconnected')}</span><p className="mt-1 text-muted">{source.reason}{source.lastEventAt ? ` · ${new Date(source.lastEventAt).toLocaleTimeString()}` : ''}</p></div>)}</Group>
-    <Group title={text('advanced')}><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'read-config' }).then(value => { if (typeof value === 'string') setRaw(value); }); }}>{text('loadConfig')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'open-directory' }); }}>{text('openDirectory')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'reset-config' }).then(result => { if (result) setRaw(''); }); }}>{text('reset')}</Button></div><p className="text-xs text-muted">{text('advancedHelp')}</p>{raw && <form method="post" onSubmit={e => { e.preventDefault(); void run({ type: 'save-config', text: raw }); }} className="space-y-2"><Field label="JSONC"><textarea name="jsonc" className={`${inputClass} font-mono text-xs`} rows={14} value={raw} spellCheck={false} onChange={e => setRaw(e.target.value)} /></Field><Button size="sm" type="submit" isDisabled={busy}>{text('saveConfig')}</Button></form>}</Group>
+    <Group title={text('advanced')}><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'read-config' }).then(value => { if (typeof value === 'string') setRaw(value); }); }}>{text('loadConfig')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'open-directory' }); }}>{text('openDirectory')}</Button>{confirmReset ? <span className="flex gap-2" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); restoreResetFocus.current = true; setConfirmReset(false); } }}><Button ref={cancelResetButton} size="sm" variant="secondary" onPress={() => { restoreResetFocus.current = true; setConfirmReset(false); }}>{t('usage.filter.cancel')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { setConfirmReset(false); void run({ type: 'reset-config' }).then(result => { if (result) setRaw(''); }); }}>{text('reset')}</Button></span> : <Button ref={resetButton} size="sm" variant="secondary" isDisabled={busy} onPress={() => setConfirmReset(true)}>{text('reset')}</Button>}</div><p className="text-xs text-muted">{text('advancedHelp')}</p>{raw && <form method="post" onSubmit={e => { e.preventDefault(); void run({ type: 'save-config', text: raw }); }} className="space-y-2"><Field label="JSONC"><textarea name="jsonc" className={`${inputClass} font-mono text-xs`} rows={14} value={raw} spellCheck={false} onChange={e => setRaw(e.target.value)} /></Field><Button size="sm" type="submit" isDisabled={busy}>{text('saveConfig')}</Button></form>}</Group>
   </div>;
 }

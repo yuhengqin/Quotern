@@ -5,8 +5,6 @@ import { ChevronLeft, ChevronRight, Crop, ImagePlus, Trash2 } from 'lucide-react
 import { useTranslation } from 'quotern-i18n/react';
 import {
   type CSSProperties,
-  type TransitionEvent,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -17,16 +15,6 @@ import { shareDimensions, type ShareAspect, type ShareCostEvidence } from '../li
 export const SHARE_CARD_COLORS = ['#100b35', '#f8f5ee'] as const;
 
 type SlideDirection = -1 | 1;
-
-interface CardTransition {
-  direction: SlideDirection;
-  fromIndex: number;
-  phase: 'prepare' | 'running';
-  toIndex: number;
-}
-
-const CARD_TRANSITION_CLASS =
-  'transition-[transform,opacity] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
 
 function getCardSurfaceStyle(color: string, backgroundImage?: string): CSSProperties {
   return {
@@ -51,11 +39,6 @@ function getCardTransform(offset = 0, rotation = 0, scale = 1) {
   return `translate(calc(-50% + ${offset}px), -50%) rotate(${rotation}deg) scale(${scale})`;
 }
 
-function shouldReduceMotion() {
-  return document.querySelector('[data-reduce-motion="true"]') !== null
-    || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 export { ShareCardArtwork } from './SharePosterArtwork';
 
 function ShareCard({
@@ -66,12 +49,11 @@ function ShareCard({
   avatarUrl,
   color,
   details,
-  isHidden,
-  onTransitionEnd,
   rangeLabel,
   style,
   summary,
   userName,
+  variantId,
 }: {
   theme: ShareCardTheme;
   aspect?: ShareAspect;
@@ -80,12 +62,11 @@ function ShareCard({
   avatarUrl?: string;
   color: string;
   details?: SharePosterDetails;
-  isHidden?: boolean;
-  onTransitionEnd?: (event: TransitionEvent<HTMLElement>) => void;
   rangeLabel?: string;
   style: CSSProperties;
   summary: DashboardUsageSummary | null;
   userName?: string;
+  variantId: string;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -102,24 +83,23 @@ function ShareCard({
   return (
     <div
       ref={previewRef}
-      aria-hidden={isHidden || undefined}
-      className={`absolute left-1/2 top-1/2 h-full w-full ${CARD_TRANSITION_CLASS}`}
-      onTransitionEnd={onTransitionEnd}
+      className="absolute left-1/2 top-1/2 h-full w-full"
       style={style}
     >
-      <div style={{ width: dimensions.width, height: dimensions.height, borderRadius: 16, overflow: 'hidden', backgroundColor: color, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-        <ShareCardArtwork
-        aspect={aspect}
-        costEvidence={costEvidence}
-        avatarUrl={avatarUrl}
-        details={details}
-        theme={theme}
-        backgroundImage={backgroundImage}
-        isHidden={isHidden}
-        rangeLabel={rangeLabel}
-        summary={summary}
-        userName={userName}
-      />
+      <div className="share-card-face pointer-events-none h-full" key={variantId}>
+        <div style={{ width: dimensions.width, height: dimensions.height, borderRadius: 16, overflow: 'hidden', backgroundColor: color, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+          <ShareCardArtwork
+            aspect={aspect}
+            costEvidence={costEvidence}
+            avatarUrl={avatarUrl}
+            details={details}
+            theme={theme}
+            backgroundImage={backgroundImage}
+            rangeLabel={rangeLabel}
+            summary={summary}
+            userName={userName}
+          />
+        </div>
       </div>
     </div>
   );
@@ -144,7 +124,6 @@ export function ShareCardCarousel({
   costEvidence,
   variants = SHARE_CARD_VARIANTS,
   disabled = false,
-  selectionRevision = 0,
   reservedHeight = 128,
   activeIndex,
   avatarUrl,
@@ -163,7 +142,6 @@ export function ShareCardCarousel({
   aspect?: ShareAspect;
   costEvidence?: ShareCostEvidence | null;
   disabled?: boolean;
-  selectionRevision?: number;
   reservedHeight?: number;
   activeIndex: number;
   avatarUrl?: string;
@@ -179,68 +157,40 @@ export function ShareCardCarousel({
   userName?: string;
 }) {
   const { t } = useTranslation();
-  const [transition, setTransition] = useState<CardTransition | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
-  const variantIds = variants.map(({ id }) => id).join(',');
-  useEffect(() => { setTransition(null); }, [variantIds, activeIndex, selectionRevision]);
   const currentIndex = Math.max(0, Math.min(activeIndex, variants.length - 1));
   const dimensions = shareDimensions(aspect);
   const aspectRatio = dimensions.width / dimensions.height;
 
-  useEffect(() => {
-    if (transition?.phase !== 'prepare') return undefined;
-
-    animationFrameRef.current = window.requestAnimationFrame(() => {
-      animationFrameRef.current = window.requestAnimationFrame(() => {
-        setTransition((current) => (
-          current ? { ...current, phase: 'running' } : current
-        ));
-      });
-    });
-
-    return () => {
-      if (animationFrameRef.current !== null) {
-        window.cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [transition?.phase]);
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const returnDirection = useRef<SlideDirection | null>(null);
+  useLayoutEffect(() => {
+    if (returnDirection.current === -1) previousRef.current?.focus({ preventScroll: true });
+    if (returnDirection.current === 1) nextRef.current?.focus({ preventScroll: true });
+    returnDirection.current = null;
+  }, [currentIndex]);
 
   const move = (direction: SlideDirection) => {
-    if (transition || disabled) return;
+    if (disabled) return;
 
     const toIndex = currentIndex + direction;
     if (toIndex < 0 || toIndex >= variants.length) return;
 
-    if (shouldReduceMotion()) {
-      onActiveIndexChange(toIndex);
-      return;
-    }
-
-    setTransition({
-      direction,
-      fromIndex: currentIndex,
-      phase: 'prepare',
-      toIndex,
-    });
+    if (toIndex === 0 && document.activeElement === previousRef.current) returnDirection.current = 1;
+    if (toIndex === variants.length - 1 && document.activeElement === nextRef.current) returnDirection.current = -1;
+    onActiveIndexChange(toIndex);
   };
 
-  const finishTransition = (event: TransitionEvent<HTMLElement>) => {
-    if (event.propertyName !== 'transform' || transition?.phase !== 'running') return;
-
-    onActiveIndexChange(transition.toIndex);
-    setTransition(null);
-  };
-
-  const stackActiveIndex = transition?.toIndex ?? currentIndex;
   const activeVariant = getShareCardVariant(currentIndex, variants);
 
   return (
     <section className="flex w-full flex-col items-center gap-3 overflow-x-clip py-2" aria-label={t('share.cardSelection')}>
-      <div className="grid w-full max-w-170 grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-center gap-2 sm:gap-6">
+      <div className="grid w-full max-w-170 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1 px-1 sm:gap-6">
         <Button
+          ref={previousRef}
           aria-label={t('share.previousCard')}
           className="z-20 justify-self-center rounded-full"
-          isDisabled={disabled || transition !== null || currentIndex === 0}
+          isDisabled={disabled || currentIndex === 0}
           isIconOnly
           onPress={() => move(-1)}
           variant="tertiary"
@@ -254,12 +204,12 @@ export function ShareCardCarousel({
           style={{ aspectRatio, maxWidth: `min(360px, max(150px, calc((90dvh - ${reservedHeight}px) * ${aspectRatio})))` }}
         >
           {variants.map((variant, cardIndex) => {
-            const position = getPreviewPosition(cardIndex - stackActiveIndex);
+            const position = getPreviewPosition(cardIndex - currentIndex);
 
             return (
               <div
                 aria-hidden="true"
-                className={`absolute left-1/2 top-1/2 h-[92%] rounded-[28px] ${CARD_TRANSITION_CLASS}`}
+                className="share-card-stack absolute left-1/2 top-1/2 h-[92%] rounded-[28px]"
                 key={variant.id}
                 style={{
                   ...getCardSurfaceStyle(variant.color, variant.backgroundImage),
@@ -272,66 +222,24 @@ export function ShareCardCarousel({
             );
           })}
 
-          {transition ? (
-            <>
-              <ShareCard
-                aspect={aspect} costEvidence={costEvidence}
-                avatarUrl={avatarUrl}
-                details={details}
-                color={getShareCardVariant(transition.fromIndex, variants).color}
-                theme={getShareCardVariant(transition.fromIndex, variants).theme}
-                backgroundImage={getShareCardVariant(transition.fromIndex, variants).backgroundImage}
-                isHidden
-                rangeLabel={rangeLabel}
-                style={{
-                  opacity: transition.phase === 'running' ? 0 : 1,
-                  transform: transition.phase === 'running'
-                    ? getCardTransform(-transition.direction * 72, -transition.direction * 4, 0.96)
-                    : getCardTransform(),
-                  zIndex: 20,
-                }}
-                summary={summary}
-                userName={userName}
-              />
-              <ShareCard
-                aspect={aspect} costEvidence={costEvidence}
-                avatarUrl={avatarUrl}
-                details={details}
-                color={getShareCardVariant(transition.toIndex, variants).color}
-                theme={getShareCardVariant(transition.toIndex, variants).theme}
-                backgroundImage={getShareCardVariant(transition.toIndex, variants).backgroundImage}
-                onTransitionEnd={finishTransition}
-                rangeLabel={rangeLabel}
-                style={{
-                  opacity: transition.phase === 'running' ? 1 : 0,
-                  transform: transition.phase === 'running'
-                    ? getCardTransform()
-                    : getCardTransform(transition.direction * 72, transition.direction * 4, 0.96),
-                  zIndex: 10,
-                }}
-                summary={summary}
-                userName={userName}
-              />
-            </>
-          ) : (
-            <ShareCard
-              aspect={aspect} costEvidence={costEvidence}
-              avatarUrl={avatarUrl}
-              details={details}
-              color={activeVariant.color}
-              theme={activeVariant.theme}
-              backgroundImage={activeVariant.backgroundImage}
-              rangeLabel={rangeLabel}
-              style={{
-                opacity: 1,
-                transform: getCardTransform(),
-                zIndex: 10,
-              }}
-              summary={summary}
-              userName={userName}
-            />
-          )}
-          {activeVariant.theme === 'custom' && !transition && (
+          <ShareCard
+            aspect={aspect} costEvidence={costEvidence}
+            avatarUrl={avatarUrl}
+            details={details}
+            color={activeVariant.color}
+            theme={activeVariant.theme}
+            backgroundImage={activeVariant.backgroundImage}
+            rangeLabel={rangeLabel}
+            style={{
+              opacity: 1,
+              transform: getCardTransform(),
+              zIndex: 10,
+            }}
+            summary={summary}
+            userName={userName}
+            variantId={activeVariant.id}
+          />
+          {activeVariant.theme === 'custom' && (
             <div className="absolute right-2 top-2 z-30 flex gap-1 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/preview:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-focus-within/preview:opacity-100">
               {onAdjustBackground && <button type="button" aria-label={t('share.adjustBackground')} title={t('share.adjustBackground')} disabled={disabled} onClick={onAdjustBackground}
                 className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-sm backdrop-blur-sm hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:size-8">
@@ -349,15 +257,16 @@ export function ShareCardCarousel({
           <Tooltip delay={100} closeDelay={80}>
             <Button aria-label={t(replaceBackground ? 'share.replaceBackground' : 'share.addBackground')} variant="tertiary" isIconOnly
               className="z-20 justify-self-center rounded-full"
-              isDisabled={disabled || addBackgroundDisabled || transition !== null} onPress={onAddBackground}>
+              isDisabled={disabled || addBackgroundDisabled} onPress={onAddBackground}>
               <ImagePlus aria-hidden="true" className="size-5" />
             </Button>
             <Tooltip.Content placement="top"><p>{t(replaceBackground ? 'share.replaceBackground' : 'share.addBackground')}</p></Tooltip.Content>
           </Tooltip>
         ) : <Button
+          ref={nextRef}
           aria-label={t('share.nextCard')}
           className="z-20 justify-self-center rounded-full"
-          isDisabled={disabled || transition !== null || currentIndex === variants.length - 1}
+          isDisabled={disabled || currentIndex === variants.length - 1}
           isIconOnly
           onPress={() => move(1)}
           variant="tertiary"

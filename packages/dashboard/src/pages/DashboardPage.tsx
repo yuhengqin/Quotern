@@ -38,7 +38,7 @@ import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnSta
 import { localDateNow } from '@/lib/stats-timezone';
 import { isDashboardDateRange } from '@/lib/dashboard-date-range';
 import { dateRangeDays, formatDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import { usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
+import { dashboardReadingFeedback, EMPTY_USAGE_MESSAGE, usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,
@@ -94,7 +94,7 @@ export function DashboardPage() {
   const rangeDays = customRange ? dateRangeDays(customRange) : DASHBOARD_RANGE_DAYS[dataRange];
   const rollingRange = useRollingDayRange(!customRange && dataRange === 'last-24-hours');
   const queryRange = rollingRange ?? customRange;
-  const { data, error, loading, refreshing, reload, source } =
+  const { data, error, hasReading, loading, refreshing, reload, source } =
     useDashboardData(rangeDays, selectedDate, queryRange);
   useDashboardReturnState(selectedDate, selectedTools, loading);
   const { metrics: sessionMetrics, loading: sessionMetricsLoading, error: sessionMetricsError } = useSessionMetrics(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing);
@@ -127,15 +127,6 @@ export function DashboardPage() {
         : range === 'last-24-hours' ? t('usage.range.last24Hours')
         : t('usage.range.lastDays', { count: DASHBOARD_RANGE_DAYS[range] });
   const showProjectDistribution = isCliBackend();
-
-  useEffect(() => {
-    if (loading) return;
-    const available = new Set(view.toolModelUsage.map((row) => row.source));
-    setSelectedTools((current) => {
-      const next = current.filter((source) => available.has(source));
-      return next.length === current.length ? current : next;
-    });
-  }, [loading, view.toolModelUsage]);
 
   useEffect(() => {
     const onSynced = () => {
@@ -264,7 +255,8 @@ export function DashboardPage() {
   const visibleMetricTrends = requireExactFilteredTrend
     ? (filteredTrend.data?.metricTrends ?? EMPTY_METRIC_TRENDS)
     : unfilteredMetricTrends;
-  const effectiveError = error ?? (requireExactFilteredTrend ? filteredTrend.error : null);
+  const feedback = dashboardReadingFeedback({ error, hasReading, reload }, requireExactFilteredTrend ? filteredTrend : null);
+  const effectiveError = feedback.message;
   const effectiveRefreshing = refreshing || (requireExactFilteredTrend && filteredTrend.loading);
   const visibleHeatmapDays = useMemo(
     () =>
@@ -357,13 +349,17 @@ export function DashboardPage() {
 
       {source === 'api' && effectiveError && !loading && (
         <div className="mb-4">
-          <StatusBanner description={usageErrorDescription(effectiveError, locale)} title={usageErrorTitle(effectiveError, locale)} tone="warn" />
+          <StatusBanner description={usageErrorDescription(effectiveError, locale)} title={usageErrorTitle(effectiveError, locale)} tone={effectiveError === EMPTY_USAGE_MESSAGE ? 'info' : 'warn'} />
+          {effectiveError !== EMPTY_USAGE_MESSAGE && <div className="mt-2 flex items-center gap-2">
+            {feedback.stale && <span className="text-xs text-muted">{t('usage.activity.staleReading')}</span>}
+            <Button size="sm" variant="secondary" onPress={feedback.retry}>{t('usage.detail.retry')}</Button>
+          </div>}
         </div>
       )}
 
       {loading ? (
         <div className="relative min-h-48">
-          <DashboardRangeSyncOverlay visible />
+          <span className="sr-only" role="status">{t('usage.page.loading')}</span>
           <DashboardLoadingSkeleton />
         </div>
       ) : (
@@ -375,7 +371,7 @@ export function DashboardPage() {
             costExplanationLoading={costExplanation.loading}
             costExplanationError={costExplanation.error}
             filteredMetricsLoading={requireExactFilteredTrend && filteredTrend.loading && !filteredTrend.data}
-            filteredMetricsError={requireExactFilteredTrend && !filteredTrend.data && Boolean(filteredTrend.error)}
+            filteredMetricsError={feedback.metricsUnavailable}
             heatmapDays={visibleHeatmapDays}
             metricTrendPeriodLabel={metricTrendPeriodLabel}
             metricTrendRows={metricTrendRows}

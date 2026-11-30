@@ -3,6 +3,7 @@
 @import "@heroui/styles";
 @import "./components/app-toast.css";
 @import "./components/help-overlays.css";
+@import "./components/interaction-motion.css";
 
 :root {
   --source-muse: #7570bd;
@@ -124,40 +125,6 @@
 @theme inline {
   --font-sans: var(--font-dashboard-sans);
   --font-mono: var(--font-dashboard-mono);
-}
-
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes tools-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-@keyframes tools-marquee-reverse {
-  from {
-    transform: translateX(-50%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.tools-marquee:hover .tools-marquee-track,
-.tools-marquee:hover .tools-marquee-track-reverse {
-  animation-play-state: paused !important;
 }
 
 @layer base {

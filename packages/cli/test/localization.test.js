@@ -137,6 +137,25 @@ test('service safety guidance uses the explicit language', async () => {
   });
 });
 
+test('standalone stop gives localized guidance without reporting success', async () => {
+  await withIsolatedCli(async (entry, env) => {
+    for (const [locale, guidance] of [
+      ['zh-CN', /运行终端/],
+      ['en', /terminal running it/],
+      ['ja', /実行中の端末/],
+      ['ko', /실행 중인 터미널/],
+    ]) {
+      const error = await run(process.execPath, [entry, 'stop', '--lang', locale], { env, timeout: 15_000 })
+        .then(() => assert.fail('standalone stop must not report success'), (failure) => failure);
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, guidance);
+      assert.match(error.stderr, /Ctrl\+C/);
+      assert.match(error.stderr, /quotern service stop/);
+    }
+  });
+});
+
 test('doctor maps Core natural language to a localized presentation', () => {
   const lines = [];
   const original = console.log;

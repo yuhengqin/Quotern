@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { useTheme as useHeroUITheme } from '@heroui/react';
 import { AppearanceProvider } from '../../../../../packages/dashboard/src/components/AppearanceProvider';
 import type { AppearancePreferences } from '../../shared/appearance';
@@ -28,12 +27,6 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-function shouldAnimateThemeChange(): boolean {
-  return typeof document !== 'undefined'
-    && typeof document.startViewTransition === 'function'
-    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 /**
  * Single-button cycle order. Kept explicit (not derived from THEME_MODES) so
@@ -59,16 +52,7 @@ export function ThemeProvider({ children, initialAppearance, initialTheme }: { c
     if (next === themeRef.current) return false;
     themeRef.current = next;
 
-    if (!shouldAnimateThemeChange()) {
-      setHeroUITheme(next);
-      return true;
-    }
-
-    document.startViewTransition(() => {
-      flushSync(() => {
-        setHeroUITheme(next);
-      });
-    });
+    setHeroUITheme(next);
     return true;
   }, [setHeroUITheme]);
 

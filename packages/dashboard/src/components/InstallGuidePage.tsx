@@ -97,6 +97,9 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
   const [cliMenuOpen, setCliMenuOpen] = useState(false);
   const [cliVariant, setCliVariant] = useState<CliVariantId>('npx');
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const commandRef = useRef<HTMLElement>(null);
+  const copyRequest = useRef(0);
   const [starCount, setStarCount] = useState<number | null>(null);
   const userPickedRef = useRef(readSessionTarget() !== null);
 
@@ -205,11 +208,23 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
   };
 
   const copyCliCommand = async () => {
+    const request = ++copyRequest.current;
     try {
+      setCopyFailed(false);
       await navigator.clipboard.writeText(activeCliVariant.command);
+      if (request !== copyRequest.current) return;
       setCopied(true);
     } catch {
+      if (request !== copyRequest.current || !commandRef.current) return;
       setCopied(false);
+      setCopyFailed(true);
+      const selection = window.getSelection();
+      if (commandRef.current && selection) {
+        const range = document.createRange();
+        range.selectNodeContents(commandRef.current);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
     }
   };
 
@@ -217,7 +232,7 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
     <section className="flex min-h-[calc(100svh-9rem)] items-start pt-4 pb-10 sm:pt-6 sm:pb-14 lg:pt-8">
       <div className="flex w-full flex-col gap-14 sm:gap-16 lg:gap-20">
         <div className="grid w-full items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-16 xl:gap-20">
-        <div className="max-w-2xl motion-safe:animate-[fade-up_420ms_ease-out] lg:max-w-none">
+        <div className="max-w-2xl panel-arrival lg:max-w-none">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base text-muted">
             <span>{t(`${reasonKey}.badge`)}</span>
             <span aria-hidden="true" className="text-foreground/25">
@@ -380,7 +395,10 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
                             role="menuitem"
                             type="button"
                             onClick={() => {
+                              copyRequest.current++;
                               setCliVariant(item.id);
+                              setCopied(false);
+                              setCopyFailed(false);
                               setCliMenuOpen(false);
                             }}
                           >
@@ -400,7 +418,7 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
               </Popover>
               <div className="min-w-0 flex-1 overflow-hidden rounded-xl bg-background/75 px-3 py-2 dark:bg-black/10">
                 <code className="block overflow-x-auto whitespace-nowrap font-mono text-sm text-foreground/85 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  $ {activeCliVariant.command}
+                  <span aria-hidden="true">$ </span><span ref={commandRef}>{activeCliVariant.command}</span>
                 </code>
               </div>
               <button
@@ -428,8 +446,8 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
               </button>
             </div>
           </div>
-          <p aria-live="polite" className="sr-only">
-            {copied ? t('install.commandCopied') : ''}
+          <p aria-live="polite" className={copyFailed ? 'mt-2 text-sm text-warning' : 'sr-only'}>
+            {copyFailed ? t('install.copyManually') : copied ? t('install.commandCopied') : ''}
           </p>
 
           <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
@@ -469,7 +487,7 @@ export function InstallGuidePage({ reason }: InstallGuidePageProps) {
           </div>
         </div>
 
-        <div className="min-w-0 motion-safe:animate-[fade-up_520ms_ease-out]">
+        <div className="min-w-0 panel-arrival">
           <figure className="overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-[0_24px_48px_-28px_rgb(15_23_42/0.45)] dark:shadow-[0_24px_48px_-24px_rgb(0_0_0/0.65)]">
             <img
               alt={t('install.previewAlt')}

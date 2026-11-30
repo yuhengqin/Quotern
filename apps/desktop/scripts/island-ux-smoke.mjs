@@ -332,8 +332,8 @@ async function main() {
   trayController.showQuotaPopover();
   const assertTraySummary = async () => {
     assert.equal(await client.evaluate(`Boolean(${button('摘要')} || ${button('完整')})`), false, 'tray has no mode switch');
-    assert.equal(await client.evaluate('document.querySelectorAll(".tray-popover__body [role=progressbar]").length'), 1, 'tray displays one quota window');
-    assert.equal(await client.evaluate('Boolean(document.querySelector(".tray-popover [role=tablist], .tray-popover__usage"))'), false, 'usage analytics are in the main window');
+    assert.equal(await client.evaluate('document.querySelectorAll(".tray-popover__body [data-quota-card] [role=progressbar]").length'), 1, 'tray displays one primary quota window');
+    assert.equal(await client.evaluate('Boolean(document.querySelector(".tray-popover [role=tablist]"))'), true, 'visible overview metrics keep their range selector');
     const cardText = await client.evaluate('document.querySelector(".tray-popover__body [data-quota-card]").innerText');
     assert.match(cardText, /周限额\s*·\s*剩余 8%\s*·\s*按近期用量/, 'identifies a forecast for a window outside the tray preview');
     assert.equal(cardText.match(/剩余\s*8%/g)?.length, 1, 'merges the same secondary risk balance into its forecast');

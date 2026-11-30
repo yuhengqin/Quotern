@@ -146,7 +146,7 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 | 性能分析 | [PerformancePage](../packages/dashboard/src/pages/PerformancePage.tsx) 与 [PerformanceTrend](../packages/dashboard/src/components/PerformanceTrend.tsx)，两端 `/performance` 与顶栏入口 | 原始样本的首字时间 P50/P95、估算速度、样本数、每日趋势；图例使用业务名称，图面标单位，提示显示对应当天样本数。比较表可排序，未知值始终排末尾；最多四个模型用完整样本同图比较。筛选、比较模型、维度与排序写入 URL；名称筛选对应样本，样本会话有“返回性能分析”并恢复筛选及滚动。未知指标保持 `—`，没有完整分母时不展示成功率 |
 | 诊断单选 | [InsightSelect](../packages/dashboard/src/components/InsightSelect.tsx)，性能页使用 | HeroUI Select + FilterSelectPopover 的有标签单选组合；空值由调用者解释，继承公共键盘、焦点、尺寸和滚动约束 |
 | 用户价格 | [ManualPricingEditor](../packages/dashboard/src/components/ManualPricingEditor.tsx)，PricingPage 工具栏及 API 模型行使用 | 行入口预填精确 ID；ComboBox 支持名称/ID 搜索与自定义 ID，复用 FilterComboBoxPopover。USD / 1M 四项输入，留空继承、0 为零价；参考价、当前和修改后基础单价复用 PricingRate，预览遵守价格页 USD/CNY 设置。字段错误关联对应输入；冲突重新读取保留草稿。保存与历史更新分开报告，后台任务失败可单独重试，不重复保存价格；显示有数据的历史日期范围。旧 runtime 保留同步保存契约，失败不伪装成后台任务。完成后焦点回到保存按钮，关闭恢复入口；演示隐藏 |
-| 本地备份 | [LocalBackupPanel](../packages/dashboard/src/components/LocalBackupPanel.tsx)，两端「数据与备份」使用 | 创建/下载、文件校验和恢复到新目录；错误与完成结果靠近操作，恢复不切换当前实例，不覆盖现有目录；大文件受明确上限限制；演示隐藏 |
+| 本地备份 | [LocalBackupPanel](../packages/dashboard/src/components/LocalBackupPanel.tsx)，两端「数据与备份」使用 | 恢复写入新目录。用户可以关闭设置并在同一窗口返回查看进度、错误或结果路径；运行中防止重复恢复。保留文件大小限制，演示隐藏。 |
 | 账号启动与默认账号 | [AccountLaunchControls](../packages/dashboard/src/components/AccountLaunchControls.tsx)，QuotaProfilesManager 的每个账号行与自动换号设置 | 绑定已监测配置目录打开新终端；默认仅影响 Quotern 启动入口。失败就近反馈，自动换号默认关闭，未知身份不允许开启；Desktop 经原有 re-export 共享并登记 CSS `@source` |
 | 账号额度提醒 | [AccountAlertsSettings](../packages/dashboard/src/components/AccountAlertsControl.tsx)，两端「设置 → 订阅」使用 | 按 provider 与已验证匿名身份跨目录共用标准、仅耗尽与重置、自定义、关闭规则；保留规则帮助与原选择，全局开关与目录开关仍生效。Select 使用 FilterSelectPopover，自定义阈值显式保存，失败保留草稿。浏览器端设置与总览共用前台额度轮询，Desktop 复用额度 IPC 推送并登记 CSS `@source` |
 | 实时会话观测 | [AgentActivityPanel](../packages/dashboard/src/components/AgentActivityPanel.tsx)，两端总览按需打开，Desktop 托盘按需展开 | 只展示已安装可选 hooks 的项目、工具、状态与观测时长，不推断任务成功。失败/两分钟无新观测降级旧状态，刷新重试不移除已聚焦按钮；关闭停止轮询，页面隐藏暂停。沿用 Agent 集成的活动开关，安装更新由用户显式执行；Desktop 登记 CSS `@source` |
@@ -159,6 +159,8 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 固定演示关闭统计、成就及图库的定时和 focus/visibility 自动刷新；初次加载、筛选变化、重试和显式同步事件继续读取。两端共用 `packages/dashboard/src/lib/dashboard-refresh.ts` 的 `subscribeAutomaticRefresh` 只管理自动订阅，初载与 `DATA_SYNCED_EVENT` 由调用方保留。Desktop 正常模式保持轮询与原有 IPC 新鲜度探测。
 
+两端从 `components/interaction-motion.css` 读取交互时长。按压反馈 90ms，读数更新 140ms，浮层进入及卡片重新定位 180ms。读数直接呈现实际值，分享切换与拖放在操作当下生效。跟手移动不加过渡，减少动态效果时保留静态状态提示。
+
 演示会话页固定展示筛选后第一页的 12 条主会话；请求前将页码/容量归一化，并 replace 直达或历史恢复的其他页码。分页仅保留第一页及上一/下一页，隐藏容量和跳页控件；下一页通过应用 Toast 说明演示限制，保持列表、URL 和操作焦点。完整匹配计数、筛选、详情与完整 CSV 导出保留；正常浏览器与 Desktop 的完整分页保持原行为。
 
 浏览器初始入口只注册 shell、usage 和 achievement 翻译；设置、价格和分享的四语言文案在功能模块加载时同步注册，必须先于首次渲染。Desktop 保留完整入口注册。浏览器的设置、关于、成就弹层内容，以及两端共享的分享内容经 `components/DeferredContent` 按需下载，失败提供刷新页面操作（浏览器可能缓存失败的模块导入）；成就加载/错误提示由可关闭的轻量 Modal 承载。轻量宿主始终保留打开事件、选中页签与分享快照，不能延迟订阅而丢失第一次点击。分享内容实现为 `ShareActivityModalContent`，宿主 `ShareActivityModal` 保持原入口。演示总览请求最近六条预览，用完整 `sessionCount` 与账单组计数显示跳转入口；完整会话页和 Desktop 正常模式优先读取服务端轻量分页，旧 runtime 的 404 降级为完整快照后本地分页。
@@ -166,11 +168,11 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 | 能力 | 入口与使用点 | 适用边界及共享方式 |
 | --- | --- | --- |
-| 总览 Agent 多选 | [DashboardFilter.ToolChannelSelect](../packages/dashboard/src/components/DashboardFilter.tsx)，总览及 ShareActivityModal 使用 | 空数组表示全部。Desktop 总览/托盘使用自己的 DashboardFilter；共享分享弹窗使用 Dashboard 版本 |
+| 总览 Agent 多选 | [DashboardFilter.ToolChannelSelect](../packages/dashboard/src/components/DashboardFilter.tsx)，总览、托盘及分享使用 | 空数组表示全部。切换时间后保留已选来源，即使该期间没有记录，用户仍可取消选择。两端共享多选控件。 |
 | 热力图 Agent 多选 | [PlatformFilterSelect](../packages/dashboard/src/components/PlatformFilterSelect.tsx)，Dashboard 与 Desktop 总览的 ActivityHeatmap 使用 | 局部选项取自总览 Agent 筛选后的来源。`value` 是具体选中集合，`[]` 表示无结果，全选由 `applyPlatformFilterChange` 折叠成 `null`。Desktop re-export 共享控件并登记 CSS `@source` |
 | 用量日期范围 | [DashboardDateRangePicker](../packages/dashboard/src/components/DashboardDateRangePicker.tsx)，DashboardTimeRangeControl 使用 | 以日历图标打开自定义日期，保留本地化可访问名称、Tooltip 和选中态；已选日期范围显示在时间控件旁。绑定统计时区、DashboardDateRange 和回看天数限制；Desktop 直接 re-export |
 | 时间范围快捷选择 | [DashboardTimeRangeControl](../packages/dashboard/src/components/DashboardTimeRangeControl.tsx)，DashboardFilter 与 SessionsPage 使用 | “今天 / 1D / 7D / 30D / 90D / 日历图标”的共享外观、选中态与日期选择器；调用者负责查询范围。会话页显式选择 1D 后复用滚动时间 hook，切换时间保留列表筛选并重置页码；两端直接引用同一组件，Desktop 登记 CSS `@source` |
-| 初次加载/范围刷新 | [DashboardLoadingSkeleton](../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx)、[DashboardRangeSyncOverlay](../packages/dashboard/src/components/DashboardRangeSyncOverlay.tsx)，DashboardPage 使用 | 骨架匹配当前总览槽位，Desktop 直接引用并登记 CSS `@source`；刷新遮罩需要定位父级，两端各有副本，Desktop 另用于托盘 |
+| 初次加载/范围刷新 | [DashboardLoadingSkeleton](../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx)、[DashboardRangeSyncOverlay](../packages/dashboard/src/components/DashboardRangeSyncOverlay.tsx)，DashboardPage 使用 | 初次读取显示匹配槽位的骨架。刷新保留已读内容，定位父级顶部的细线提示进度并允许继续操作。读取失败就近重试。Desktop 和托盘共享提示组件。 |
 | 来源占比条 | [SourceProgress](../packages/dashboard/src/components/SourceProgress.tsx)，AgentShareCard 使用 | 来源品牌色及百分比语义，两端直接引用同一组件，Desktop 登记 CSS `@source` |
 | 会话预览与归属 | [SessionActivityPanel](../packages/dashboard/src/components/SessionActivityPanel.tsx)，DashboardPage 使用 | 总览预览最近 6 条和用量归属；“查看全部”及关联入口带入当前范围，进入会话页；Desktop 直接 re-export |
 | 会话分页 | [SessionPagination](../packages/dashboard/src/components/SessionPagination.tsx)，SessionBrowser 使用 | 基于 HeroUI Pagination 组合页码、首末页、省略号、上一/下一页，提供跳页与 12/24/48 每页条数；页码、条数保存在 URL，筛选/条数改变重置页码，服务端夹回越界页后 replace URL。摘要区明确计数为主会话，匹配总会话数包含子项；翻页滚到结果顶部但保留操作焦点。加载反馈与失败反馈分开，失败保留旧结果并允许返回其他页。Desktop 直接引用并登记 CSS `@source` |

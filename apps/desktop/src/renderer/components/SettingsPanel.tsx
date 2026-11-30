@@ -515,6 +515,7 @@ function AutoUpdateSettings() {
   const [state, setState] = useState<AutoUpdateState | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [installPending, setInstallPending] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -534,7 +535,7 @@ function AutoUpdateSettings() {
         }
       })
       .catch((reason) => {
-        if (!cancelled) {
+        if (!cancelled && !receivedEvent) {
           console.error('[quotern-desktop] failed to read update state:', reason);
           setActionError('settings.update.readFailed');
         }
@@ -543,7 +544,7 @@ function AutoUpdateSettings() {
       cancelled = true;
       unsubscribe();
     };
-  }, []);
+  }, [readAttempt]);
 
   const check = async () => {
     setActionError(null);
@@ -588,7 +589,7 @@ function AutoUpdateSettings() {
     status === 'downloading' ||
     status === 'downloaded' ||
     status === 'installing';
-  const messageKey = !state ? 'settings.update.loading'
+  const messageKey = !state ? (actionError ? null : 'settings.update.loading')
     : status === 'manual' ? 'desktop.update.manualHint'
     : status === 'unsupported' ? 'settings.update.unsupported'
     : status === 'checking' ? 'settings.update.checking'
@@ -615,7 +616,17 @@ function AutoUpdateSettings() {
         <div className="flex w-full items-center justify-between gap-4">
           <Card.Title>{t('settings.update.title')}</Card.Title>
           <div className="flex shrink-0 items-center gap-2">
-            {status !== 'manual' && <Button
+            {!state && actionError ? <Button
+              className="shrink-0"
+              onPress={() => {
+                setActionError(null);
+                setReadAttempt((attempt) => attempt + 1);
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {t('settings.update.retry')}
+            </Button> : status !== 'manual' && <Button
               className="shrink-0"
               isDisabled={!state || status === 'unsupported' || busy || installPending}
               isPending={status === 'checking'}

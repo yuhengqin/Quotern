@@ -20,6 +20,7 @@ export function useQuotaLayoutDrag(id: string, editor: QuotaLayoutEditor) {
     const start = { x: event.clientX, y: event.clientY }, rect = item.getBoundingClientRect();
     const grab = { x: start.x - rect.left, y: start.y - rect.top };
     let point = start, active = false, frame = 0, lastFrame = 0, target: QuotaDropTarget | null = null;
+    let needsUpdate = false;
     let scroller: HTMLElement = item.parentElement!;
     while (scroller.parentElement && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
     editor.dragOwner.current = id;
@@ -39,8 +40,14 @@ export function useQuotaLayoutDrag(id: string, editor: QuotaLayoutEditor) {
       const edge = Math.min(48, (bounds.bottom - bounds.top) / 3);
       const speed = point.y < bounds.top + edge ? -Math.min(1, (bounds.top + edge - point.y) / edge)
         : point.y > bounds.bottom - edge ? Math.min(1, (point.y - bounds.bottom + edge) / edge) : 0;
-      if (speed) { scroller.scrollTop += speed * Math.min(32, at - (lastFrame || at)) * 0.5; update(); }
-      lastFrame = at; frame = requestAnimationFrame(scroll);
+      const previousTop = scroller.scrollTop;
+      if (speed) scroller.scrollTop += speed * Math.min(32, at - (lastFrame || at)) * 0.5;
+      if (needsUpdate || previousTop !== scroller.scrollTop) {
+        needsUpdate = false;
+        update();
+      }
+      lastFrame = at;
+      if (item.isConnected && active) frame = requestAnimationFrame(scroll);
     };
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
@@ -51,7 +58,7 @@ export function useQuotaLayoutDrag(id: string, editor: QuotaLayoutEditor) {
         active = true; handle.setPointerCapture(pointer); handleRef.current?.focus({ preventScroll: true });
         document.documentElement.setAttribute('data-quota-dragging', ''); frame = requestAnimationFrame(scroll);
       }
-      update();
+      needsUpdate = true;
     };
     const cleanup = () => {
       cancelAnimationFrame(frame);
@@ -64,6 +71,10 @@ export function useQuotaLayoutDrag(id: string, editor: QuotaLayoutEditor) {
     };
     const up = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
+      if (active) {
+        point = { x: next.clientX, y: next.clientY };
+        update();
+      }
       const destination = target;
       cleanup();
       if (active && destination) latest.current.move(id, destination.id, destination.placement);

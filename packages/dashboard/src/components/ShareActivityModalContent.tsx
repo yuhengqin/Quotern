@@ -32,7 +32,6 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
   const [aspect, setAspect] = useState<ShareAspect>(DEFAULT_SHARE_ASPECT);
   const [userName, setUserName] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [selectionRevision, setSelectionRevision] = useState(0);
   const variants = useMemo<ShareCardVariant[]>(() => [...SHARE_CARD_VARIANTS.map((variant) => ({ ...variant, label: t(`share.variant.${variant.id}`) })), ...(backgrounds.ready ? backgrounds.items : []).map((item) => ({
     id: item.id, label: item.name, color: '#100b35', theme: 'custom' as const, backgroundImage: item.image,
   }))], [backgrounds.items, backgrounds.ready, locale, t]);
@@ -41,7 +40,6 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
   const currentVariant = getShareCardVariant(currentIndex, variants);
   const selectVariant = (index: number) => {
     setDeletingId(null);
-    setSelectionRevision((revision) => revision + 1);
     if (index < SHARE_CARD_VARIANTS.length) {
       backgrounds.select(null);
       onActiveIndexChange(index);
@@ -148,9 +146,9 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
         <ShareBackgroundPicker library={backgrounds} selectedVariant={currentVariant}
           deletingId={deletingId} onCancelDelete={() => setDeletingId(null)}>
           {(onUpload, onAdjust) => <div className="relative w-full" aria-busy={loading}>
-            <ShareCardCarousel activeIndex={currentIndex} selectionRevision={selectionRevision} onActiveIndexChange={selectVariant} variants={variants} disabled={backgrounds.loading || backgrounds.busy}
+            <ShareCardCarousel activeIndex={currentIndex} onActiveIndexChange={selectVariant} variants={variants} disabled={backgrounds.loading || backgrounds.busy}
               aspect={aspect} costEvidence={costEvidence} userName={userName}
-              onAddBackground={onUpload} addBackgroundDisabled={!backgrounds.ready || backgrounds.readOnly}
+              onAddBackground={backgrounds.readOnly ? undefined : onUpload} addBackgroundDisabled={!backgrounds.ready}
               onAdjustBackground={onAdjust} onDeleteBackground={() => setDeletingId(currentVariant.id)}
               replaceBackground={backgrounds.items.length >= MAX_SHARE_BACKGROUNDS}
               rangeLabel={rangeLabel} reservedHeight={390} summary={preview?.summary ?? null}

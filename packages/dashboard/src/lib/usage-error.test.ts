@@ -2,9 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerMessages } from 'quotern-i18n';
 import { usageMessages } from '../i18n/usage-messages.ts';
-import { usageErrorDescription, usageErrorTitle } from './usage-error.ts';
+import { dashboardReadingFeedback, EMPTY_USAGE_MESSAGE, usageErrorDescription, usageErrorTitle } from './usage-error.ts';
 
 registerMessages(usageMessages);
+
+test('the selected source owns its metrics and retry targets only failed readings', () => {
+  let baseRetries = 0, trendRetries = 0;
+  const base = { error: 'offline', hasReading: false, reload: () => baseRetries++ };
+  const filtered = { error: null, data: [], retry: () => trendRetries++ };
+  const baseFailure = dashboardReadingFeedback(base, filtered);
+  assert.equal(baseFailure.metricsUnavailable, false);
+  assert.equal(baseFailure.stale, false);
+  baseFailure.retry();
+  assert.deepEqual([baseRetries, trendRetries], [1, 0]);
+  const staleTrend = dashboardReadingFeedback({ ...base, error: EMPTY_USAGE_MESSAGE }, { ...filtered, error: 'trend failed' });
+  assert.equal(staleTrend.message, 'trend failed');
+  assert.equal(staleTrend.stale, true);
+  staleTrend.retry();
+  assert.deepEqual([baseRetries, trendRetries], [1, 1]);
+  assert.equal(dashboardReadingFeedback(base, null).metricsUnavailable, true);
+  assert.equal(dashboardReadingFeedback({ ...base, error: EMPTY_USAGE_MESSAGE, hasReading: true }, null).metricsUnavailable, false);
+});
 
 test('range failures show actionable Chinese messages instead of internal codes', () => {
   assert.equal(usageErrorDescription('INVALID_RANGE_DAYS'), '所选时间范围无法加载，请重新选择日期或重启 Quotern 后重试。');

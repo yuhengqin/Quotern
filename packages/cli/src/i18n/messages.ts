@@ -80,6 +80,7 @@ const entries: Record<string, [string, string, string, string]> = {
   'status.cursor': ['Cursor: 轮询模式（无 Hook）', 'Cursor: polling (no Hook)', 'Cursor: ポーリング（Hook なし）', 'Cursor: 폴링 (Hook 없음)'],
   'stop.observer': ['观察面板已停止', 'Observer dashboard stopped', '閲覧用ダッシュボードを停止しました', '조회 대시보드를 중지했습니다'],
   'stop.service': ['服务已停止', 'Service stopped', 'サービスを停止しました', '서비스를 중지했습니다'],
+  'stop.guidance': ['前台运行时，请在运行终端按 Ctrl+C 停止；服务方式运行时，请使用 quotern service stop。', 'To stop a foreground instance, press Ctrl+C in the terminal running it. For a service, use quotern service stop.', '前面で実行中の場合は、実行中の端末で Ctrl+C を押して停止してください。サービスの場合は quotern service stop を使用してください。', '전경에서 실행 중이면 실행 중인 터미널에서 Ctrl+C를 눌러 중지하세요. 서비스로 실행 중이면 quotern service stop을 사용하세요.'],
   'service.isolated': ['隔离开发模式禁止操作系统级 quotern service；使用 pnpm dev:cli，并通过所属会话退出', 'System-level quotern service is disabled in isolated development mode. Use pnpm dev:cli and stop its own session.', '隔離開発モードではシステムの quotern service は操作できません。pnpm dev:cli を使い、そのセッションから終了してください。', '격리 개발 모드에서는 시스템 수준의 quotern service를 사용할 수 없습니다. pnpm dev:cli를 사용하고 해당 세션에서 종료하세요.'],
   'service.platform': ['quotern service 仅支持 macOS、Windows 与 Linux（当前: {{platform}}）', 'quotern service supports macOS, Windows and Linux only (current: {{platform}})', 'quotern service は macOS、Windows、Linux のみ対応します（現在: {{platform}}）', 'quotern service는 macOS, Windows, Linux만 지원합니다 (현재: {{platform}})'],
   'service.autostartFailed': ['⚠️ 开机自启注册失败。', '⚠️ Could not register login startup.', '⚠️ ログイン時の自動起動を登録できませんでした。', '⚠️ 로그인 시 자동 시작을 등록하지 못했습니다.'],
@@ -207,7 +208,7 @@ const entries: Record<string, [string, string, string, string]> = {
 
 Commands:
   start                 前台启动本地面板与同步（默认；桌面已运行时为观察模式）
-  stop                  停止当前进程内的服务
+  stop                  显示停止方法：前台在运行终端按 Ctrl+C；服务用 quotern service stop
   status                查看 CLI / 面板当前启动状态
   sync                  手动同步本地用量数据
   usage [summary|overview|daily|weekly|monthly|models|projects]
@@ -256,7 +257,7 @@ Examples:
 
 Commands:
   start                 Start the local dashboard and sync in the foreground (default; observer mode if Desktop is running)
-  stop                  Stop the service in this process
+  stop                  Show stop instructions: Ctrl+C in the running terminal; quotern service stop for a service
   status                Show current CLI and dashboard status
   sync                  Sync local usage data manually
   usage [summary|overview|daily|weekly|monthly|models|projects]
@@ -305,7 +306,7 @@ Examples:
 
 コマンド:
   start                 ローカルダッシュボードと同期を前面で開始（既定。Desktop 実行中は閲覧モード）
-  stop                  このプロセス内のサービスを停止
+  stop                  停止方法を表示: 実行中の端末で Ctrl+C、サービスは quotern service stop
   status                CLI とダッシュボードの状態を表示
   sync                  ローカル使用量を手動で同期
   usage [summary|overview|daily|weekly|monthly|models|projects]
@@ -354,7 +355,7 @@ Examples:
 
 명령:
   start                 로컬 대시보드와 동기화를 전경에서 시작 (기본값, Desktop 실행 중에는 조회 모드)
-  stop                  이 프로세스의 서비스를 중지
+  stop                  중지 방법 표시: 실행 중인 터미널에서 Ctrl+C, 서비스는 quotern service stop
   status                CLI 및 대시보드 상태 표시
   sync                  로컬 사용량을 수동 동기화
   usage [summary|overview|daily|weekly|monthly|models|projects]

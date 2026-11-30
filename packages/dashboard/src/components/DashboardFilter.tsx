@@ -55,7 +55,7 @@ export function DashboardFilter({
 
       {/* Reserve the Agent slot so time controls stay stable as data changes. */}
       <div className="flex min-h-8 min-w-0 shrink-0 items-center">
-        {availableTools.length > 0 ? (
+        {availableTools.length > 0 || selectedTools.length > 0 ? (
           <ToolChannelSelect
             selectedTools={selectedTools}
             tools={availableTools}
@@ -87,12 +87,11 @@ export function ToolChannelSelect({
   onChange: (sources: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const availableSources = useMemo(
-    () => new Set(tools.map((tool) => tool.source)),
-    [tools],
+  const sources = useMemo(
+    () => [...new Set([...tools.map((tool) => tool.source), ...selectedTools])],
+    [tools, selectedTools],
   );
-  const value = selectedTools.filter((source) => availableSources.has(source));
-  const hasSelection = value.length > 0;
+  const hasSelection = selectedTools.length > 0;
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -101,7 +100,7 @@ export function ToolChannelSelect({
         aria-label={ariaLabel ?? t('usage.filter.agent')}
         className="w-fit max-w-52 text-xs"
         selectionMode="multiple"
-        value={value}
+        value={selectedTools}
         variant="secondary"
         onChange={(keys) => {
           const next = Array.isArray(keys)
@@ -109,7 +108,7 @@ export function ToolChannelSelect({
             : keys == null
               ? []
               : [String(keys)];
-          onChange(next.filter((source) => availableSources.has(source)));
+          onChange(next.filter((source) => sources.includes(source)));
         }}
       >
         <Label className="sr-only">Agent</Label>
@@ -120,18 +119,15 @@ export function ToolChannelSelect({
           }`}
         >
           <Select.Value className="min-w-0 max-w-40 !text-xs !leading-4">
-            {({ state }) => {
-              const selected = state.selectedItems
-                .map((item) => tools.find((tool) => tool.source === item.key))
-                .filter((tool): tool is Pick<DashboardToolUsageRow, 'source'> => Boolean(tool));
-              if (selected.length === 0) return t('usage.filter.allAgents');
-              if (selected.length > 1) return t('usage.filter.selectedAgents', { count: selected.length });
+            {() => {
+              if (selectedTools.length === 0) return t('usage.filter.allAgents');
+              if (selectedTools.length > 1) return t('usage.filter.selectedAgents', { count: selectedTools.length });
 
-              const [tool] = selected;
-              return tool ? (
+              const [source] = selectedTools;
+              return source ? (
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <ProviderIcon provider={tool.source} size={18} />
-                  <span className="truncate">{sourceLabel(tool.source)}</span>
+                  <ProviderIcon provider={source} size={18} />
+                  <span className="truncate">{sourceLabel(source)}</span>
                 </span>
               ) : t('usage.filter.allAgents');
             }}
@@ -143,18 +139,18 @@ export function ToolChannelSelect({
           placement="bottom start"
         >
           <ListBox aria-label={t('usage.filter.agentList')} selectionMode="multiple">
-            {tools.map((tool) => (
+            {sources.map((source) => (
               <ListBox.Item
                 className="py-1 rounded-lg px-1.5 text-xs gap-2!"
-                id={tool.source}
-                key={tool.source}
-                textValue={sourceLabel(tool.source)}
+                id={source}
+                key={source}
+                textValue={sourceLabel(source)}
               >
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-md ">
-                  <ProviderIcon provider={tool.source} size={18} />
+                  <ProviderIcon provider={source} size={18} />
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium">
-                  {sourceLabel(tool.source)}
+                  {sourceLabel(source)}
                 </span>
                 <ListBox.ItemIndicator />
               </ListBox.Item>

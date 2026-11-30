@@ -602,7 +602,8 @@ async function main(): Promise<void> {
         await cmdDoctor(port);
         break;
       case 'stop':
-        await cmdStop();
+        console.error(t('stop.guidance'));
+        process.exitCode = 1;
         break;
       case 'service':
         await cmdService(serviceAction, daysAgo, { port, host });

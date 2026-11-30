@@ -1,7 +1,23 @@
 import { translate, type SupportedLocale } from 'quotern-i18n';
 
-const EMPTY_USAGE_MESSAGE = '当前时间范围暂无用量记录';
+export const EMPTY_USAGE_MESSAGE = '当前时间范围暂无用量记录';
 const RUNTIME_RECOVERING_MESSAGE = '本地服务正在恢复，请稍候';
+
+export function dashboardReadingFeedback(
+  base: { error: string | null; hasReading: boolean; reload: () => void },
+  filtered: { error: string | null; data: unknown; retry: () => void } | null,
+) {
+  const baseFailed = Boolean(base.error && base.error !== EMPTY_USAGE_MESSAGE);
+  return {
+    message: baseFailed ? base.error : filtered?.error ?? base.error,
+    stale: (baseFailed && base.hasReading) || Boolean(filtered?.error && filtered.data),
+    metricsUnavailable: filtered ? !filtered.data && Boolean(filtered.error) : baseFailed && !base.hasReading,
+    retry() {
+      if (baseFailed) base.reload();
+      if (filtered?.error) filtered.retry();
+    },
+  };
+}
 
 /** Keep transport error codes in diagnostics, not in user-facing feedback. */
 export function usageErrorDescription(message: string, locale: SupportedLocale = 'zh-CN'): string {

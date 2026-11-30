@@ -69,10 +69,12 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const comparisonLimitToast = useRef<string | null>(null);
   const [catalog, setCatalog] = useState<PricingCatalogResponse | null>(null);
   const [usage, setUsage] = useState<ModelBreakdownRow[]>([]);
+  const [hasUsageReading, setHasUsageReading] = useState(false);
   const [usageStatus, setUsageStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [usageRetry, setUsageRetry] = useState(0);
   const [editingModel, setEditingModel] = useState<string | null>(null);
   const editorTrigger = useRef<HTMLButtonElement>(null), editorReturn = useRef<HTMLElement | null>(null);
   const editModel = (id: string) => { editorReturn.current = document.activeElement as HTMLElement | null; setEditingModel(id); };
@@ -116,14 +118,14 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
     const refresh = () => {
       const current = ++sequence;
       void loadUsage(30).then(data => {
-        if (!cancelled && current === sequence) { setUsage(data.models); setUsageStatus('ready'); }
+        if (!cancelled && current === sequence) { setUsage(data.models); setHasUsageReading(true); setUsageStatus('ready'); }
       }).catch(() => {
-        if (!cancelled && current === sequence) { setUsage([]); setUsageStatus('error'); }
+        if (!cancelled && current === sequence) setUsageStatus('error');
       });
     };
     refresh(); window.addEventListener(DATA_SYNCED_EVENT, refresh);
     return () => { cancelled = true; window.removeEventListener(DATA_SYNCED_EVENT, refresh); };
-  }, [loadUsage, retry]);
+  }, [loadUsage, usageRetry]);
 
   const directModels = useMemo(() => addPricingUsage(filterDirectPricingCatalog(catalog?.models ?? []), usage, catalog?.matching), [catalog, usage]);
   const hasUsage = directModels.some(row => (row.usageTokens ?? 0) > 0);
@@ -188,7 +190,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
           <FilterSelectPopover><ListBox aria-label={t('pricing.filters.currencyOptions')}><ListBox.Item id="USD" textValue="USD">{t('pricing.filters.usd')}<ListBox.ItemIndicator /></ListBox.Item><ListBox.Item id="CNY" textValue="CNY">{t('pricing.filters.cny')}<ListBox.ItemIndicator /></ListBox.Item></ListBox></FilterSelectPopover>
         </Select>
         <PricingSortSelect value={sort} onChange={setSort} />
-        <Button aria-pressed={usedOnly} isDisabled={usageStatus !== 'ready'} onPress={() => setUsedOnly(value => !value)} size="sm" variant={usedOnly ? 'secondary' : 'tertiary'} className={`!h-8 !min-h-8 shrink-0 !gap-1 !px-3 !text-xs ${usedOnly ? 'text-accent' : ''}`}>
+        <Button aria-pressed={usedOnly} isDisabled={!usedOnly && usageStatus !== 'ready'} onPress={() => setUsedOnly(value => !value)} size="sm" variant={usedOnly ? 'secondary' : 'tertiary'} className={`!h-8 !min-h-8 shrink-0 !gap-1 !px-3 !text-xs ${usedOnly ? 'text-accent' : ''}`}>
           {usedOnly && <Check className="size-3" aria-hidden />}{t('pricing.filters.used')}
         </Button>
         <PricingMoreFilters filters={advancedFilters} onChange={setAdvancedFilters} currency={currency} exchangeRate={exchangeRate} exchangeStatus={exchangeStatus} onManualRate={setManualExchangeRate} onRefreshRate={() => { void refreshExchangeRate(); }} />
@@ -226,8 +228,9 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
           </HelpPopover>
         </span>
         {sessionFilter.unmatched.length > 0 && <span className="inline-flex items-center gap-1">{t('usage.detail.unmatchedModels', { count: sessionFilter.unmatched.length })}<HelpPopover title={t('usage.detail.sessionModels')} showTitle><p>{t('usage.detail.unmatchedNote')}</p><ul className="space-y-1">{sessionFilter.unmatched.map(item => <li key={JSON.stringify(item)} className="break-all">{item.model} · {item.source}</li>)}</ul></HelpPopover></span>}
-        {sort.column === 'usage' && (!hasUsage || usageStatus !== 'ready') && <span>{t(usageStatus === 'loading' ? 'pricing.summary.usageLoadingSort' : usageStatus === 'error' ? 'pricing.summary.usageErrorSort' : 'pricing.summary.noUsageSort')}</span>}
+        {sort.column === 'usage' && (!hasUsage || usageStatus !== 'ready') && <span>{t(usageStatus === 'loading' ? hasUsageReading && hasUsage ? 'pricing.summary.usageLoading' : 'pricing.summary.usageLoadingSort' : usageStatus === 'error' ? hasUsageReading && hasUsage ? 'pricing.summary.usageError' : 'pricing.summary.usageErrorSort' : 'pricing.summary.noUsageSort')}</span>}
         {usageStatus !== 'ready' && sort.column !== 'usage' && <span>{t(usageStatus === 'error' ? 'pricing.summary.usageError' : 'pricing.summary.usageLoading')}</span>}
+        {usageStatus === 'error' && <>{hasUsageReading && <span>{t('usage.activity.staleReading')}</span>}<Button size="sm" variant="secondary" onPress={() => setUsageRetry(value => value + 1)}>{t('pricing.retry')}</Button></>}
       </div>}
       {estimateEnabled && <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] text-muted" aria-label={t('pricing.calculator.settings')}>
         <span><PricingScenarioSummary scenario={scenario} withPrefix /></span><Button size="sm" variant="ghost" isIconOnly aria-label={t('pricing.calculator.close')} className="!size-6 !min-h-6 !min-w-6 !p-0" onPress={() => setEstimateEnabled(false)}><Xmark className="size-3" /></Button>
@@ -239,8 +242,8 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
       {loading ? <div aria-label={t('pricing.loading')} className="min-h-0 flex-1 space-y-3 overflow-hidden">{Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}</div>
         : error ? <div className="flex flex-1 flex-col items-center justify-center gap-4"><StatusBanner tone="error" title={t('pricing.loadError')} /><Button variant="outline" onPress={() => setRetry(value => value + 1)}>{t('pricing.retry')}</Button></div>
           : <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
-            <div role="group" aria-label={t('pricing.compare.operations')} className={`flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 rounded-xl border px-2 py-1 ${selectedGroups.length ? 'border-accent/20 bg-accent-soft/30' : 'border-border/60 bg-surface-secondary/40'}`}>
-              <div role="status" aria-atomic="true" className={selectedGroups.length ? 'shrink-0 text-xs font-medium tabular-nums' : 'sr-only'}>
+            {selectedGroups.length > 0 && <div role="group" aria-label={t('pricing.compare.operations')} className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 rounded-xl border border-accent/20 bg-accent-soft/30 px-2 py-1">
+              <div role="status" aria-atomic="true" className="shrink-0 text-xs font-medium tabular-nums">
                 <span aria-hidden="true">{selectedGroups.length} / {MAX_COMPARISON_MODELS}</span>
                 <span className="sr-only">{t('pricing.compare.selectedCount', { count: selectedGroups.length, max: MAX_COMPARISON_MODELS })}</span>
               </div>
@@ -253,7 +256,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
                 <Columns2 className="size-3.5" aria-hidden />
                 {canCompare ? t('pricing.compare.start') : t('pricing.compare.minimum', { count: MIN_COMPARISON_MODELS })}
               </Button>
-            </div>
+            </div>}
             <PricingList key={`${providerFilters.join(',')}:${debouncedQuery}:${sortKey}:${JSON.stringify(advancedFilters)}:${usedOnly}`} groups={groups} sort={sort} hasUsage={hasUsage} onSortChange={setSort} currency={currency} exchangeRate={exchangeRate?.rate ?? null} query={debouncedQuery} selected={selected} onCompare={toggleComparison} onEdit={isDemoMode() ? undefined : editModel} scenario={estimateEnabled ? scenario : null} />
           </div>}
       {comparisonOpen && canCompare && <PricingComparison groups={selectedGroups} initialChannels={selectedChannels} onClose={() => setComparisonOpen(false)} scenario={scenario} onScenarioChange={value => { setScenario(value); setEstimateEnabled(true); }} currency={currency} exchangeRate={exchangeRate?.rate ?? null} usageStatus={usageStatus} />}

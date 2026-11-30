@@ -150,9 +150,9 @@ function HeatmapTooltipContent({
 
       {isLoading ? (
         <div aria-label={t('usage.heatmap.loadingModels')} className="grid gap-2 pt-0.5">
-          <span className="h-2.5 w-14 animate-pulse rounded bg-surface-secondary" />
-          <span className="h-3 w-full animate-pulse rounded bg-surface-secondary" />
-          <span className="h-1 w-full animate-pulse rounded bg-surface-secondary" />
+          <span className="h-2.5 w-14 motion-safe:animate-pulse rounded bg-surface-secondary" />
+          <span className="h-3 w-full motion-safe:animate-pulse rounded bg-surface-secondary" />
+          <span className="h-1 w-full motion-safe:animate-pulse rounded bg-surface-secondary" />
         </div>
       ) : shown.length > 0 ? (
         <div className="grid gap-2">
@@ -282,8 +282,8 @@ const HeatmapCellsGrid = memo(function HeatmapCellsGrid({
               aria-pressed={onSelectDate ? isSelected : undefined}
               className={
                 isSelected
-                  ? 'block cursor-pointer rounded-[3px] ring-1 ring-accent transition-[transform,background-color] duration-100 hover:scale-110'
-                  : 'block cursor-pointer rounded-[3px] transition-[transform,background-color] duration-100 hover:scale-110'
+                  ? 'block cursor-pointer rounded-[3px] ring-1 ring-accent transition-[transform,background-color] duration-100 motion-safe:hover:scale-110'
+                  : 'block cursor-pointer rounded-[3px] transition-[transform,background-color] duration-100 motion-safe:hover:scale-110'
               }
               data-day-index={di}
               data-day={cell.day}

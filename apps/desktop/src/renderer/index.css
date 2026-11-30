@@ -6,6 +6,7 @@
 @source "../../../../packages/dashboard/src/components/PerformanceTrend.tsx";
 @source "../../../../packages/dashboard/src/components/ChartPrimitives.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardMetricCards.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardMetricTabs.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardSessionCards.tsx";
 @source "../../../../packages/dashboard/src/components/SourceProgress.tsx";
@@ -13,6 +14,8 @@
 @import "@heroui/styles";
 @import "../../../../packages/dashboard/src/components/app-toast.css";
 @import "../../../../packages/dashboard/src/components/help-overlays.css";
+@import "../../../../packages/dashboard/src/components/interaction-motion.css";
+@source "../../../../packages/dashboard/src/components/DashboardFilter.tsx";
 @source "../../../../packages/dashboard/src/components/Tooltip.tsx";
 @source "../../../../packages/dashboard/src/components/ThemePreferenceControl.tsx";
 @source "../../../../packages/dashboard/src/components/chrome-action-styles.ts";
@@ -181,34 +184,6 @@
 @theme inline {
   --font-sans: var(--font-dashboard-sans);
   --font-mono: var(--font-dashboard-mono);
-}
-
-::view-transition-old(root) {
-  animation: none;
-  z-index: 1;
-}
-
-::view-transition-new(root) {
-  animation: theme-curtain-reveal 300ms cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 2;
-}
-
-@keyframes theme-curtain-reveal {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
-    animation: none;
-  }
-
 }
 
 @layer base {

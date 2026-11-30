@@ -277,6 +277,7 @@ export function useDashboardData(
   const cachedView = rangeCacheRef.current.get(cacheKey);
   return {
     ...state,
+    hasReading: Boolean(cachedView),
     ...(cachedView ? { data: cachedView.data, source: cachedView.source, error: lastRequestedScopeRef.current === scopeKey ? state.error : cachedView.error, loading: false } : {}),
     loading: enabled ? (cachedView ? false : state.loading) : false,
     refreshing: !enabled || cachedView ? false : state.refreshing || rangeChanged,

@@ -44,7 +44,7 @@ quotern start                  # 或直接 quotern
 |------|------|
 | `quotern service <action>` | **推荐** 后台服务与开机自启；`action`: `start` \| `stop` \| `status` |
 | `quotern` / `quotern start` | 前台启动本地面板与同步 |
-| `quotern stop` | 停止当前进程内的前台服务 |
+| `quotern stop` | 显示停止方法；前台运行时在运行终端按 `Ctrl+C`，服务方式运行时使用 `quotern service stop` |
 | `quotern status` | 查看 CLI / 面板当前状态 |
 | `quotern sync` | 手动同步本地用量数据 |
 | `quotern doctor` | 检查运行环境、本地数据源及服务状态 |

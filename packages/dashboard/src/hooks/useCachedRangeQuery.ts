@@ -10,6 +10,9 @@ export function useCachedRangeQuery<T>(cacheKey: string, requestKey: string, loa
   const token = useMemo(() => ({ requestKey, snapshot }), [requestKey, snapshot]);
   const getSnapshot = useCallback(() => cache.getSnapshot(cacheKey), [cache, cacheKey]);
   const state = useSyncExternalStore(cache.subscribe, getSnapshot, getSnapshot);
+  const retry = useCallback(() => {
+    if (enabled) void cache.refresh(cacheKey, token, load, true);
+  }, [cache, cacheKey, token, load, enabled]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -30,5 +33,5 @@ export function useCachedRangeQuery<T>(cacheKey: string, requestKey: string, loa
     };
   }, [cache, cacheKey, token, load, enabled]);
 
-  return state;
+  return { ...state, retry };
 }

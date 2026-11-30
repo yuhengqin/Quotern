@@ -28,7 +28,6 @@ import { DailyUsageTrendCard } from '@/components/DailyUsageTrendCard';
 import { SubscriptionUsageGrid } from '@/components/SubscriptionUsageGrid';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Tooltip } from '@/components/Tooltip';
-import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useCostExplanation } from '../../../../../packages/dashboard/src/hooks/useCostExplanation';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -38,6 +37,7 @@ import { formatTokens, formatUsd } from '../../../../../packages/dashboard/src/l
 import { scheduleAfterPaint } from '../../../../../packages/dashboard/src/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { localDateNow } from '@/lib/stats-timezone';
+import { dashboardReadingFeedback, EMPTY_USAGE_MESSAGE, usageErrorDescription } from '@/lib/usage-error';
 import { sourceColor, sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import {
   buildVisibleMetricTrends,
@@ -93,7 +93,7 @@ export function TrayPopoverView() {
   const hasUsage = Object.entries(visibility).some(
     ([id, enabled]) => id !== 'subscriptions' && id !== 'activity' && enabled,
   );
-  const { data, error, loading, refreshing, reload } = useDashboardData(
+  const { data, error, hasReading, loading, refreshing, reload } = useDashboardData(
     rangeDays,
     null,
     null,
@@ -186,14 +186,6 @@ export function TrayPopoverView() {
     () => toolModelUsage.filter((row) => row.tokens > 0),
     [toolModelUsage],
   );
-
-  useEffect(() => {
-    const availableSources = new Set(availableTools.map((tool) => tool.source));
-    setSelectedTools((current) => {
-      const next = current.filter((source) => availableSources.has(source));
-      return next.length === current.length ? current : next;
-    });
-  }, [availableTools]);
 
   const maxHourlyHour = useMemo(
     () => (todayHourlyUsage.length > 0 ? Math.max(...todayHourlyUsage.map((row) => row.hour)) : undefined),
@@ -308,7 +300,8 @@ export function TrayPopoverView() {
     : unfilteredMetricTrends;
   const effectiveLoading = hasUsage && (loading || (selectedTools.length > 0 && filteredTrend.loading && !filteredTrend.data));
   const effectiveRefreshing = hasUsage && (refreshing || (selectedTools.length > 0 && filteredTrend.loading));
-  const effectiveError = error ?? (hasUsage && selectedTools.length > 0 ? filteredTrend.error : null);
+  const feedback = dashboardReadingFeedback({ error, hasReading, reload }, hasUsage && selectedTools.length > 0 ? filteredTrend : null);
+  const effectiveError = feedback.message;
 
   /** Keep the native tray window fitted to the rendered header and content. */
   useEffect(() => {
@@ -628,7 +621,7 @@ export function TrayPopoverView() {
               </Tabs>
 
               <div className="flex min-h-8 min-w-0 shrink-0 items-center">
-                {availableTools.length > 0 ? (
+                {availableTools.length > 0 || selectedTools.length > 0 ? (
                   <ToolChannelSelect
                     selectedTools={selectedTools}
                     tools={availableTools}
@@ -640,6 +633,11 @@ export function TrayPopoverView() {
           )}
 
           <div>
+            {hasUsage && !effectiveLoading && effectiveError && <div role="status" className="grid justify-items-start gap-1 px-2 py-2 text-xs text-muted">
+              <p>{usageErrorDescription(effectiveError, locale)}</p>
+              {feedback.stale && <p>{t('usage.activity.staleReading')}</p>}
+              {effectiveError !== EMPTY_USAGE_MESSAGE && <Button size="sm" variant="secondary" onPress={feedback.retry}>{t('usage.detail.retry')}</Button>}
+            </div>}
             {!hasUsage ? (
               !visibility.subscriptions && !visibility.activity ? (
                 <div className="py-4 text-center text-xs text-muted">
@@ -655,14 +653,10 @@ export function TrayPopoverView() {
               ) : null
             ) : effectiveLoading ? (
               <div className="relative isolate">
-                <DashboardRangeSyncOverlay visible />
+                <span role="status" className="sr-only">{t('usage.page.loading')}</span>
                 <TrayLoadingSkeleton visibility={visibility} />
               </div>
-            ) : effectiveError ? (
-              <div className="flex items-center justify-center px-2 py-6 text-center text-xs text-muted">
-                {effectiveError}
-              </div>
-            ) : (
+            ) : feedback.metricsUnavailable || effectiveError === EMPTY_USAGE_MESSAGE ? null : (
               <div className="relative isolate grid gap-3.5">
                 <DashboardRangeSyncOverlay visible={effectiveRefreshing} />
                 {metrics.some((metric) => visibility[metric.id]) && (
@@ -707,7 +701,7 @@ export function TrayPopoverView() {
                                   {t('usage.common.unknown')}
                                 </div>
                               ) : (
-                                <AnimatedMetricValue
+                                <MetricValue
                                   ariaLabel={metric.ariaLabel}
                                   exactFormat={metric.exactFormat}
                                   format={metric.format}
@@ -924,7 +918,7 @@ function MetricTrend({
   );
 }
 
-function AnimatedMetricValue({
+function MetricValue({
   ariaLabel,
   exactFormat,
   format,
@@ -937,7 +931,7 @@ function AnimatedMetricValue({
   label: string;
   value: number;
 }) {
-  const animatedValue = useAnimatedNumber(value);
+  const formattedValue = format(value);
   const fullLabel = ariaLabel ?? `${label} ${exactFormat(value)}`;
 
   return (
@@ -946,7 +940,7 @@ function AnimatedMetricValue({
       className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums"
       title={fullLabel}
     >
-      {format(animatedValue)}
+      <span key={formattedValue} className="metric-reading">{formattedValue}</span>
     </span>
   );
 }

@@ -46,13 +46,13 @@ type SessionUsage = Pick<SessionActivitySnapshot, 'totalTokens' | 'otherTokens' 
 
 export function SessionActivityPanel(props: { days: number; selectedDate: string | null; dateRange: DashboardDateRange | null; sources: readonly string[]; enabled: boolean }) {
   const { t } = useTranslation();
-  const { data, error, scopeKey } = useSessionActivity(props.days, props.selectedDate, props.dateRange, props.sources, props.enabled, undefined, true);
+  const { data, error, retry, scopeKey } = useSessionActivity(props.days, props.selectedDate, props.dateRange, props.sources, props.enabled, undefined, true);
   if (!isCliBackend()) return null;
   return <Card className="mt-4 min-w-0 overflow-hidden" aria-label={t('usage.activity.aria')}>
     <Card.Header className="pb-0"><Card.Title>{t('usage.activity.heading')}</Card.Title></Card.Header>
     <Card.Content>
-      {error && <p role="status" className="mb-3 text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : ''}</p>}
-    {!data ? <p role="status" className="py-4 text-sm text-muted">{error ? t('usage.activity.unavailable') : t('usage.activity.loading')}</p> : <SessionActivityViews key={scopeKey} snapshot={data} scope={props} />}
+      {error && <div className="mb-3 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {t(data ? 'usage.activity.staleReading' : 'usage.activity.unavailable')}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}
+      {data ? <SessionActivityViews key={scopeKey} snapshot={data} scope={props} /> : !error && <p role="status" className="py-4 text-sm text-muted">{t('usage.activity.loading')}</p>}
     </Card.Content>
   </Card>;
 }

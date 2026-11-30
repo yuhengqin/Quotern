@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Checkbox, Input, Label, TextField } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { BackupSummary, DataBackup, ProtectedRestoreResult } from 'quotern-core';
@@ -23,18 +23,39 @@ function errorKey(error: unknown) {
   return 'admin.failed';
 }
 
+// The settings panel can close while the runtime is restoring a backup.
+type RestoreStatus = { phase?: 'restore' | 'protectRestore'; target?: string; protection?: string; error?: string };
+let lastRestore: RestoreStatus = {};
+const restoreEvents = new EventTarget();
+function publishRestore(status: RestoreStatus) {
+  lastRestore = status;
+  restoreEvents.dispatchEvent(new Event('change'));
+}
+function subscribeRestore(listener: () => void) {
+  restoreEvents.addEventListener('change', listener);
+  return () => restoreEvents.removeEventListener('change', listener);
+}
+const readRestore = () => lastRestore;
+
 export function LocalBackupPanel() {
   const { t, i18n } = useTranslation();
   const id = useId(), [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [reload, setReload] = useState(0), [target, setTarget] = useState('');
   const [backup, setBackup] = useState<DataBackup | null>(null), [summary, setSummary] = useState<BackupSummary | null>(null);
-  const [fileName, setFileName] = useState(''), [phase, setPhase] = useState<'idle' | 'create' | 'verify' | 'restore' | 'protectRestore'>('idle'), [error, setError] = useState(''), [notice, setNotice] = useState(''), [restored, setRestored] = useState('');
-  const [protect, setProtect] = useState(true), [protectionPath, setProtectionPath] = useState('');
+  const [fileName, setFileName] = useState(''), [filePhase, setPhase] = useState<'idle' | 'create' | 'verify'>('idle'), [fileError, setError] = useState(''), [notice, setNotice] = useState('');
+  const [protect, setProtect] = useState(true);
+  const restoreStatus = useSyncExternalStore(subscribeRestore, readRestore);
+  const { target: restored, protection: protectionPath } = restoreStatus;
+  const phase = restoreStatus.phase ?? filePhase;
+  const error = fileError || restoreStatus.error;
   const working = useRef(false), busy = phase !== 'idle';
   const panel = useRef<HTMLElement>(null), restoreFocus = useRef(false);
   useEffect(() => {
     if (busy) restoreFocus.current = true;
-    else if (restoreFocus.current) { restoreFocus.current = false; panel.current?.focus({ preventScroll: true }); }
+    else if (restoreFocus.current) {
+      restoreFocus.current = false;
+      if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
+    }
   }, [busy]);
   const demo = isDemoMode();
   useEffect(() => {
@@ -46,7 +67,15 @@ export function LocalBackupPanel() {
   }, [demo, reload]);
   if (demo) return null;
   const post = <T,>(body: unknown) => request<T>(route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Quotern-Local-Admin': capabilities!.token }, body: JSON.stringify(body) });
-  const begin = (next: typeof phase) => { if (working.current || !capabilities) return false; working.current = true; setPhase(next); setError(''); setNotice(''); setRestored(''); setProtectionPath(''); return true; };
+  const keepFocusInPanel = () => {
+    if (panel.current?.contains(document.activeElement)) panel.current.focus({ preventScroll: true });
+  };
+  const begin = (next: 'create' | 'verify') => {
+    if (working.current || lastRestore.phase || !capabilities) return false;
+    keepFocusInPanel();
+    working.current = true; setPhase(next); setError(''); setNotice(''); publishRestore({});
+    return true;
+  };
   const finish = () => { working.current = false; setPhase('idle'); };
   const create = async () => {
     if (!begin('create')) return;
@@ -72,19 +101,22 @@ export function LocalBackupPanel() {
     finally { finish(); }
   };
   const restore = async () => {
-    if (!backup) return;
-    const withProtection = protect && capabilities?.protectedRestore;
-    if (!begin(withProtection ? 'protectRestore' : 'restore')) return;
+    if (!backup || !capabilities || lastRestore.phase || working.current) return;
+    keepFocusInPanel();
+    const withProtection = protect && capabilities.protectedRestore;
+    setError(''); setNotice('');
+    publishRestore({ phase: withProtection ? 'protectRestore' : 'restore' });
     try {
       if (withProtection) {
         const result = await post<ProtectedRestoreResult>({ action: 'restore-protected', backup, target });
-        setProtectionPath(result.protection.path);
-        if (result.restore.ok) setRestored(result.restore.target);
-        else setError(errorKey(new Error(result.restore.code)));
-      } else { const result = await post<BackupSummary & { target: string }>({ action: 'restore', backup, target }); setRestored(result.target); }
-    }
-    catch (error) { setError(errorKey(error)); }
-    finally { finish(); }
+        publishRestore(result.restore.ok
+          ? { target: result.restore.target, protection: result.protection.path }
+          : { error: errorKey(new Error(result.restore.code)), protection: result.protection.path });
+      } else {
+        const result = await post<BackupSummary & { target: string }>({ action: 'restore', backup, target });
+        publishRestore({ target: result.target });
+      }
+    } catch (error) { publishRestore({ error: errorKey(error) }); }
   };
   return <section ref={panel} tabIndex={-1} aria-label={t('backup.title')} className="space-y-3 rounded-xl bg-surface-secondary p-4">
     <div className="flex items-center gap-2"><h3 className="text-sm font-medium">{t('backup.title')}</h3><HelpPopover title={t('backup.title')}><p>{t('backup.help')}</p></HelpPopover></div>
@@ -98,7 +130,7 @@ export function LocalBackupPanel() {
         {summary.contents.sourcesTruncated && <p className="text-muted">{t('backup.sourcesTruncated')}</p>}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1">{summary.contents.categories.map(category => <div key={category.kind} className="flex justify-between gap-2"><dt className="text-muted">{t(`backup.category.${category.kind}`)}</dt><dd>{t('backup.files', { count: category.files })}</dd></div>)}</dl>
       </div>}
-      <TextField value={target} onChange={value => { setTarget(value); setError(''); setRestored(''); }} isDisabled={busy}><Label className="text-xs">{t('backup.target')}</Label><Input className="min-w-0 text-sm" /></TextField>
+      <TextField value={target} onChange={value => { setTarget(value); setError(''); publishRestore({ protection: protectionPath }); }} isDisabled={busy}><Label className="text-xs">{t('backup.target')}</Label><Input className="min-w-0 text-sm" /></TextField>
       <p className="text-xs text-muted">{t('backup.note')}</p>
       {capabilities?.protectedRestore && <Checkbox isSelected={protect} onChange={setProtect} isDisabled={busy}><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control><span className="text-xs">{t('backup.protect')}</span></Checkbox.Content></Checkbox>}
       <Button size="sm" variant="secondary" isDisabled={busy || !target.trim() || Boolean(restored)} onPress={() => void restore()}>{t('backup.restore')}</Button>

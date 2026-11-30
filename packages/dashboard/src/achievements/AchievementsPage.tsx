@@ -21,6 +21,8 @@ export function AchievementsPage() {
   const shelfHeadingId = useId();
   const collectionHeading = useRef<HTMLHeadingElement>(null);
   const [category, setCategory] = useState<AchievementCategory | 'all'>('all');
+  const [refreshPending, setRefreshPending] = useState(false);
+  const refreshPendingRef = useRef(false);
   const [family, setFamily] = useState<AchievementFamily | 'all'>('all');
   const [status, setStatus] = useState('all'), [editing, setEditing] = useState(false), [year, setYear] = useState<number | null>(null);
   const groups = useMemo(() => snapshot ? groupAchievements(snapshot) : [], [snapshot]);
@@ -32,6 +34,13 @@ export function AchievementsPage() {
   const chooseShelfBadges = () => {
     setEditing(true);
     collectionHeading.current?.focus();
+  };
+  const refreshManually = async () => {
+    if (refreshPendingRef.current) return;
+    refreshPendingRef.current = true;
+    setRefreshPending(true);
+    try { await refresh(); }
+    finally { refreshPendingRef.current = false; setRefreshPending(false); }
   };
   const toggleShowcase = async (id: string) => {
     if (!snapshot || busy || readOnly) return;
@@ -58,11 +67,11 @@ export function AchievementsPage() {
         <Switch aria-label={t('achievement.page.celebrations')} isSelected={snapshot?.preferences.celebrationsEnabled ?? true} isDisabled={readOnly || !snapshot || busy} onChange={selected => void updatePreferences({ celebrationsEnabled: selected }).catch(() => undefined)} size="sm">
           <Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control><Label className="text-xs">{t('achievement.page.celebrations')}</Label></Switch.Content>
         </Switch>
-        <Button aria-label={t('achievement.page.refresh')} isIconOnly size="sm" variant="tertiary" isDisabled={loading} onPress={() => void refresh()}><RefreshCw size={15}/></Button>
+        <Button aria-label={t('achievement.page.refresh')} aria-busy={refreshPending} isIconOnly size="sm" variant="tertiary" isDisabled={refreshPending} onPress={() => void refreshManually()}>{refreshPending ? <Spinner size="sm"/> : <RefreshCw size={15} aria-hidden="true"/>}</Button>
       </div>
     </header>
 
-    {error && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm"><p>{error}</p><Button size="sm" variant="secondary" onPress={() => void refresh()}>{t('achievement.page.retry')}</Button></div>}
+    {error && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm"><p>{error}</p><Button size="sm" variant="secondary" aria-busy={refreshPending} isDisabled={refreshPending} onPress={() => void refreshManually()}>{refreshPending && <Spinner size="sm"/>}{t('achievement.page.retry')}</Button></div>}
     {loading && !snapshot && <div className="flex min-h-80 items-center justify-center gap-3 text-sm text-muted" role="status"><Spinner size="sm"/>{t('achievement.page.loading')}</div>}
     {snapshot && <>
       <section aria-labelledby={shelfHeadingId} className="achievement-shelf relative overflow-hidden rounded-3xl p-5 text-white sm:p-8">

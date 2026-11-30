@@ -7,7 +7,6 @@ import { translate, type SupportedLocale } from 'quotern-i18n';
 import { ActivityHeatmap } from '@/components/ActivityHeatmap';
 import { DashboardSessionCards } from '../../../../../packages/dashboard/src/components/DashboardSessionCards';
 import type { SessionMetrics, UsageReport } from 'quotern-core';
-import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { CostExplanationLabel } from '@/components/CostExplanationLabel';
 import { TokenSourceDetails } from '@/components/TokenSourceDetails';
 import {
@@ -205,7 +204,7 @@ export const DashboardOverviewCard = memo(function DashboardOverviewCard({
                       {filteredMetricsLoading ? <Skeleton aria-hidden="true" className="h-7 w-24 rounded-md" /> : '—'}
                     </div>
                   ) : (
-                    <NestedAnimatedValue
+                    <NestedMetricValue
                       exactFormat={metric.exactFormat}
                       format={metric.format}
                       label={metric.label}
@@ -443,7 +442,7 @@ function HeatmapSection({
   );
 }
 
-function NestedAnimatedValue({
+function NestedMetricValue({
   exactFormat,
   format,
   label,
@@ -454,7 +453,7 @@ function NestedAnimatedValue({
   label: string;
   value: number;
 }) {
-  const animatedValue = useAnimatedNumber(value);
+  const formattedValue = format(value);
 
   return (
     <div
@@ -462,7 +461,7 @@ function NestedAnimatedValue({
       className="min-w-0 break-words text-base font-semibold leading-7 tracking-tight text-foreground tabular-nums sm:text-lg"
       title={exactFormat(value)}
     >
-      {format(animatedValue)}
+      <span key={formattedValue} className="metric-reading">{formattedValue}</span>
     </div>
   );
 }

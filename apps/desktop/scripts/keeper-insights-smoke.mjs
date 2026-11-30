@@ -83,9 +83,11 @@ async function seed() {
 async function main() {
   const { dataDir, api, quota, failPriceUpdate } = await seed();
   let missingPriceJob = false;
+  let restoreResponseGate;
   ipcMain.handle('tud:api-request', async (_event, route, init) => {
     const response = await api.request(`http://tud.local${route}`, init);
     const result = await response.json();
+    if (restoreResponseGate && route === '/functions/tud-local-admin/backup' && init?.method === 'POST') await restoreResponseGate;
     if (missingPriceJob && route.startsWith('/functions/tud-local-admin/pricing/recalculation?id=')) { missingPriceJob = false; result.data.job = null; }
     calls.push({ route, method: init?.method ?? 'GET', status: response.status, success: result.success, message: result.message });
     return { status: response.status, body: result };
@@ -213,7 +215,15 @@ async function main() {
   verifyDataBackup(JSON.parse(await readFile(path.join(dataDir, 'backups', protections[0]), 'utf8')));
   const restored = path.join(output, 'restored');
   await client.fill(labelInput('恢复目录（必须尚不存在）'), restored);
+  let releaseResponse;
+  restoreResponseGate = new Promise(resolve => { releaseResponse = resolve; });
   await client.click(button('恢复到新目录'));
+  await client.key('Escape');
+  await until(() => client.evaluate(`${dialog}.length === 0`), 'settings can close during restore');
+  await client.evaluate('window.dispatchEvent(new CustomEvent("tud:open-settings", { detail: { tab: "data" } })); true');
+  await until(() => client.evaluate(`Boolean((${button('创建并下载备份')})?.disabled)`), 'restore remains busy after reopening');
+  releaseResponse();
+  restoreResponseGate = undefined;
   await until(async () => (await body()).includes('恢复完成，目录'), 'restore completes');
   assert.equal(await readFile(path.join(restored, 'sessions/codex.json'), 'utf8'), await readFile(path.join(dataDir, 'sessions/codex.json'), 'utf8'));
   await snapshot('desktop-backup-restored');

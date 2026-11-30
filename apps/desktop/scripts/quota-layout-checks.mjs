@@ -31,7 +31,7 @@ export async function exerciseQuotaLayout({ client, window, mode, quota, publish
   const statusGrid = () => client.evaluate(`(() => {
     const group = document.querySelector('[data-quota-status-group]');
     const bounds = group.getBoundingClientRect();
-    const grid = group.parentElement.getBoundingClientRect();
+    const grid = group.closest('section').getBoundingClientRect();
     const items = Array.from(group.children, child => child.getBoundingClientRect());
     return {
       fullWidth: Math.abs(bounds.width - grid.width) < 1,
@@ -70,7 +70,8 @@ export async function exerciseQuotaLayout({ client, window, mode, quota, publish
       const valueRect = value.getBoundingClientRect(), resetRect = reset.getBoundingClientRect();
       const valueColor = getComputedStyle(value).color;
       const segments = [...bar.querySelectorAll('[data-quota-segment]')];
-      return { value: value.textContent.trim(), segmentCounts: [...card.querySelectorAll('[role=progressbar]')].map(el => el.querySelectorAll('[data-quota-segment]').length), widths: segments.map(segment => segment.firstElementChild?.style.width ?? ''),
+      return { value: value.textContent.trim(), segmentCounts: [...card.querySelectorAll('[role=progressbar]')].map(el => el.querySelectorAll('[data-quota-segment]').length),
+        widths: segments.map(segment => 100 * segment.firstElementChild.getBoundingClientRect().width / segment.getBoundingClientRect().width),
         valueColor, fillColor: segments[0]?.firstElementChild ? getComputedStyle(segments[0].firstElementChild).backgroundColor : null,
         marker: Boolean(bar.querySelector('[data-quota-pace-marker]')), accessibleValue: bar.getAttribute('aria-label'), pace: card.querySelector('[data-quota-summary]')?.textContent,
         valueRect: { right: valueRect.right, top: valueRect.top, bottom: valueRect.bottom }, resetRect: { left: resetRect.left, top: resetRect.top, bottom: resetRect.bottom } };
@@ -81,8 +82,7 @@ export async function exerciseQuotaLayout({ client, window, mode, quota, publish
     assert.equal(fiveHour.widths.length, 12, mode + ' renders 12 quota segments');
     for (const [index, width] of fiveHour.widths.entries()) {
       const expected = index < 9 ? 100 : index === 9 ? 12 : 0;
-      assert.match(width, /^(?:\d+(?:\.\d+)?|\.\d+)%$/, mode + ' segment width is an inline percentage');
-      assert.ok(Math.abs(parseFloat(width) - expected) < 0.01, mode + ' segment ' + (index + 1) + ' fill');
+      assert.ok(Math.abs(width - expected) < 0.01, mode + ' segment ' + (index + 1) + ' visible fill');
     }
     assert.equal(fiveHour.valueColor, fiveHour.fillColor, mode + ' remaining value and filled segments share a color');
     const rangeColor = () => client.evaluate(`getComputedStyle(${textButton('7D')}).backgroundColor`);

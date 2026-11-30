@@ -40,6 +40,7 @@ export function useSourceFilteredTrendRows(opts: {
   data: SourceFilteredTrendData | null;
   loading: boolean;
   error: string | null;
+  retry: () => void;
 } {
   const {
     days,
@@ -171,6 +172,7 @@ export function useSourceFilteredTrendRows(opts: {
 
   return {
     data: projected,
+    retry: query.retry,
     loading: active && query.loading,
     error: active && query.error ? '数据加载失败' : null,
   };

@@ -132,9 +132,9 @@ export function AppShell() {
       {/* Fixed title chrome: transparent until scrolled, then frosted; always draggable. */}
       <div
         data-tauri-drag-region
-        className={`desktop-window-drag-region fixed inset-x-0 top-0 z-50 flex items-stretch transition-[background-color,backdrop-filter] duration-200 ${
+        className={`desktop-window-drag-region fixed inset-x-0 top-0 z-50 flex items-stretch transition-colors duration-150 ${
           hasScrolled
-            ? 'bg-white/35 backdrop-blur-xl dark:bg-black/30'
+            ? 'bg-background/95'
             : 'bg-transparent'
         }`}
       >
@@ -157,7 +157,7 @@ export function AppShell() {
         </aside> */}
 
         <div className="relative mx-auto w-full max-w-300 px-8 py-5 pb-12 sm:px-4 sm:py-6 min-[1040px]:pb-10 2xl:max-w-360">
-          <main className="min-w-0 w-full">
+          <main className="route-content min-w-0 w-full">
             <Outlet />
           </main>
         </div>

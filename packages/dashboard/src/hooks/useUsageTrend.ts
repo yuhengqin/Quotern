@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import type { TrendGranularity, UsageTrend } from 'quotern-core';
 import { request } from '@/lib/api';
-import { appendDashboardRangeQuery, type DashboardDateRange } from '@/lib/dashboard-date-range';
-import { dashboardRangeScopeKey } from '@/lib/dashboard-range-scope';
+import { appendDashboardRangeQuery, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { dashboardRangeScopeKey } from 'quotern-core/dashboard-range';
 import { useCachedRangeQuery } from './useCachedRangeQuery';
 
 export function useUsageTrend(days: number, selectedDate: string | null, dateRange: DashboardDateRange | null, sources: readonly string[], granularity: TrendGranularity, enabled: boolean) {

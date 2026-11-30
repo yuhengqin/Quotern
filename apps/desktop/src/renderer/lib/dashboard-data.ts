@@ -1,5 +1,6 @@
 import { addLocalDays } from 'quotern-core/timezone';
-import type { DashboardDateRange } from './dashboard-date-range.js';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
+import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import { localDateAndHour } from 'quotern-core/timezone';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
 import { normalizeProjectName } from 'quotern-core/project-label';
@@ -16,7 +17,6 @@ import {
   buildToolModelUsage,
   DASHBOARD_HOURS,
   DASHBOARD_WEEKDAYS,
-  HEATMAP_LOOKBACK_DAYS,
   mergeRequestCount,
   mergeKnownRequestCount,
   type DashboardDailyUsageRow,

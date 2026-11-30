@@ -11,7 +11,7 @@ import type { SessionActivity, SessionActivitySnapshot, SessionListPage } from '
 import { useSessionActivity } from '@/hooks/useSessionActivity';
 import { sourceLabel } from '@/lib/tokens';
 import { isCliBackend } from '@/lib/api';
-import type { DashboardDateRange } from '@/lib/dashboard-date-range';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { ProviderIcon } from './ProviderIcon';
 import { filterSessionActivity, relatedSessionActivity, sessionActivityFacets, sessionActivityPage, sortSessionActivity, type SessionSort } from '../lib/session-activity';
 import { FilterAutocompletePopover, FilterSelectPopover } from './FilterMenu';

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SessionActivitySnapshot, SessionListPage } from 'quotern-core';
 import { request } from '@/lib/api';
 import { useCachedRangeQuery } from '@/hooks/useCachedRangeQuery';
-import type { DashboardDateRange } from '../lib/dashboard-date-range';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { sessionListQuery } from '../lib/session-list-query';
 import { sessionActivityQuery } from '../lib/session-activity-query';
 import { isMissingSessionEndpoint } from '../lib/session-detail-cache';

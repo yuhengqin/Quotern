@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { rollingDayRange } from '@/lib/dashboard-date-range';
+import { rollingDayRange } from 'quotern-core/dashboard-range';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { ROLLING_DAY_TICK_MS } from '@/lib/dashboard-refresh';
 

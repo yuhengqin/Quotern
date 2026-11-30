@@ -1,6 +1,6 @@
 import { dashboardNow } from './demo-runtime.ts';
 import type { SessionActivitySnapshot } from 'quotern-core';
-import { dateRangeDays, type DashboardDateRange } from './dashboard-date-range.ts';
+import { dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { DASHBOARD_RANGE_DAYS, isDashboardRange, type DashboardRange } from './dashboard-range.ts';
 import { localDateDaysAgo, localDateNow } from './stats-timezone.ts';
 import { relatedSessionActivity, type SessionSort, type SessionSortDirection } from './session-activity.ts';

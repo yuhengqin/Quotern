@@ -2,12 +2,8 @@ import { useCallback, useMemo } from 'react';
 import type { UsageTrend } from 'quotern-core';
 import { addLocalDays } from 'quotern-core/timezone';
 import { request } from '@/lib/api';
-import {
-  appendDashboardRangeQuery,
-  previousRollingRange,
-  type DashboardDateRange,
-} from '@/lib/dashboard-date-range';
-import { dashboardRangeScopeKey } from '@/lib/dashboard-range-scope';
+import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { dashboardRangeScopeKey } from 'quotern-core/dashboard-range';
 import { localDateDaysAgo, localDateNow, localHourNow } from '@/lib/stats-timezone';
 import { useCachedRangeQuery } from '@/hooks/useCachedRangeQuery';
 import { projectSourceFilteredTrend, type SourceFilteredTrendData } from '../lib/usage-trend-rows';

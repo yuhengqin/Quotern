@@ -1,5 +1,5 @@
 import { normalizeProjectName } from 'quotern-core/project-label';
-import type { DashboardDateRange } from './dashboard-date-range.js';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
@@ -7,7 +7,6 @@ import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts'
 /** Presentation model shared by server-backed dashboard components. */
 export const DASHBOARD_WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
 export const DASHBOARD_HOURS = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
-export const HEATMAP_LOOKBACK_DAYS = 365;
 
 export type DashboardChartMetric = 'tokens' | 'cost' | 'duration';
 export type DashboardDistributionMetric = Exclude<DashboardChartMetric, 'duration'>;

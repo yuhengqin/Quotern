@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendDashboardRangeQuery, dashboardRangeCacheKey, dashboardRangeKey, dateRangeDays, dateRangeLookback, isDashboardDateRange, previousRollingRange, rollingDayRange } from './dashboard-date-range.ts';
+import { dashboardRangeCacheKey, dateRangeLookback, isDashboardDateRange, rollingDayRange } from './dashboard-date-range.ts';
+import { appendDashboardRangeQuery, dashboardRangeKey, dateRangeDays, previousRollingRange } from 'quotern-core/dashboard-range';
 import { resolveDashboardFetchDays } from './dashboard-fetch-days.ts';
 import { RangeQueryCache } from 'quotern-core/range-query-cache';
 

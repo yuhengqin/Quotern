@@ -1,4 +1,4 @@
-import { appendDashboardRangeQuery, type DashboardDateRange } from './dashboard-date-range.ts';
+import { appendDashboardRangeQuery, type DashboardDateRange } from 'quotern-core/dashboard-range';
 
 export interface SessionActivityTarget { source: string; sessionId: string; period?: 'selected' }
 

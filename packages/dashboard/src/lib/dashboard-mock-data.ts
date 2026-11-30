@@ -1,5 +1,6 @@
 import { normalizeProjectName } from 'quotern-core/project-label';
-import type { DashboardDateRange } from './dashboard-date-range.ts';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
+import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { mergeCompleteLocalMetrics } from './local-metric-details.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
@@ -278,7 +279,6 @@ export interface DashboardToolUsageInput {
 }
 
 /** Days of history for the GitHub-style activity heatmap (~52 weeks). */
-export const HEATMAP_LOOKBACK_DAYS = 365;
 
 export interface DashboardMockData {
   rollingRange?: DashboardDateRange;

@@ -1,4 +1,4 @@
-import { dashboardRangeKey, type DashboardDateRange } from './dashboard-date-range.ts';
+import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { UsageDataset } from './api';
 
 /**

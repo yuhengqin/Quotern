@@ -1,6 +1,6 @@
 import type { SessionActivity } from 'quotern-core';
 import type { DetailRange } from './session-detail.ts';
-import { appendDashboardRangeQuery } from './dashboard-date-range.ts';
+import { appendDashboardRangeQuery } from 'quotern-core/dashboard-range';
 
 export type SessionIdentity = Pick<SessionActivity, 'source' | 'sessionId'>;
 const identityKey = (value: SessionIdentity) => JSON.stringify([value.source, value.sessionId]);

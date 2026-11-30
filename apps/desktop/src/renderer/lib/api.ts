@@ -1,4 +1,4 @@
-import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from './dashboard-date-range.js';
+import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import type {
   DailyUsageResponse,
   DailyUsageRow,

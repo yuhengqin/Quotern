@@ -1,5 +1,6 @@
 import { dashboardNow, isDemoMode } from '../lib/demo-runtime.ts';
-import { dashboardRangeCacheKey, dashboardRangeKey, dateRangeLookback, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import { dashboardRangeCacheKey, dateRangeLookback } from '@/lib/dashboard-date-range';
+import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ensureLocalRange,
@@ -41,8 +42,6 @@ interface RangeCacheEntry {
   source: DashboardDataSource;
   error: string | null;
 }
-
-export { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 
 /**
  * Load the same usage snapshot as the root page.

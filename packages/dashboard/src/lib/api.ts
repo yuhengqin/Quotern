@@ -1,4 +1,4 @@
-import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from './dashboard-date-range.ts';
+import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { LEADERBOARD_DEFAULT_LIMIT } from 'quotern-core/leaderboard';
 import type { PricingCatalogResponse } from './pricing-data.ts';
 import { readDemoBootstrap } from './demo-bootstrap.ts';

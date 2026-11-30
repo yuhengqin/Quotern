@@ -1,5 +1,5 @@
 import { isDashboardRange } from '../../shared/dashboard-range';
-import { isDashboardDateRange } from './dashboard-date-range';
+import { isDashboardDateRange } from 'quotern-core/dashboard-range';
 
 const migrationKey = 'quotern.desktop.legacy-display-preferences.v1';
 const tokenKey = 'quotern-token-unit-mode';

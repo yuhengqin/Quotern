@@ -5,7 +5,7 @@ import { addLocalDays } from 'quotern-core/timezone';
 import { chartColor } from './chart-data.ts';
 import type { DailyUsageRow, HourlyUsageRow, ModelBreakdownRow } from './api.ts';
 import { buildFilledHourlyForDate, buildRollingHourlyRows } from './dashboard-data.ts';
-import { previousRollingRange, type DashboardDateRange } from './dashboard-date-range.ts';
+import { previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import {
   mergeRequestCount,
   mergeKnownRequestCount,

@@ -4,6 +4,7 @@ const browserEntries = new Map([
   ['quotern-core/achievements', 'achievements/public.ts'],
   ['quotern-core/daily-model-key', 'daily-model-key.ts'],
   ['quotern-core/dashboard-trend', 'dashboard-trend.ts'],
+  ['quotern-core/dashboard-range', 'dashboard-range.ts'],
   ['quotern-core/leaderboard', 'leaderboard.ts'],
   ['quotern-core/local-metrics', 'local-metrics.ts'],
   ['quotern-core/pricing-data', 'pricing/pricing.json'],

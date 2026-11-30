@@ -3,7 +3,7 @@ import type { SharePosterDetails } from '../components/SharePosterArtwork';
 import { buildDashboardDataFromDataset, projectDashboardForDate } from './dashboard-data.ts';
 import type { UsageDataset } from './api.ts';
 import { localDateNow } from './stats-timezone.ts';
-import { formatDashboardDateRange, type DashboardDateRange } from './dashboard-date-range.ts';
+import { formatDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { filterModelRowsBySources, filterTrendRowsBySources, normalizeSourceId, summarizeTrendRows } from './usage-filter.ts';
 import { translate, type SupportedLocale } from 'quotern-i18n';
 

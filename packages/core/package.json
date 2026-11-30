@@ -56,6 +56,10 @@
       "types": "./dist/dashboard-trend.d.ts",
       "import": "./dist/dashboard-trend.js"
     },
+    "./dashboard-range": {
+      "types": "./dist/dashboard-range.d.ts",
+      "import": "./dist/dashboard-range.js"
+    },
     "./timezone": {
       "types": "./dist/timezone.d.ts",
       "import": "./dist/timezone.js"

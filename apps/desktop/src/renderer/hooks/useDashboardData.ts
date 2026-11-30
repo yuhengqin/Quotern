@@ -1,4 +1,4 @@
-import { dashboardRangeCacheKey, dashboardRangeKey, dateRangeLookback, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import { dashboardRangeCacheKey, dashboardRangeKey, dateRangeLookback, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ensureLocalRange,
@@ -11,7 +11,7 @@ import {
   buildDashboardDataFromDataset,
   stabilizeDashboardData,
 } from '@/lib/dashboard-data';
-import { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
+import { resolveDashboardFetchDays } from 'quotern-core/dashboard-range';
 import {
   emptyDashboardData,
   type DashboardMockData,
@@ -38,8 +38,6 @@ interface RangeCacheEntry {
   data: DashboardMockData;
   error: string | null;
 }
-
-export { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
 
 /**
  * Load the same usage snapshot as the root page.

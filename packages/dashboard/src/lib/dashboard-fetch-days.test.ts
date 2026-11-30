@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { HEATMAP_LOOKBACK_DAYS } from './dashboard-mock-data.ts';
+import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import { resolveDashboardFetchDays } from './dashboard-fetch-days.ts';
 
 test('breakdown/hourly follow selected range while daily keeps heatmap lookback', () => {

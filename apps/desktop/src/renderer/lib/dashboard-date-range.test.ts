@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dashboardRangeScopeKey, dashboardRangeKey } from './dashboard-range-scope.js';
+import { dashboardRangeScopeKey, dashboardRangeKey } from 'quotern-core/dashboard-range';
+import { CUSTOM_RANGE_LOOKBACK_DAYS, dateRangeLookback, formatDashboardDateRange, isDashboardDateRange, rollingDayRange } from './dashboard-date-range.js';
+
+test('shared picker host entry exposes the Desktop range behavior', () => {
+  const now = new Date('2026-10-14T01:00:00Z');
+  const range = { start: '2026-10-06', end: '2026-10-08' };
+  assert.equal(CUSTOM_RANGE_LOOKBACK_DAYS, 365);
+  assert.equal(formatDashboardDateRange(range), '2026-10-06 – 2026-10-08');
+  assert.equal(dateRangeLookback(range, now), 9);
+  assert.equal(isDashboardDateRange(range, now), true);
+  assert.equal(isDashboardDateRange({ start: '2026-10-15', end: '2026-10-15' }, now), false);
+  const before = Date.now();
+  const rolling = rollingDayRange();
+  assert.ok(Date.parse(rolling.toTime!) >= before && Date.parse(rolling.toTime!) <= Date.now());
+});
 
 test('a rolling window keeps its reading while revalidating across local midnight', async () => {
   const { RangeQueryCache } = await import('quotern-core/range-query-cache');

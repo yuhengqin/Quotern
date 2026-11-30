@@ -56,6 +56,12 @@ for (const file of [
           dashboardRangeKey: (range: number) => `last:${range}`,
           dateRangeLookback: () => 0,
         },
+        'quotern-core/dashboard-range': {
+          dashboardRangeCacheKey: (range: number) => `last:${range}`,
+          dashboardRangeKey: (range: number) => `last:${range}`,
+          dateRangeLookback: () => 0,
+          resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }),
+        },
         'quotern-core/range-query-cache': {
           rememberRangeValue: (cache: Map<string, unknown>, key: string, value: unknown) => cache.set(key, value),
         },
@@ -180,6 +186,7 @@ for (const file of [
       react,
       '../lib/demo-runtime.ts': { dashboardNow: () => new Date(), isDemoMode: () => false },
       '@/lib/dashboard-date-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0 },
+      'quotern-core/dashboard-range': { dashboardRangeCacheKey: (r: number) => `last:${r}`, dashboardRangeKey: (r: number) => `last:${r}`, dateRangeLookback: () => 0, resolveDashboardFetchDays: (range: number) => ({ dailyDays: 365, hourlyDays: range, breakdownDays: range }) },
       'quotern-core/range-query-cache': { rememberRangeValue: () => {} },
       '@/lib/dashboard-refresh': { subscribeAutomaticRefresh: () => { pollSubscribes++; return () => {}; } },
       '@/lib/api': {

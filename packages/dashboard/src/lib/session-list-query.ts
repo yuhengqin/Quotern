@@ -1,5 +1,5 @@
 import type { SessionPageSearch } from './session-page.ts';
-import { appendDashboardRangeQuery, type DashboardDateRange } from './dashboard-date-range.ts';
+import { appendDashboardRangeQuery, type DashboardDateRange } from 'quotern-core/dashboard-range';
 
 export function sessionListQuery(search: SessionPageSearch, range: DashboardDateRange | null, csv = false): string {
   const query = new URLSearchParams({ days: String(search.days), page: String(search.page), pageSize: String(search.pageSize), sort: search.sort, direction: search.direction });

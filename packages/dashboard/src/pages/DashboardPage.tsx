@@ -35,7 +35,8 @@ import { scheduleAfterPaint } from '@/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '@/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';
-import { dateRangeDays, formatDashboardDateRange, isDashboardDateRange, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import { isDashboardDateRange } from '@/lib/dashboard-date-range';
+import { dateRangeDays, formatDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { DashboardMetricTrends } from '@/lib/dashboard-mock-data';
 import { usageErrorDescription, usageErrorTitle } from '@/lib/usage-error';
 import {

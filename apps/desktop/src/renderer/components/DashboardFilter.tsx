@@ -14,7 +14,7 @@ import type { DashboardToolUsageRow } from '@/lib/dashboard-mock-data';
 import type { SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
 import { sourceLabel } from '@/lib/tokens';
 import { DashboardTimeRangeControl } from '../../../../../packages/dashboard/src/components/DashboardTimeRangeControl';
-import type { DashboardDateRange } from '@/lib/dashboard-date-range';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { FilterSelectPopover } from './FilterMenu';
 import type { DashboardRange } from '../../shared/dashboard-range';
 

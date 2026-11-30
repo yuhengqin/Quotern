@@ -13,7 +13,7 @@ const source = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(join(source, 'packages/dashboard/package.json'));
 const { build, createServer, loadConfigFromFile } = await import(pathToFileURL(require.resolve('vite')).href);
 const imports = [
-  'achievements', 'daily-model-key', 'timezone', 'project-label', 'dashboard-trend', 'session-csv',
+  'achievements', 'daily-model-key', 'timezone', 'project-label', 'dashboard-trend', 'dashboard-range', 'session-csv',
   'leaderboard', 'pricing-matcher', 'local-metrics', 'range-query-cache', 'quota/shared/quota-presentation',
   'quota/shared/subscription-channels', 'quota/shared/quota-shortcut',
 ];

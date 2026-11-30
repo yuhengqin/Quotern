@@ -1,5 +1,5 @@
 import type { TrendGranularity, UsageTrendPoint } from 'quotern-core';
-import type { DashboardDateRange } from './dashboard-date-range.ts';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 
 export type TrendSelection = TrendGranularity | 'auto';
 const DAY_MS = 86_400_000;

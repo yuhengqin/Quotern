@@ -1,5 +1,6 @@
 import { dashboardNow } from './demo-runtime.ts';
-import { previousRollingRange, type DashboardDateRange } from './dashboard-date-range.ts';
+import { previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import { localDateAndHour } from 'quotern-core/timezone';
 import { emptyDashboardData } from './dashboard-mock-data.ts';
 import { parseDailyModelKey } from 'quotern-core/daily-model-key';
@@ -20,7 +21,6 @@ import {
   dashboardMockData,
   DASHBOARD_HOURS,
   DASHBOARD_WEEKDAYS,
-  HEATMAP_LOOKBACK_DAYS,
   mergeRequestCount,
   mergeKnownRequestCount,
   type DashboardDailyUsageRow,

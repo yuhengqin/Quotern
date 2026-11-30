@@ -182,7 +182,7 @@ test('fetchUsageDataset rejects instead of returning empty today hours when fetc
   }).outputText;
   const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   const modules: Record<string, unknown> = {
-    './dashboard-date-range.ts': { appendDashboardRangeQuery: () => {}, previousRollingRange: () => ({}) },
+    'quotern-core/dashboard-range': { appendDashboardRangeQuery: () => {}, previousRollingRange: () => ({}) },
     'quotern-core/leaderboard': { LEADERBOARD_DEFAULT_LIMIT: 50 },
     './pricing-data.ts': {},
     './demo-bootstrap.ts': { readDemoBootstrap: () => undefined },

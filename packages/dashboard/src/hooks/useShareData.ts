@@ -2,10 +2,11 @@ import { dashboardNow } from '../lib/demo-runtime.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ensureLocalRange, fetchUsageDataset, isCliBackend } from '@/lib/api';
 import { buildDashboardDataFromDataset } from '@/lib/dashboard-data';
-import { resolveDashboardFetchDays } from '@/lib/dashboard-fetch-days';
+import { resolveDashboardFetchDays } from 'quotern-core/dashboard-range';
 import { buildShareDataFromDataset, type ShareDashboardData } from '../lib/share-snapshot';
 import type { ShareSnapshot } from './ShareSnapshotContext';
-import { dashboardRangeKey, dateRangeLookback, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import { dateRangeLookback } from '@/lib/dashboard-date-range';
+import { dashboardRangeKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
 
 /** Fetch only for the share session; no dashboard state writes or extra polling. */
 export function useShareData(initial: ShareSnapshot | null, rangeDays: number, selectedDate: string | null, dateRange?: DashboardDateRange | null) {

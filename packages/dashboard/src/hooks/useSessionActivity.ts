@@ -2,9 +2,9 @@ import { useCallback } from 'react';
 import { isDemoMode } from '../lib/demo-runtime';
 import type { SessionActivitySnapshot } from 'quotern-core';
 import { isCliBackend, request } from '@/lib/api';
-import type { DashboardDateRange } from '@/lib/dashboard-date-range';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { sessionActivityQuery } from '../lib/session-activity-query';
-import { dashboardRangeScopeKey } from '@/lib/dashboard-range-scope';
+import { dashboardRangeScopeKey } from 'quotern-core/dashboard-range';
 import { useCachedRangeQuery } from './useCachedRangeQuery';
 
 export function useSessionActivity(days: number, selectedDate: string | null, dateRange: DashboardDateRange | null, sources: readonly string[], enabled: boolean, target?: { source: string; sessionId: string; period?: 'selected' }, preview = false) {

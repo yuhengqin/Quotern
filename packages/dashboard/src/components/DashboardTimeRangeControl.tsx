@@ -2,7 +2,7 @@ import { startTransition, useOptimistic } from 'react';
 import { Button } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { DASHBOARD_RANGE_DAYS, type DashboardRange } from '../lib/dashboard-range';
-import { formatDashboardDateRange, type DashboardDateRange } from '../lib/dashboard-date-range';
+import { formatDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { DashboardDateRangePicker } from './DashboardDateRangePicker';
 
 const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [

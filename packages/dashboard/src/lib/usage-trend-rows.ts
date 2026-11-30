@@ -1,6 +1,6 @@
 import { addLocalDays, localDateAndHour } from 'quotern-core/timezone';
 import type { UsageTrend, UsageTrendPoint } from 'quotern-core';
-import type { DashboardDateRange } from './dashboard-date-range.ts';
+import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import {
   DASHBOARD_HOURS,
   DASHBOARD_WEEKDAYS,

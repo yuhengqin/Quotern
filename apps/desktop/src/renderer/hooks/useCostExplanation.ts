@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { fetchUsageReport, isCliBackend } from '@/lib/api';
-import { dashboardRangeCacheKey, type DashboardDateRange } from '@/lib/dashboard-date-range';
+import { dashboardRangeCacheKey, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { useCachedRangeQuery } from './useCachedRangeQuery';
 
 export function useCostExplanation(days: number, selectedDate: string | null, dateRange: DashboardDateRange | null, sources: readonly string[], enabled: boolean, snapshot: object) {

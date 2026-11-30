@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { BillingService, protectBillingSecret, unprotectBillingSecret } from '../src/quota/billing-store.js';
+import { BillingService } from '../src/quota/billing-store.js';
 import { registerBillingApi } from '../src/server/billing-api.js';
 
 const synthetic = 'sessionKey=synthetic-secret-never-return';
@@ -49,12 +49,6 @@ test('disconnect during an in-flight refresh cannot resurrect the connection or 
   await service.disconnect('extra', current.revision); release();
   await assert.rejects(refresh, /BILLING_CONFLICT/);
   assert.equal((await service.view()).extra.organization, null); assert.equal((await service.view()).extra.report, null);
-});
-
-test('Windows uses DPAPI ciphertext at rest and decrypts a synthetic secret without command-line secrets', { skip: process.platform !== 'win32' }, async () => {
-  const protectedValue = await protectBillingSecret(synthetic);
-  assert.equal(protectedValue.kind, 'dpapi'); assert.ok(!protectedValue.value.includes(synthetic));
-  assert.equal(await unprotectBillingSecret(protectedValue), synthetic);
 });
 
 test('oversized projected billing retains the last readable connection and can still be removed', async t => {

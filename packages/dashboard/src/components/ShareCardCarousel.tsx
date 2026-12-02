@@ -50,6 +50,7 @@ function ShareCard({
   color,
   details,
   rangeLabel,
+  slideDirection,
   style,
   summary,
   userName,
@@ -63,6 +64,7 @@ function ShareCard({
   color: string;
   details?: SharePosterDetails;
   rangeLabel?: string;
+  slideDirection?: SlideDirection | null;
   style: CSSProperties;
   summary: DashboardUsageSummary | null;
   userName?: string;
@@ -80,13 +82,14 @@ function ShareCard({
     observer.observe(node);
     return () => observer.disconnect();
   }, [dimensions.width]);
+  const motionClass = slideDirection === 1 ? 'share-card-face--next' : slideDirection === -1 ? 'share-card-face--prev' : '';
   return (
     <div
       ref={previewRef}
       className="absolute left-1/2 top-1/2 h-full w-full"
       style={style}
     >
-      <div className="share-card-face pointer-events-none h-full" key={variantId}>
+      <div className={`share-card-face pointer-events-none h-full ${motionClass}`} key={variantId}>
         <div style={{ width: dimensions.width, height: dimensions.height, borderRadius: 16, overflow: 'hidden', backgroundColor: color, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
           <ShareCardArtwork
             aspect={aspect}
@@ -164,6 +167,8 @@ export function ShareCardCarousel({
   const previousRef = useRef<HTMLButtonElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const returnDirection = useRef<SlideDirection | null>(null);
+  const [slideDirection, setSlideDirection] = useState<SlideDirection | null>(null);
+  const [suppressAddTooltip, setSuppressAddTooltip] = useState(false);
   useLayoutEffect(() => {
     if (returnDirection.current === -1) previousRef.current?.focus({ preventScroll: true });
     if (returnDirection.current === 1) nextRef.current?.focus({ preventScroll: true });
@@ -176,6 +181,8 @@ export function ShareCardCarousel({
     const toIndex = currentIndex + direction;
     if (toIndex < 0 || toIndex >= variants.length) return;
 
+    setSlideDirection(direction);
+    setSuppressAddTooltip(direction === 1 && toIndex === variants.length - 1);
     if (toIndex === 0 && document.activeElement === previousRef.current) returnDirection.current = 1;
     if (toIndex === variants.length - 1 && document.activeElement === nextRef.current) returnDirection.current = -1;
     onActiveIndexChange(toIndex);
@@ -189,7 +196,7 @@ export function ShareCardCarousel({
         <Button
           ref={previousRef}
           aria-label={t('share.previousCard')}
-          className="z-20 justify-self-center rounded-full"
+          className="pressable-control z-20 justify-self-center rounded-full"
           isDisabled={disabled || currentIndex === 0}
           isIconOnly
           onPress={() => move(-1)}
@@ -230,6 +237,7 @@ export function ShareCardCarousel({
             theme={activeVariant.theme}
             backgroundImage={activeVariant.backgroundImage}
             rangeLabel={rangeLabel}
+            slideDirection={slideDirection}
             style={{
               opacity: 1,
               transform: getCardTransform(),
@@ -242,11 +250,11 @@ export function ShareCardCarousel({
           {activeVariant.theme === 'custom' && (
             <div className="absolute right-2 top-2 z-30 flex gap-1 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/preview:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-focus-within/preview:opacity-100">
               {onAdjustBackground && <button type="button" aria-label={t('share.adjustBackground')} title={t('share.adjustBackground')} disabled={disabled} onClick={onAdjustBackground}
-                className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-sm backdrop-blur-sm hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:size-8">
+                className="pressable-control flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-sm backdrop-blur-sm hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:size-8">
                 <Crop aria-hidden="true" className="size-4" />
               </button>}
               {onDeleteBackground && <button type="button" aria-label={t('share.deleteBackground')} title={t('share.deleteBackground')} disabled={disabled} onClick={onDeleteBackground}
-                className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-sm backdrop-blur-sm hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:size-8">
+                className="pressable-control flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-sm backdrop-blur-sm hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:size-8">
                 <Trash2 aria-hidden="true" className="size-4" />
               </button>}
             </div>
@@ -254,10 +262,13 @@ export function ShareCardCarousel({
         </div>
 
         {currentIndex === variants.length - 1 && onAddBackground ? (
-          <Tooltip delay={100} closeDelay={80}>
+          <Tooltip delay={100} closeDelay={80} isDisabled={suppressAddTooltip}>
             <Button aria-label={t(replaceBackground ? 'share.replaceBackground' : 'share.addBackground')} variant="tertiary" isIconOnly
-              className="z-20 justify-self-center rounded-full"
-              isDisabled={disabled || addBackgroundDisabled} onPress={onAddBackground}>
+              className="pressable-control z-20 justify-self-center rounded-full"
+              isDisabled={disabled || addBackgroundDisabled}
+              onPointerLeave={() => setSuppressAddTooltip(false)}
+              onFocus={() => setSuppressAddTooltip(false)}
+              onPress={onAddBackground}>
               <ImagePlus aria-hidden="true" className="size-5" />
             </Button>
             <Tooltip.Content placement="top"><p>{t(replaceBackground ? 'share.replaceBackground' : 'share.addBackground')}</p></Tooltip.Content>
@@ -265,7 +276,7 @@ export function ShareCardCarousel({
         ) : <Button
           ref={nextRef}
           aria-label={t('share.nextCard')}
-          className="z-20 justify-self-center rounded-full"
+          className="pressable-control z-20 justify-self-center rounded-full"
           isDisabled={disabled || currentIndex === variants.length - 1}
           isIconOnly
           onPress={() => move(1)}

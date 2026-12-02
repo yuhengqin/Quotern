@@ -229,7 +229,7 @@ export function useDashboardData(
         if (cancelled) return;
         rangeFetchInFlightRef.current = false;
         const message =
-          error instanceof Error ? error.message : '数据加载失败';
+          error instanceof Error ? error.message : 'LOAD_FAILED';
         if (cachedEntry) {
           // Background revalidation failed — keep showing the cached view.
           startTransition(() => {

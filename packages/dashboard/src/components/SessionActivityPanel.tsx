@@ -4,10 +4,11 @@ import { Link } from '@tanstack/react-router';
 import { Autocomplete, Button, Card, Label, ListBox, SearchField, Select, Table, Tabs, useFilter } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { HelpPopover } from './HelpPopover';
-import { ArrowDown, ArrowUp, ChevronRight, ChevronUp, Download, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, ChevronUp, Download, X } from 'lucide-react';
 import { translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SessionActivity, SessionActivitySnapshot, SessionListPage } from 'quotern-core';
+import { DashboardRangeSyncOverlay } from './DashboardRangeSyncOverlay';
 import { useSessionActivity } from '../hooks/useSessionActivity';
 import { sourceLabel } from '../lib/tokens';
 import { isCliBackend } from '@/lib/api';
@@ -130,18 +131,40 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
   const [searchQuery, setSearchQuery] = useState(query);
   const composingSearch = useRef(false), clearingSearch = useRef(false), submittedSearch = useRef(query);
   const clearPointer = useRef<AbortController | null>(null);
-  useEffect(() => () => { clearPointer.current?.abort(); }, []);
+  const searchTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    clearPointer.current?.abort();
+    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+  }, []);
   useEffect(() => {
     submittedSearch.current = query;
     if (!composingSearch.current && !clearingSearch.current) setSearchQuery(query);
   }, [query]);
-  const changeSearch = (q: string) => {
-    setSearchQuery(q);
-    if (composingSearch.current || clearingSearch.current || q === submittedSearch.current) return;
-    submittedSearch.current = q;
-    onChange({ q });
+  const cancelSearchTimer = () => {
+    if (searchTimer.current !== null) {
+      window.clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
   };
-  const clearSearch = () => { clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; changeSearch(''); };
+  const changeSearch = (q: string, immediate = false) => {
+    setSearchQuery(q);
+    if (composingSearch.current || clearingSearch.current) return;
+    cancelSearchTimer();
+    if (q === submittedSearch.current) return;
+    if (immediate) {
+      submittedSearch.current = q;
+      onChange({ q });
+      return;
+    }
+    searchTimer.current = window.setTimeout(() => {
+      searchTimer.current = null;
+      if (!composingSearch.current && !clearingSearch.current && q !== submittedSearch.current) {
+        submittedSearch.current = q;
+        onChange({ q });
+      }
+    }, 160);
+  };
+  const clearSearch = () => { clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; changeSearch('', true); };
   const searchInput = useRef<HTMLInputElement>(null), sourceTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
   const searchClearPress: Pick<ComponentProps<typeof Button>, 'onPointerDownCapture'> = {
     onPointerDownCapture: event => {
@@ -201,18 +224,23 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
     } catch { setExportError(true); }
     finally { setExporting(false); }
   };
-  return <section aria-label={t('usage.activity.allSessions')} aria-busy={loading} className="@container/session-browser min-w-0 rounded-2xl border border-separator bg-surface p-4 sm:p-5">
+  return <section aria-label={t('usage.activity.allSessions')} aria-busy={loading} className="@container/session-browser relative min-w-0 rounded-2xl border border-separator bg-surface p-4 sm:p-5">
+    <DashboardRangeSyncOverlay visible={loading} />
     <div className="flex flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       <div role="group" aria-label={t('usage.activity.filters')} className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2 @3xl/session-browser:w-auto @3xl/session-browser:flex-none">
-        <SearchField aria-label={t('usage.activity.search')} variant="secondary" className="min-w-0 w-full @3xl/session-browser:w-56" value={searchQuery} onChange={changeSearch} onClear={clearSearch}>
+        <SearchField aria-label={t('usage.activity.search')} variant="secondary" className="min-w-0 w-full @3xl/session-browser:w-56" value={searchQuery} onChange={next => changeSearch(next)} onClear={clearSearch}>
           <Label className="sr-only">{t('usage.activity.search')}</Label>
           <SearchField.Group className="!h-8 !min-h-8"><SearchField.SearchIcon /><SearchField.Input ref={searchInput} className="!text-xs" placeholder={t('usage.activity.searchPlaceholder')}
-            onCompositionStart={() => { composingSearch.current = true; }}
-            onCompositionEnd={event => { composingSearch.current = false; changeSearch(event.currentTarget.value); }}
+            onCompositionStart={() => { cancelSearchTimer(); composingSearch.current = true; }}
+            onCompositionEnd={event => { composingSearch.current = false; changeSearch(event.currentTarget.value, true); }}
             onKeyDownCapture={event => {
               // Keep SearchField's key handlers out of IME confirmation/cancellation.
-              if ((event.key === 'Enter' || event.key === 'Escape') && (composingSearch.current || event.nativeEvent.isComposing || event.keyCode === 229)) event.stopPropagation();
+              if ((event.key === 'Enter' || event.key === 'Escape') && (composingSearch.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
+                event.stopPropagation();
+                return;
+              }
+              if (event.key === 'Enter') changeSearch(event.currentTarget.value, true);
             }}
           /><SearchField.ClearButton {...searchClearPress} /></SearchField.Group>
         </SearchField>
@@ -248,15 +276,15 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
         <SessionSortControl sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} onChange={onChange} />
       </div>
       <div role="group" aria-label={t('usage.activity.listActions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 border-l border-separator pl-3">
-        <Button size="sm" variant="ghost" className="!h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isDisabled={exporting || loading}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
+        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
       </div>
       </div>
-      {hasFilters && <div role="group" aria-label={t('usage.activity.selectedFilters')} className="flex min-w-0 flex-wrap items-center gap-1">
+      {hasFilters && <div role="group" aria-label={t('usage.activity.selectedFilters')} className="panel-arrival flex min-w-0 flex-wrap items-center gap-1">
         {query.trim() && <SessionFilterChip label={t('usage.activity.searchFilter', { query: query.trim() })} buttonProps={searchClearPress} onRemove={() => { clearSearch(); searchInput.current?.focus(); }} />}
         {sources.map(source => <SessionFilterChip key={source} label={`Agent: ${sourceLabel(source)}`} onRemove={() => { onChange({ sources: sources.filter(value => value !== source) }); sourceTrigger.current?.focus(); }} />)}
         {project && <SessionFilterChip label={`${t('usage.explorer.project')}: ${project}`} onRemove={() => { onChange({ project: '' }); projectTrigger.current?.querySelector<HTMLButtonElement>('button')?.focus(); }} />}
         {value.model&&<SessionFilterChip label={value.model} onRemove={()=>onChange({model:undefined})}/>}
-        <Button {...searchClearPress} variant="tertiary" size="sm" className="!h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; submittedSearch.current = ''; setSearchQuery(''); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
+        <Button {...searchClearPress} variant="tertiary" size="sm" className="pressable-control !h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { cancelSearchTimer(); clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; submittedSearch.current = ''; setSearchQuery(''); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
       </div>}
       <div ref={resultTop} className="min-w-0 scroll-mt-4">
         <p role="status" data-session-count className="text-xs tabular-nums text-muted">
@@ -284,7 +312,7 @@ export function FocusedSession({ rows, source, sessionId, focusKey, range }: { r
 
 function SessionFilterChip({ label, onRemove, buttonProps }: { label: string; onRemove(): void; buttonProps?: Pick<ComponentProps<typeof Button>, 'onPointerDownCapture'> }) {
   const { t } = useTranslation();
-  return <Button {...buttonProps} className="!h-6 !min-h-6 max-w-full !gap-1 !px-2 !text-[11px]" variant="tertiary" size="sm" onPress={onRemove} aria-label={t('usage.activity.removeFilter', { label })}>
+  return <Button {...buttonProps} className="chip-arrival pressable-control !h-6 !min-h-6 max-w-full !gap-1 !px-2 !text-[11px]" variant="tertiary" size="sm" onPress={onRemove} aria-label={t('usage.activity.removeFilter', { label })}>
     <span className="min-w-0 truncate" title={label}>{label}</span><X className="size-3 shrink-0" aria-hidden />
   </Button>;
 }
@@ -298,7 +326,7 @@ function SessionSortControl({ sorting, onChange }: { sorting: SessionSorting; on
     }} variant="secondary" className="min-w-0 max-w-64 @3xl/session-browser:hidden">
       <Label className="sr-only">{t('usage.explorer.sort')}</Label>
       <Select.Trigger data-session-sort className="!h-8 !min-h-8 !w-fit max-w-full !items-center !gap-1.5 !py-0 !text-xs">
-        {sorting.direction === 'ascending' ? <ArrowUp className="size-3.5 shrink-0" aria-hidden /> : <ArrowDown className="size-3.5 shrink-0" aria-hidden />}
+        <ArrowUp className={`chevron-indicator size-3.5 shrink-0 ${sorting.direction === 'descending' ? 'rotate-180' : ''}`} aria-hidden />
         <Select.Value className="truncate !text-xs !leading-4" /><Select.Indicator />
       </Select.Trigger>
       <FilterSelectPopover className="w-64"><ListBox aria-label={t('usage.explorer.sort')}>
@@ -321,16 +349,28 @@ function SessionSortButton({ label, column, sorting }: { label: string; column: 
 
 function SessionRows({ rows, availableSessions = rows, showTokenShare, sorting, childrenByParent, range, autoOpenKey, depth=0, metricHeaders=false }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; showTokenShare: boolean; sorting?: SessionSorting; childrenByParent?: Map<string,SessionActivity[]>; range?: DetailRange; autoOpenKey?: string; depth?:number; metricHeaders?: boolean }) {
   const { t } = useTranslation();
-  const [selected,setSelected]=useState<Pick<SessionActivity,'source'|'sessionId'>|null>(null);
-  const detailRow=rows.find(row=>selected&&row.source===selected.source&&row.sessionId===selected.sessionId);
+  const [selectedRow, setSelectedRow] = useState<SessionActivity | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [openVersion, setOpenVersion] = useState(0);
+  const lastAutoOpenKey = useRef<string | undefined>(undefined);
+  const detailRow = selectedRow ? (rows.find(row => row.source === selectedRow.source && row.sessionId === selectedRow.sessionId) ?? selectedRow) : null;
   const container = useRef<HTMLDivElement>(null);
-  const targetSource = rows[0]?.source, targetId = rows[0]?.sessionId;
+  const targetRow = rows[0];
+  useEffect(() => {
+    if (detailOpen || !selectedRow) return;
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => setSelectedRow(null), reduced ? 0 : 180);
+    return () => window.clearTimeout(timer);
+  }, [detailOpen, selectedRow]);
   useLayoutEffect(() => {
-    if (!autoOpenKey || !targetSource || !targetId) return;
+    if (!autoOpenKey || !targetRow) return;
+    if (lastAutoOpenKey.current === autoOpenKey) return;
+    lastAutoOpenKey.current = autoOpenKey;
     container.current?.querySelector<HTMLButtonElement>('[data-session-trigger]')?.focus({ preventScroll: true });
-    setSelected({ source: targetSource, sessionId: targetId });
-  }, [autoOpenKey, targetSource, targetId]);
-  useEffect(()=>{if(selected&&!detailRow)setSelected(null);},[selected,detailRow]);
+    setSelectedRow(targetRow);
+    setOpenVersion(v => v + 1);
+    setDetailOpen(true);
+  }, [autoOpenKey, targetRow]);
   return <div ref={container} className={`${depth === 0 ? '@container/session-list ' : ''}divide-y divide-separator`}>
       {sorting && <div role="group" aria-label={t('usage.explorer.sort')} className="hidden grid-cols-[3rem_minmax(0,1fr)] rounded-lg bg-surface-secondary py-1 text-xs font-medium text-muted @3xl/session-list:grid">
         <span aria-hidden />
@@ -344,8 +384,8 @@ function SessionRows({ rows, availableSessions = rows, showTokenShare, sorting, 
           <div className="flex justify-end"><SessionSortButton label={t('usage.common.cost')} column="cost" sorting={sorting} /></div>
         </div></div>
       </div>}
-      {rows.map(row => <SessionRow key={sessionIdentity(row)} row={row} availableSessions={availableSessions} showTokenShare={showTokenShare} childrenByParent={childrenByParent} range={range} depth={depth} showMetricHeaders={Boolean(sorting) || metricHeaders} onOpen={() => setSelected(row)} />)}
-      {detailRow && <SessionInsightDetails key={sessionIdentity(detailRow)} row={detailRow} sessions={availableSessions} showTokenShare={showTokenShare} range={range} onClose={() => setSelected(null)} />}
+      {rows.map(row => <SessionRow key={sessionIdentity(row)} row={row} availableSessions={availableSessions} showTokenShare={showTokenShare} childrenByParent={childrenByParent} range={range} depth={depth} showMetricHeaders={Boolean(sorting) || metricHeaders} onOpen={() => { setSelectedRow(row); setOpenVersion(v => v + 1); setDetailOpen(true); }} />)}
+      {detailRow && <SessionInsightDetails key={`${sessionIdentity(detailRow)}:${openVersion}`} isOpen={detailOpen} row={detailRow} sessions={availableSessions} showTokenShare={showTokenShare} range={range} onClose={() => setDetailOpen(false)} />}
     </div>;
 }
 
@@ -362,8 +402,8 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
   return <div className="py-1 [--session-step:1rem] @3xl/session-list:[--session-step:1.5rem]" style={{ '--session-depth': Math.min(depth, 3), '--session-child-depth': Math.min(depth + 1, 3) } as CSSProperties} data-session-row data-session-depth={depth}>
     <div data-session-open-row={open} className={`relative grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)] items-start rounded-lg @3xl/session-list:grid-cols-[3rem_minmax(0,1fr)] ${open ? 'bg-accent/5' : ''}`}>
       {open && <span data-session-expanded-mark aria-hidden className="pointer-events-none absolute inset-y-1 left-[calc(var(--session-depth)*var(--session-step))] w-0.5 rounded-full bg-accent" />}
-      {children.length ? <Button data-session-disclosure size="sm" variant="ghost" className={`relative z-10 translate-x-[calc(var(--session-depth)*var(--session-step))] ${identity.shortId ? 'mt-2' : 'mt-1.5'} !h-8 !min-h-8 !w-full !min-w-0 !px-0 !text-xs tabular-nums @3xl/session-list:mt-2 ${open ? 'text-accent' : 'text-muted'}`} aria-expanded={open} aria-controls={childrenId} aria-label={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${title} · ${children.length}`} onPress={() => setOpen(!open)}><span className="flex items-center gap-0.5" title={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${children.length}`}><ChevronRight className={`size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span>{children.length}</span></span></Button> : <span aria-hidden />}
-      <button type="button" data-session-trigger aria-haspopup="dialog" onClick={onOpen} className={`grid min-h-12 w-full cursor-pointer rounded-lg py-1.5 text-left outline-offset-2 ${depth >= 2 ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'} ${open ? 'hover:bg-accent/10' : 'hover:bg-surface-secondary/60'} focus-visible:outline-2 focus-visible:outline-accent ${sessionColumns}`}>
+      {children.length ? <Button data-session-disclosure size="sm" variant="ghost" className={`pressable-control relative z-10 translate-x-[calc(var(--session-depth)*var(--session-step))] ${identity.shortId ? 'mt-2' : 'mt-1.5'} !h-8 !min-h-8 !w-full !min-w-0 !px-0 !text-xs tabular-nums @3xl/session-list:mt-2 ${open ? 'text-accent' : 'text-muted'}`} aria-expanded={open} aria-controls={childrenId} aria-label={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${title} · ${children.length}`} onPress={() => setOpen(!open)}><span className="flex items-center gap-0.5" title={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${children.length}`}><ChevronRight className={`chevron-indicator size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span>{children.length}</span></span></Button> : <span aria-hidden />}
+      <button type="button" data-session-trigger aria-haspopup="dialog" onClick={onOpen} className={`grid min-h-12 w-full cursor-pointer rounded-lg py-1.5 text-left outline-offset-2 transition-colors duration-[var(--motion-press)] motion-reduce:transition-none ${depth >= 2 ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'} ${open ? 'hover:bg-accent/10' : 'hover:bg-surface-secondary/60'} focus-visible:outline-2 focus-visible:outline-accent ${sessionColumns}`}>
         <div className={`${sessionIdentityColumns} ${showMetricHeaders ? sessionDurationIdentityColumns : sessionPreviewIdentityColumns}`}>
             <div data-session-name className={`flex min-w-0 items-center gap-2 pl-[calc(var(--session-depth)*var(--session-step))] ${children.length ? 'min-h-8' : ''} @3xl/session-list:min-h-0 @3xl/session-list:gap-2.5`}>
               <ProviderIcon provider={row.source} size={20} />
@@ -396,7 +436,7 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
     </div>
     {children.length > 0 && <div id={childrenId} hidden={!open} data-session-related className="relative mb-1 min-w-0 bg-surface-secondary/30">
       <span data-session-tree-line aria-hidden className="pointer-events-none absolute inset-y-0 left-[calc(var(--session-child-depth)*var(--session-step))] border-l border-separator" />
-      {open && <>
+      {open && <div className="panel-arrival">
         <div data-related-toolbar role="group" aria-label={`${t('usage.activity.relatedSessions')} · ${title}`} className="relative flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pl-[calc(2.75rem+var(--session-depth)*var(--session-step))] pr-1 @3xl/session-list:pl-[calc(3.5rem+var(--session-depth)*var(--session-step))] @3xl/session-list:pr-2">
           <p className="shrink-0 text-xs font-medium text-muted">{t('usage.activity.relatedSessions')}</p>
           {models.length > 1 || model !== 'all' ? <div className="flex min-w-0 max-w-60 flex-1 items-center gap-1.5 text-xs text-muted"><span className="shrink-0">{t('usage.common.model')}:</span><Select aria-label={t('usage.common.model')} value={model} onChange={key => setModel(String(key))} variant="secondary" className="min-w-0 max-w-full">
@@ -407,7 +447,7 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
         </div>
         <SessionRows rows={visible} availableSessions={availableSessions} showTokenShare={showTokenShare} childrenByParent={childrenByParent} depth={depth + 1} metricHeaders={showMetricHeaders} range={range} />
         {!visible.length && <p className="py-3 pl-11 text-xs text-muted @3xl/session-list:pl-14">{t('usage.activity.noMatches')}</p>}
-      </>}
+      </div>}
     </div>}
   </div>;
 }

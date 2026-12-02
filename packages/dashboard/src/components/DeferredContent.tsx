@@ -7,15 +7,16 @@ export function DeferredContent<P extends object>({ load, componentProps, onPend
   const { t } = useTranslation();
   const [Content, setContent] = useState<ComponentType<P> | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setFailed(false);
     void load().then(value => { if (active) setContent(() => value); }, () => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [load]);
+  }, [load, attempt]);
   if (Content) return <Content {...componentProps} />;
-  const pending = <div role="status" className="flex items-center justify-center gap-3 p-6 text-sm text-muted">
-    {failed ? <><span>{t('shell.featureLoadFailed')}</span><Button size="sm" variant="secondary" onPress={() => window.location.reload()}>{t('shell.retryFeature')}</Button></>
+  const pending = <div role="status" className="panel-arrival flex items-center justify-center gap-3 p-6 text-sm text-muted">
+    {failed ? <><span>{t('shell.featureLoadFailed')}</span><Button size="sm" variant="secondary" onPress={() => { if (attempt >= 1) window.location.reload(); else setAttempt(n => n + 1); }}>{t('usage.detail.retry')}</Button></>
       : <><Spinner size="sm" /><span>{t('shell.loadingFeature')}</span></>}
   </div>;
   return onPendingClose ? <Modal.Backdrop isOpen onOpenChange={open => { if (!open) onPendingClose(); }}>

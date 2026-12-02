@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Button, Input, Label, Modal, TextField } from '@heroui/react';
+import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { QuotaPreferencePatch, QuotaPreferences, QuotaProfile, QuotaProviderState } from 'quotern-core/quota/shared/quota';
 import { AccountLaunchControls, AccountLaunchSettings, useAccountLaunch } from './AccountLaunchControls';
+import { InlineConfirmAction } from './InlineConfirmAction';
 import { localizeQuotaWindowLabel } from 'quotern-i18n/quota';
 import type { SupportedLocale } from 'quotern-i18n';
 import '../i18n/quota-experience-messages';
@@ -39,8 +41,8 @@ export function QuotaProfilesManager({ preferences, providers, onSave }: { prefe
         <AccountLaunchSettings controller={launch} />
         <div className="flex flex-col gap-3">
           {profiles.map(profile => <div key={profile.id} className="rounded-xl bg-surface-secondary p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{profile.provider === 'codex' ? 'Codex' : 'Claude'} · {profile.label}</p><div className="flex gap-1"><Button size="sm" variant="ghost" className="h-7 text-xs" isDisabled={busy} onPress={() => { setEditing(profile.id); setProvider(profile.provider); setLabel(profile.label); setDirectory(profile.directory); setError(null); }}>{t('usage.profiles.edit')}<span className="sr-only"> {profile.label}</span></Button><Button size="sm" variant="ghost" className="h-7 text-xs" isDisabled={busy} onPress={() => void save(profiles.filter(item => item.id !== profile.id)).then(ok => { if (ok && editing === profile.id) clear(); })}>{t('usage.profiles.remove')}<span className="sr-only"> {profile.label}</span></Button></div></div>
-            <details className="mt-2 text-xs text-muted"><summary className="w-fit cursor-pointer focus-visible:outline-2 focus-visible:outline-accent">{t('experience.directory')}</summary><p className="mt-1 break-all">{profile.directory}</p></details>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">{profile.provider === 'codex' ? 'Codex' : 'Claude'} · {profile.label}</p><div className="flex flex-wrap items-center gap-1"><Button size="sm" variant="ghost" className="pressable-control h-7 text-xs" isDisabled={busy} onPress={() => { setEditing(profile.id); setProvider(profile.provider); setLabel(profile.label); setDirectory(profile.directory); setError(null); }}>{t('usage.profiles.edit')}<span className="sr-only"> {profile.label}</span></Button><InlineConfirmAction label={t('usage.profiles.remove')} ariaLabel={`${t('usage.profiles.remove')} ${profile.label}`} confirmLabel={t('usage.common.confirm')} cancelLabel={t('usage.profiles.cancel')} size="sm" variant="ghost" className="pressable-control h-7 text-xs" isDisabled={busy} isPending={busy} onConfirm={async () => { const ok = await save(profiles.filter(item => item.id !== profile.id)); if (ok && editing === profile.id) clear(); }} /></div></div>
+            <details className="group/dir mt-2 text-xs text-muted"><summary className="inline-flex w-fit cursor-pointer list-none items-center gap-1 rounded focus-visible:outline-2 focus-visible:outline-accent"><ChevronRight className="chevron-indicator size-3.5 shrink-0 group-open/dir:rotate-90" aria-hidden />{t('experience.directory')}</summary><p className="mt-1 break-all">{profile.directory}</p></details>
             <ProfileIdentity profile={profile} providers={providers} />
             <div className="mt-2 flex gap-5 text-xs"><label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={profile.enabled} disabled={busy} onChange={event => void save(profiles.map(item => item.id === profile.id ? { ...item, enabled: event.target.checked } : item))} />{t('usage.profiles.monitor')}<span className="sr-only"> {profile.label}</span></label><label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={profile.alerts !== false} disabled={busy} onChange={event => void save(profiles.map(item => item.id === profile.id ? { ...item, alerts: event.target.checked } : item))} />{t('usage.profiles.alerts')}<span className="sr-only"> {profile.label}</span></label></div>
             <AccountLaunchControls profile={profile} controller={launch} disabled={busy} />
@@ -53,7 +55,7 @@ export function QuotaProfilesManager({ preferences, providers, onSave }: { prefe
           <TextField isRequired isDisabled={busy} value={label} onChange={setLabel}><Label>{t('usage.profiles.label')}</Label><Input placeholder={t('usage.profiles.labelExample')} maxLength={60} /></TextField>
           <TextField isRequired isDisabled={busy} value={directory} onChange={setDirectory}><Label>{t(provider === 'codex' ? 'usage.profiles.codexHome' : 'usage.profiles.claudeConfig')}</Label><Input placeholder={t('usage.profiles.pathExample')} maxLength={2048} /></TextField>
           {error && <p role="alert" className="text-xs text-danger">{t(error)}</p>}
-          <div className="flex gap-2"><Button type="submit" size="sm" variant="secondary" isDisabled={busy || (!editing && profiles.length >= 20)}>{t(busy ? 'usage.profiles.saving' : editing ? 'usage.profiles.save' : 'usage.profiles.add')}</Button>{editing && <Button size="sm" variant="ghost" isDisabled={busy} onPress={clear}>{t('usage.profiles.cancel')}</Button>}</div>
+          <div className="flex gap-2"><Button type="submit" size="sm" variant="secondary" className="pressable-control" isPending={busy} isDisabled={busy || (!editing && profiles.length >= 20)}>{t(busy ? 'usage.profiles.saving' : editing ? 'usage.profiles.save' : 'usage.profiles.add')}</Button>{editing && <Button size="sm" variant="ghost" className="pressable-control" isDisabled={busy} onPress={clear}>{t('usage.profiles.cancel')}</Button>}</div>
         </form>
       </Modal.Body>
     </Modal.Dialog></Modal.Container></Modal.Backdrop>

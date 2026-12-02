@@ -32,10 +32,15 @@
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--surface-foreground);
+  transition: background-color var(--motion-press, 90ms) var(--motion-settle, ease), border-color var(--motion-press, 90ms) var(--motion-settle, ease), transform var(--motion-press, 90ms) var(--motion-settle, ease);
 }
 
 .appearance-option[data-hovered] {
   background: var(--surface-hover);
+}
+
+.appearance-option[data-pressed] {
+  transform: scale(0.985);
 }
 
 .appearance-option[data-selected] {
@@ -51,11 +56,26 @@
   flex: none;
   inline-size: 0.875rem;
   block-size: 0.875rem;
+  opacity: 0;
+  transform: scale(0.75);
   visibility: hidden;
+  transition: opacity var(--motion-press, 90ms) var(--motion-settle, ease), transform var(--motion-press, 90ms) var(--motion-settle, ease);
 }
 
 .appearance-option[data-selected] .appearance-option-check {
+  opacity: 1;
+  transform: scale(1);
   visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appearance-option,
+  .appearance-option-check {
+    transition: none;
+  }
+  .appearance-option[data-pressed] {
+    transform: none;
+  }
 }
 
 .appearance-option--mode {

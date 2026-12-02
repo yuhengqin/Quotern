@@ -282,8 +282,8 @@ const HeatmapCellsGrid = memo(function HeatmapCellsGrid({
               aria-pressed={onSelectDate ? isSelected : undefined}
               className={
                 isSelected
-                  ? 'block cursor-pointer rounded-[3px] ring-1 ring-accent transition-[transform,background-color] duration-100 motion-safe:hover:scale-110'
-                  : 'block cursor-pointer rounded-[3px] transition-[transform,background-color] duration-100 motion-safe:hover:scale-110'
+                  ? 'pressable-control block cursor-pointer rounded-[3px] ring-1 ring-accent motion-safe:hover:scale-110'
+                  : 'pressable-control block cursor-pointer rounded-[3px] motion-safe:hover:scale-110'
               }
               data-day-index={di}
               data-day={cell.day}
@@ -508,29 +508,9 @@ export function ActivityHeatmap({
   );
 
   const tooltipCell = tooltip?.cell ?? null;
-  const [tooltipDetails, setTooltipDetails] = useState<{
-    day: string;
-    entries: TooltipModelEntry[];
-  } | null>(null);
-
-  useEffect(() => {
-    if (!tooltipCell) {
-      setTooltipDetails(null);
-      return;
-    }
-
-    setTooltipDetails(null);
-    const frame = window.requestAnimationFrame(() => {
-      setTooltipDetails({
-        day: tooltipCell.day,
-        entries: buildTooltipModelEntries(
-          tooltipCell,
-          modelSources,
-          sourceFilterSet,
-        ),
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
+  const tooltipEntries = useMemo(() => {
+    if (!tooltipCell) return [];
+    return buildTooltipModelEntries(tooltipCell, modelSources, sourceFilterSet);
   }, [modelSources, sourceFilterSet, tooltipCell]);
 
   if (!weeks.length) {
@@ -550,7 +530,7 @@ export function ActivityHeatmap({
     );
     tooltipNode = createPortal(
       <div
-        className="pointer-events-none fixed z-50 w-72 max-w-[calc(100vw-24px)] rounded-[10px] border-0 bg-overlay p-3 text-overlay-foreground shadow-surface"
+        className="floating-tooltip-surface pointer-events-none fixed z-50 w-72 max-w-[calc(100vw-24px)] rounded-[10px] border-0 bg-overlay p-3 text-overlay-foreground shadow-surface"
         role="tooltip"
         style={{
           left: clampedLeft,
@@ -561,10 +541,8 @@ export function ActivityHeatmap({
         <HeatmapTooltipContent
           cell={tooltipCell}
           heatmapColors={heatmapColors}
-          isLoading={tooltipDetails?.day !== tooltipCell.day}
-          modelEntries={
-            tooltipDetails?.day === tooltipCell.day ? tooltipDetails.entries : []
-          }
+          isLoading={false}
+          modelEntries={tooltipEntries}
         />
       </div>,
       document.body,

@@ -74,14 +74,14 @@ export function PlatformFilterSelect({
               {t('usage.heatmap.filterScope')}
             </Popover.Heading>
             <button
-              className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+              className="pressable-control rounded-md px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface-secondary hover:text-foreground"
               type="button"
               onClick={() => onChange([...allSources])}
             >
               {t('usage.filter.all')}
             </button>
             <button
-              className="rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+              className="pressable-control rounded-md px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface-secondary hover:text-foreground"
               type="button"
               onClick={() => onChange([])}
             >
@@ -101,7 +101,7 @@ export function PlatformFilterSelect({
                 <li aria-selected={isSelected} key={source} role="option">
                   <button
                     className={cn(
-                      'flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs transition-colors',
+                      'pressable-control flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-xs',
                       'hover:bg-surface-secondary',
                       isSelected && 'bg-accent/10 hover:bg-accent/15',
                     )}

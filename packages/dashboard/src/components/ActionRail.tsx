@@ -16,7 +16,7 @@ const glassShell =
   'rounded-[14px] border border-white/50 bg-white/55 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_rgb(0_0_0/0.06)] backdrop-blur-xl dark:border-white/10 dark:bg-black/40';
 
 const fabBtn =
-  'flex size-10 items-center justify-center rounded-[10px] text-muted opacity-45 transition-all duration-150 hover:bg-white/60 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 disabled:pointer-events-none disabled:opacity-30 dark:hover:bg-white/10';
+  'pressable-control flex size-10 items-center justify-center rounded-[10px] text-muted opacity-45 hover:bg-white/60 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 disabled:pointer-events-none disabled:opacity-30 dark:hover:bg-white/10';
 
 const THEME_MODE_ICON: Record<ThemeMode, typeof SunMoonIcon> = {
   system: SunMoonIcon,
@@ -56,7 +56,7 @@ export function ActionRail({
         className={fabBtn}
       >
         {refreshing ? (
-          <Loader2Icon className="size-4 animate-spin" />
+          <Loader2Icon className="size-4 motion-safe:animate-spin" />
         ) : (
           <RefreshCwIcon className="size-4" />
         )}

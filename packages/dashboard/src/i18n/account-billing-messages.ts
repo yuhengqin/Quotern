@@ -11,7 +11,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'account.identityRequired': ['请先刷新此账号额度，待身份验证成功后再启用自动换号。', 'Refresh this account’s quota and enable automatic switching after its identity is verified.', 'アカウントの使用枠を更新し、身元確認後に自動切替を有効にしてください。', '이 계정의 할당량을 새로고침하고 신원 확인 후 자동 전환을 켜세요.'],
   'account.isolated': ['隔离开发环境不执行自动换号。', 'Automatic switching does not run in isolated development.', '分離開発では自動切替を実行しません。', '격리 개발 환경에서는 자동 전환하지 않습니다.'],
   'account.lastSwitch': ['{{time}} · {{from}} → {{to}}', '{{time}} · {{from}} → {{to}}', '{{time}} · {{from}} → {{to}}', '{{time}} · {{from}} → {{to}}'],
-  'account.unavailable': ['保存的默认配置已暂停、移除或不属于当前运行端，请重新选择。', 'The saved default is paused, removed, or belongs to another runtime. Select it again.', '保存した既定は停止・削除済み、または別の実行環境に属します。選び直してください。', '저장된 기본 프로필이 중지 또는 삭제되었거나 다른 런타임에 속합니다. 다시 선택하세요.'],
+  'account.unavailable': ['保存的默认配置已暂停、移除或不属于当前版本，请重新选择。', 'The saved default is paused, removed, or belongs to another Quotern instance. Select it again.', '保存した既定は停止・削除済み、または別の環境に属します。選び直してください。', '저장된 기본 프로필이 중지 또는 삭제되었거나 다른 인스턴스에 속합니다. 다시 선택하세요.'],
   'account.launched': ['已请求打开 {{name}} 的新终端。', 'Requested a new terminal for {{name}}.', '{{name}} の新しいターミナルを要求しました。', '{{name}}의 새 터미널을 요청했습니다.'],
   'account.saved': ['默认启动设置已保存', 'Launch preferences saved', '起動設定を保存しました', '실행 설정을 저장했습니다'],
   'account.cliMissing': ['未找到可用的 CLI。请安装 Claude Code / Codex，并确保命令可从终端启动。', 'The CLI was not found. Install Claude Code / Codex and make its command available in your terminal.', 'CLI が見つかりません。Claude Code / Codex をインストールし、ターミナルから起動できることを確認してください。', 'CLI를 찾지 못했습니다. Claude Code / Codex를 설치하고 터미널에서 실행 가능한지 확인하세요.'],

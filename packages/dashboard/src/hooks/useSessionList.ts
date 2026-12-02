@@ -23,7 +23,7 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
   const state = useCachedRangeQuery(query, query, load, enabled);
   const [previous, setPrevious] = useState<SessionActivitySnapshot | SessionListPage | null>(null);
   useEffect(() => { if (state.data) setPrevious(state.data); }, [state.data]);
-  const data = state.data ?? (state.error ? null : previous);
+  const data = state.data ?? previous;
   const exportCsv = async () => {
     try {
       return (await request<{ csv: string }>(sessionListQuery(search, range, true), { signal: AbortSignal.timeout(30_000) })).csv;

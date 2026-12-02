@@ -143,6 +143,11 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const groups = useMemo(() => filterAndSortPricingGroups(groupPricingCatalog(filterPricingCatalog(scopedRows, { ...advancedFilters, providers: providerFilters })), debouncedQuery, sort, usedOnly), [scopedRows, debouncedQuery, sort, providerFilters, advancedFilters, usedOnly]);
   const selectedGroups = useMemo(() => selected.flatMap(id => modelGroups.find(group => group.id === id) ?? []), [selected, modelGroups]);
   const canCompare = selectedGroups.length >= MIN_COMPARISON_MODELS;
+  const [cachedComparison, setCachedComparison] = useState<{ groups: typeof selectedGroups; channels: typeof selectedChannels } | null>(null);
+  useEffect(() => {
+    if (canCompare) setCachedComparison({ groups: selectedGroups, channels: selectedChannels });
+  }, [canCompare, selectedGroups, selectedChannels]);
+  const comparisonSource = canCompare ? { groups: selectedGroups, channels: selectedChannels } : cachedComparison;
   const toggleComparison = (id: string) => {
     if (!selected.includes(id) && selected.length >= MAX_COMPARISON_MODELS) {
       const notice = { title: <strong className="font-semibold">{t('pricing.compare.limit', { count: MAX_COMPARISON_MODELS })}</strong>, variant: 'default' as const };
@@ -165,7 +170,6 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   };
   const clearSessionModels = (q = query) => { void navigate({ to: '/pricing', search: { q } }); };
   const clearFilters = () => { setQuery(''); setDebouncedQuery(''); setProviderFilters([]); setAdvancedFilters(EMPTY_PRICING_FILTERS); setUsedOnly(false); if (sessionModels?.length) clearSessionModels(''); };
-  const sortKey = `${sort.column}:${sort.direction}`;
   const tableTimestamp = catalog?.generatedAt ?? catalog?.updatedAt;
   const dateLabel = tableTimestamp && Number.isFinite(Date.parse(tableTimestamp)) ? new Date(tableTimestamp).toLocaleString(locale, { hour12: false }) : t('pricing.summary.unknownDate');
   const tableDateKind = catalog?.generatedAt ? t('pricing.summary.generatedAt') : t('pricing.summary.updatedAt');
@@ -198,7 +202,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
         {!isDemoMode() && <Button ref={editorTrigger} size="sm" variant="secondary" className="h-8 min-h-8 text-xs" onPress={() => editModel('')}>{t('admin.pricing')}</Button>}
       </div>
       {!isDemoMode() && <ManualPricingEditor model={editingModel} onClose={closeEditor} catalog={catalog?.models ?? []} currency={currency} exchangeRate={exchangeRate?.rate ?? null} />}
-      {hasFilterChips && <div className="flex shrink-0 flex-wrap items-center gap-1" aria-label={t('pricing.filters.selected')}>
+      {hasFilterChips && <div className="panel-arrival flex shrink-0 flex-wrap items-center gap-1" aria-label={t('pricing.filters.selected')}>
         {sessionModels?.length && <ActiveFilter label={t('usage.detail.sessionModels')} onRemove={() => clearSessionModels()}>{t('usage.detail.sessionModelsCount', { count: sessionModels.length })}</ActiveFilter>}
         {query.trim() && <ActiveFilter label={t('pricing.filters.search')} onRemove={() => { setQuery(''); setDebouncedQuery(''); }}>{t('pricing.filters.searchChip', { query: query.trim() })}</ActiveFilter>}
         {usedOnly && <ActiveFilter label={t('pricing.filters.usage')} onRemove={() => setUsedOnly(false)}>{t('pricing.filters.usedChip')}</ActiveFilter>}
@@ -242,24 +246,24 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
       {loading ? <div aria-label={t('pricing.loading')} className="min-h-0 flex-1 space-y-3 overflow-hidden">{Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}</div>
         : error ? <div className="flex flex-1 flex-col items-center justify-center gap-4"><StatusBanner tone="error" title={t('pricing.loadError')} /><Button variant="outline" onPress={() => setRetry(value => value + 1)}>{t('pricing.retry')}</Button></div>
           : <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
-            {selectedGroups.length > 0 && <div role="group" aria-label={t('pricing.compare.operations')} className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 rounded-xl border border-accent/20 bg-accent-soft/30 px-2 py-1">
+            {selectedGroups.length > 0 && <div role="group" aria-label={t('pricing.compare.operations')} className="chip-arrival flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 rounded-xl border border-accent/20 bg-accent-soft/30 px-2 py-1">
               <div role="status" aria-atomic="true" className="shrink-0 text-xs font-medium tabular-nums">
                 <span aria-hidden="true">{selectedGroups.length} / {MAX_COMPARISON_MODELS}</span>
                 <span className="sr-only">{t('pricing.compare.selectedCount', { count: selectedGroups.length, max: MAX_COMPARISON_MODELS })}</span>
               </div>
               {selectedGroups.length > 0 && <div role="group" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto p-0.5" aria-label={t('pricing.compare.selectedModels')}>
-                {selectedGroups.map(group => <Button key={group.id} variant="tertiary" size="sm" className="!h-6 !min-h-6 max-w-40 shrink-0 !gap-1 !px-1.5 !text-[11px]" aria-label={t('pricing.compare.remove', { name: getPricingModelName(group.model, group.displayName) })} onPress={() => setSelected(current => current.filter(id => id !== group.id))}><span className="truncate">{getPricingModelName(group.model, group.displayName)}</span><Xmark className="size-3 shrink-0" aria-hidden /></Button>)}
+                {selectedGroups.map(group => <Button key={group.id} variant="tertiary" size="sm" className="chip-arrival pressable-control !h-6 !min-h-6 max-w-40 shrink-0 !gap-1 !px-1.5 !text-[11px]" aria-label={t('pricing.compare.remove', { name: getPricingModelName(group.model, group.displayName) })} onPress={() => setSelected(current => current.filter(id => id !== group.id))}><span className="truncate">{getPricingModelName(group.model, group.displayName)}</span><Xmark className="size-3 shrink-0" aria-hidden /></Button>)}
               </div>}
-              {selectedGroups.length > 0 && <Button variant="ghost" size="sm" className="!h-7 !min-h-7 shrink-0 !px-2 !text-xs" onPress={() => setSelected([])}>{t('pricing.compare.clear')}</Button>}
+              {selectedGroups.length > 0 && <Button variant="ghost" size="sm" className="pressable-control !h-7 !min-h-7 shrink-0 !px-2 !text-xs" onPress={() => setSelected([])}>{t('pricing.compare.clear')}</Button>}
               <span id={comparisonStatusId} className="sr-only">{t('pricing.compare.hint')}</span>
-              <Button size="sm" className="!h-7 !min-h-7 shrink-0 !gap-1 !px-2 !text-xs" aria-describedby={comparisonStatusId} isDisabled={!canCompare} onPress={() => setComparisonOpen(true)}>
+              <Button size="sm" className="pressable-control !h-7 !min-h-7 shrink-0 !gap-1 !px-2 !text-xs" aria-describedby={comparisonStatusId} isDisabled={!canCompare} onPress={() => setComparisonOpen(true)}>
                 <Columns2 className="size-3.5" aria-hidden />
                 {canCompare ? t('pricing.compare.start') : t('pricing.compare.minimum', { count: MIN_COMPARISON_MODELS })}
               </Button>
             </div>}
-            <PricingList key={`${providerFilters.join(',')}:${debouncedQuery}:${sortKey}:${JSON.stringify(advancedFilters)}:${usedOnly}`} groups={groups} sort={sort} hasUsage={hasUsage} onSortChange={setSort} currency={currency} exchangeRate={exchangeRate?.rate ?? null} query={debouncedQuery} selected={selected} onCompare={toggleComparison} onEdit={isDemoMode() ? undefined : editModel} scenario={estimateEnabled ? scenario : null} />
+            <PricingList groups={groups} sort={sort} hasUsage={hasUsage} onSortChange={setSort} currency={currency} exchangeRate={exchangeRate?.rate ?? null} query={debouncedQuery} selected={selected} onCompare={toggleComparison} onEdit={isDemoMode() ? undefined : editModel} scenario={estimateEnabled ? scenario : null} />
           </div>}
-      {comparisonOpen && canCompare && <PricingComparison groups={selectedGroups} initialChannels={selectedChannels} onClose={() => setComparisonOpen(false)} scenario={scenario} onScenarioChange={value => { setScenario(value); setEstimateEnabled(true); }} currency={currency} exchangeRate={exchangeRate?.rate ?? null} usageStatus={usageStatus} />}
+      {comparisonSource && comparisonSource.groups.length >= MIN_COMPARISON_MODELS && <PricingComparison isOpen={comparisonOpen && canCompare} groups={comparisonSource.groups} initialChannels={comparisonSource.channels} onClose={() => setComparisonOpen(false)} scenario={scenario} onScenarioChange={value => { setScenario(value); setEstimateEnabled(true); }} currency={currency} exchangeRate={exchangeRate?.rate ?? null} usageStatus={usageStatus} />}
     </section>
   );
 }

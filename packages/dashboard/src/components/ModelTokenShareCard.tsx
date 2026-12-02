@@ -72,7 +72,7 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
           <span>{view.hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens' : t('usage.common.estimatedCost')}
             {metric === 'cost' && view.hasUnknownCosts && ` · ${t('usage.explorer.knownSubtotal')}`}</span>
-          <strong className="font-medium text-foreground tabular-nums" data-model-share-total>{formatDashboardMetric(metric, metric === 'cost' && view.hasUnknownCosts && !view.hasKnownCosts ? Number.NaN : view.total, locale)}</strong>
+          <strong key={formatDashboardMetric(metric, metric === 'cost' && view.hasUnknownCosts && !view.hasKnownCosts ? Number.NaN : view.total, locale)} className="metric-reading font-medium text-foreground tabular-nums" data-model-share-total>{formatDashboardMetric(metric, metric === 'cost' && view.hasUnknownCosts && !view.hasKnownCosts ? Number.NaN : view.total, locale)}</strong>
         </p>
       </div>
       <DashboardMetricTabs ariaLabel={t('usage.distribution.metricAria', { title })} metrics={METRICS} selectedMetric={metric} onMetricChange={setMetric} />
@@ -96,7 +96,7 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
               const name = item.isOther ? t('usage.modelShare.otherCount', { count: item.count }) : item.label;
               const itemDescription = `${descriptionId}-${index}`;
               return <li key={item.key} data-model-share-item={item.key}>
-                <button type="button" className="model-share-row" data-hidden={item.hidden || undefined}
+                <button type="button" className="model-share-row pressable-control" data-hidden={item.hidden || undefined}
                   aria-label={item.isOther ? t('usage.modelShare.viewOther', { count: item.count }) : t(item.hidden ? 'usage.distribution.show' : 'usage.distribution.hide', { label: item.label })}
                   aria-describedby={`${itemDescription}-share ${itemDescription}-metrics`}
                   aria-pressed={item.isOther ? undefined : !item.hidden}

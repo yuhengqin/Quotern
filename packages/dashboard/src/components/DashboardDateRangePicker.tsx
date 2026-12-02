@@ -8,11 +8,12 @@ import { useTranslation } from 'quotern-i18n/react';
 import { CUSTOM_RANGE_LOOKBACK_DAYS, formatDashboardDateRange, isDashboardDateRange, type DashboardDateRange } from '@/lib/dashboard-date-range';
 import { localDateDaysAgo, localDateNow } from '@/lib/stats-timezone';
 
-export function DashboardDateRangePicker({ value, initialDays, disabled, onChange }: {
+export function DashboardDateRangePicker({ value, initialDays, disabled, onChange, gliding = false }: {
   value: DashboardDateRange | null;
   initialDays: number;
   disabled: boolean;
   onChange: (range: DashboardDateRange) => void;
+  gliding?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'zh-CN';
@@ -36,11 +37,18 @@ export function DashboardDateRangePicker({ value, initialDays, disabled, onChang
 
   return (
     <Popover isOpen={open} onOpenChange={changeOpen}>
-      <Tooltip delay={400} isDisabled={open || disabled}>
+      <Tooltip isDisabled={open || disabled}>
         <Button
           aria-label={label}
           aria-pressed={Boolean(value)}
-          className={`!h-6 !min-h-6 !w-8 !min-w-8 shrink-0 rounded-full p-0 transition-none! ${value ? '!bg-accent !text-accent-foreground' : '!bg-transparent text-muted hover:text-foreground'}`}
+          data-range-key="custom"
+          className={`relative z-[1] !h-6 !min-h-6 !w-8 !min-w-8 shrink-0 rounded-full p-0 ${
+            value
+              ? gliding
+                ? '!bg-transparent !text-accent-foreground'
+                : '!bg-accent !text-accent-foreground'
+              : '!bg-transparent text-muted hover:text-foreground'
+          }`}
           isDisabled={disabled}
           isIconOnly
           size="sm"
@@ -87,8 +95,12 @@ export function DashboardDateRangePicker({ value, initialDays, disabled, onChang
                         <DateField.Input>{(segment) => <DateField.Segment segment={segment} />}</DateField.Input>
                       </DateField.Group>
                     </DateField>
-                    <p className="text-xs text-muted">{t('usage.filter.beijingHint')}</p>
-                    {!valid && <p role="alert" className="text-xs text-danger">{t('usage.filter.invalidDates')}</p>}
+                    {state.anchorDate ? (
+                      <p role="status" className="panel-arrival text-xs text-accent">{t('usage.filter.chooseEndDate')}</p>
+                    ) : (
+                      <p className="text-[11px] text-muted">{t('usage.filter.beijingHint')}</p>
+                    )}
+                    {!valid && <p role="alert" className="panel-arrival text-xs text-danger">{t('usage.filter.invalidDates')}</p>}
                     <div className="mt-auto flex justify-end gap-2 pt-1">
                       <Button slot={null} size="sm" variant="ghost" onPress={() => setOpen(false)}>{t('usage.filter.cancel')}</Button>
                       <Button slot={null} size="sm" isDisabled={!valid || Boolean(state.anchorDate)} onPress={() => {

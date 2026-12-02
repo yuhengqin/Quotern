@@ -63,7 +63,7 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
   return <span ref={anchorRef} className="inline-flex shrink-0 align-middle">
     <PreviewTrigger delay={150} closeDelay={150} isOpen={open} onOpenChange={changeOpen}>
       {typeof trigger === 'function' ? trigger(() => changeOpen(true)) : trigger}
-      <Popover.Content ref={contentRef} isNonModal shouldSkipAnimation maxHeight={448} placement="bottom start" offset={8} aria-label={showTitle ? undefined : title} aria-labelledby={showTitle ? headingId : undefined} className={cn('help-popup', !showTitle && 'help-popup--plain')}>
+      <Popover.Content ref={contentRef} isNonModal maxHeight={448} placement="bottom start" offset={8} aria-label={showTitle ? undefined : title} aria-labelledby={showTitle ? headingId : undefined} className={cn('help-popup', !showTitle && 'help-popup--plain')}>
         {showTitle && <h2 id={headingId} className="help-popup__title">{title}</h2>}
         <div className="help-popup__content">{children}</div>
       </Popover.Content>
@@ -87,7 +87,7 @@ export function HelpPopover({ title, showTitle = false, children, ariaLabel, ico
 }) {
   const { t } = useTranslation();
   const label = ariaLabel ?? t('usage.session.helpAria', { label: title });
-  return <HelpPopup title={title} showTitle={showTitle} trigger={open => <Button aria-label={label} onPress={open} isIconOnly size="sm" variant="ghost" className={cn('size-5 min-h-5 min-w-5 shrink-0 cursor-help p-0 text-muted data-[hovered]:bg-transparent data-[hovered]:text-accent', triggerClassName)}>
+  return <HelpPopup title={title} showTitle={showTitle} trigger={open => <Button aria-label={label} onPress={open} isIconOnly size="sm" variant="ghost" className={cn('size-6 min-h-6 min-w-6 shrink-0 cursor-help p-0 text-muted data-[hovered]:bg-transparent data-[hovered]:text-accent', triggerClassName)}>
     {icon ?? <CircleHelp aria-hidden className="size-3.5" />}
   </Button>}>{children}</HelpPopup>;
 }

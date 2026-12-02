@@ -42,7 +42,7 @@ export function DashboardSessionCards({ metrics, loading = false, error = false 
             <Card.Content className="flex flex-col gap-1 p-0">
               <div className="flex items-center gap-0.5">
                 <p className="text-xs font-medium leading-5 text-muted">{label}</p>
-                <HelpPopover title={label} triggerClassName="size-4 min-h-4 min-w-4">
+                <HelpPopover title={label} triggerClassName="size-6 min-h-6 min-w-6">
                       <p className="text-xs leading-relaxed">{t(card.helpKey)}</p>
                       {recorded && <p>{t('usage.session.recordedTime')}</p>}
                       {task && estimatedSources ? <p className="mt-2 text-xs text-muted">{t('usage.session.estimatedSources', { sources: estimatedSources })}</p> : null}
@@ -54,7 +54,7 @@ export function DashboardSessionCards({ metrics, loading = false, error = false 
                 {loading && !metrics ? (
                   <div role="status" aria-label={t('usage.activity.loading')}><Skeleton aria-hidden="true" className="h-7 w-24 rounded-md" /></div>
                 ) : (
-                  <p aria-label={t(estimated ? 'usage.session.estimatedAria' : 'usage.session.valueAria', { label, value: formatted })} className="truncate text-xl font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={formatted}>{formatted}</p>
+                  <p aria-label={t(estimated ? 'usage.session.estimatedAria' : 'usage.session.valueAria', { label, value: formatted })} className="truncate text-xl font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={formatted}><span key={formatted} className="metric-reading">{formatted}</span></p>
                 )}
                 {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
               </div>

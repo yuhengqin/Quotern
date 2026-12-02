@@ -6,6 +6,7 @@
 @source "../../../../packages/dashboard/src/components/PerformanceTrend.tsx";
 @source "../../../../packages/dashboard/src/components/ChartPrimitives.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardRangeSyncOverlay.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardMetricCards.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardMetricTabs.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardSessionCards.tsx";
@@ -20,6 +21,7 @@
 @source "../../../../packages/dashboard/src/components/ThemePreferenceControl.tsx";
 @source "../../../../packages/dashboard/src/components/chrome-action-styles.ts";
 @source "../../../../packages/dashboard/src/components/FilterMenu.tsx";
+@source "../../../../packages/dashboard/src/components/TimeRangeControl.tsx";
 @source "../../../../packages/dashboard/src/components/UsageTrendExplorer.tsx";
 @source "../../../../packages/dashboard/src/components/ModelTokenShareCard.tsx";
 @source "../../../../packages/dashboard/src/components/UsageDistributionCard.tsx";
@@ -67,6 +69,11 @@
 @source "../../../../packages/dashboard/src/components/QuotaRecoveryActions.tsx";
 @source "../../../../packages/dashboard/src/components/ShareActivityModalContent.tsx";
 @source "../../../../packages/dashboard/src/components/SubscriptionBrandIcon.tsx";
+@source "../../../../packages/dashboard/src/components/CopyFeedbackButton.tsx";
+@source "../../../../packages/dashboard/src/components/InlineConfirmAction.tsx";
+@source "../../../../packages/dashboard/src/components/AnimatedDisclosure.tsx";
+@source "../../../../packages/dashboard/src/components/AgentShareCard.tsx";
+@source "../../../../packages/dashboard/src/components/PrivacySettingsModal.tsx";
 @source "../../../../packages/dashboard/src/achievements";
 
 :root {
@@ -231,21 +238,6 @@
   html:has(.dashboard-page),
   body:has(.dashboard-page) {
     overflow-anchor: none;
-  }
-
-  /* Desktop window: keep page scroll, hide the right-edge scrollbar. */
-  html,
-  body,
-  #root {
-    scrollbar-width: none;
-  }
-
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar,
-  #root::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
   }
 
   /* Desktop window: keep page scroll, hide the right-edge scrollbar. */

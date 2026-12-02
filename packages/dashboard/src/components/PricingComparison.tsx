@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Label, ListBox, Modal, Select } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { pricingRegionMessageKeys } from '../i18n/pricing-messages';
@@ -12,8 +12,8 @@ import { formatPricingCost, formatPricingReleaseDate, formatPricingTokens } from
 import { FilterSelectPopover } from './FilterMenu';
 import { HelpPopover } from './HelpPopover';
 
-export function PricingComparison({ groups, initialChannels, onClose, scenario, onScenarioChange, currency, exchangeRate, usageStatus }: {
-  groups: PricingModelGroup[]; onClose: () => void; scenario: PricingScenario;
+export function PricingComparison({ isOpen, groups, initialChannels, onClose, scenario, onScenarioChange, currency, exchangeRate, usageStatus }: {
+  isOpen: boolean; groups: PricingModelGroup[]; onClose: () => void; scenario: PricingScenario;
   initialChannels: Record<string, string>;
   onScenarioChange: (value: PricingScenario) => void; usageStatus: 'loading' | 'ready' | 'error';
 } & PriceDisplay) {
@@ -24,6 +24,9 @@ export function PricingComparison({ groups, initialChannels, onClose, scenario, 
     return `${variant.row.billingMode === 'subscription' ? t('pricing.list.subscription') : 'API'}${regions ? ` · ${regions}` : ''} · ${formatPricingContext(variant.row.contextWindow, locale)} · ${variant.row.model}`;
   };
   const [channels, setChannels] = useState(initialChannels);
+  useEffect(() => {
+    if (isOpen) setChannels(initialChannels);
+  }, [isOpen, initialChannels]);
   const selections = groups.map(group => ({
     group,
     variant: [...group.apiVariants, ...group.subscriptionVariants].find(variant => variant.id === channels[group.id]) ?? getPrimaryPricingVariant(group),
@@ -53,7 +56,7 @@ export function PricingComparison({ groups, initialChannels, onClose, scenario, 
     { id: 'usage', label: t('pricing.metric.personalUsage'), detail: t('pricing.metric.modelTotal'), supporting: true, render: group => usageStatus === 'error' ? t('pricing.metric.usageUnavailable') : usageStatus === 'loading' ? t('pricing.metric.loading') : (group.usageTokens ?? 0) > 0 ? formatPricingTokens(group.usageTokens!, locale) : t('pricing.metric.noMatchingUsage') },
     { id: 'callingId', label: t('pricing.metric.callingId'), supporting: true, render: (_, variant) => <div className="space-y-2">{variant.entries.map(entry => <div key={entry.model} className="flex items-start gap-1"><code className="min-w-0 flex-1 select-text break-all text-[11px] leading-5">{entry.model}</code><CopyPricingId model={entry.model} /></div>)}</div> },
   ];
-  return <Modal.Backdrop isOpen onOpenChange={open => { if (!open) onClose(); }}>
+  return <Modal.Backdrop isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
     <Modal.Container scroll="inside" placement="center" className="p-3 sm:p-6">
       <Modal.Dialog className="flex w-full !max-w-[1160px] min-w-0 flex-col overflow-hidden !max-h-[calc(100dvh-1.5rem)]">
         <Modal.CloseTrigger aria-label={t('pricing.compare.close')} />

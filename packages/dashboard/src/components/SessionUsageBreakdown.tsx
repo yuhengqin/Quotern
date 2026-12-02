@@ -22,7 +22,7 @@ export type DetailFormat = {
 export function DetailDisclosure({ title, summary, children, id }: { title: string; summary?: ReactNode; children: ReactNode; id?: string }) {
   return <details id={id} className="group/disclosure border-t border-separator">
     <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
-      <span className="flex items-center gap-2 font-medium"><ChevronRight className="size-4 shrink-0 transition-transform group-open/disclosure:rotate-90 motion-reduce:transition-none" aria-hidden />{title}</span>
+      <span className="flex items-center gap-2 font-medium"><ChevronRight className="chevron-indicator size-4 shrink-0 group-open/disclosure:rotate-90" aria-hidden />{title}</span>
       {summary && <span className="min-w-0 text-xs text-muted">{summary}</span>}
     </summary>
     <div className="space-y-3 pb-4 pt-1">{children}</div>
@@ -80,8 +80,8 @@ function PricingRate({ group, format }: { group: DetailPricingGroup; format: Det
   };
   if (rates.every(rate => rate === null) && items.every(item => !item.conditions)) return <span>—</span>;
   return <Popover isOpen={open} onOpenChange={setOpen}>
-    <Button ref={trigger} variant="ghost" size="sm" aria-label={title} className="h-auto min-h-7 max-w-full gap-1 rounded px-1 py-1 text-xs text-accent tabular-nums" data-pricing-rate={group.category}>
-      <span>{rates.length > 2 ? t('usage.detail.rateCount', { count: items.length }) : rates.map(price).join(' / ')}</span><ChevronDown aria-hidden className="size-3 shrink-0" />
+    <Button ref={trigger} variant="ghost" size="sm" aria-label={title} className="pressable-control h-auto min-h-7 max-w-full gap-1 rounded px-1 py-1 text-xs text-accent tabular-nums" data-pricing-rate={group.category}>
+      <span>{rates.length > 2 ? t('usage.detail.rateCount', { count: items.length }) : rates.map(price).join(' / ')}</span><ChevronDown aria-hidden className={`chevron-indicator size-3 shrink-0 ${open ? 'rotate-180' : ''}`} />
     </Button>
     <Popover.Content ref={content} isNonModal shouldSkipAnimation maxHeight={448} placement="bottom end" className="flex w-[36rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border-0 bg-overlay p-0 text-overlay-foreground shadow-surface">
       <Popover.Dialog className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3 text-xs outline-none sm:p-4" data-pricing-tiers={group.category}>
@@ -185,7 +185,7 @@ export function SessionModelBreakdown({ usage, format, pricingModels }: { usage:
             {usage.models.flatMap((model, index) => {
               const open = expanded.has(model.model), detailId = `${id}-model-${index}`;
               return [<Table.Row key={model.model} id={`model:${model.model}`} textValue={model.model}>
-              <Table.Cell className="max-w-52 break-words font-medium [overflow-wrap:anywhere]" textValue={model.model}><Button size="sm" variant="ghost" className="h-auto min-h-8 max-w-full justify-start gap-1 px-0 text-left text-xs font-medium" aria-label={t('usage.detail.modelPricing', { model: model.model })} aria-expanded={open} aria-controls={open ? detailId : undefined} onPress={() => setExpanded(previous => { const next = new Set(previous); if (next.has(model.model)) next.delete(model.model); else next.add(model.model); return next; })}><ChevronRight className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} aria-hidden /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{model.model}</span></Button>{visibleServiceTiers(model.serviceTiers).length > 0 && <span className="mt-1 block pl-4 text-xs font-normal text-muted">{visibleServiceTiers(model.serviceTiers).join(' / ')}</span>}</Table.Cell>
+              <Table.Cell className="max-w-52 break-words font-medium [overflow-wrap:anywhere]" textValue={model.model}><Button size="sm" variant="ghost" className="pressable-control h-auto min-h-8 max-w-full justify-start gap-1 px-0 text-left text-xs font-medium" aria-label={t('usage.detail.modelPricing', { model: model.model })} aria-expanded={open} aria-controls={open ? detailId : undefined} onPress={() => setExpanded(previous => { const next = new Set(previous); if (next.has(model.model)) next.delete(model.model); else next.add(model.model); return next; })}><ChevronRight className={`chevron-indicator size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{model.model}</span></Button>{visibleServiceTiers(model.serviceTiers).length > 0 && <span className="mt-1 block pl-4 text-xs font-normal text-muted">{visibleServiceTiers(model.serviceTiers).join(' / ')}</span>}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.input_tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.cached_input_tokens)}</Table.Cell>
@@ -193,7 +193,7 @@ export function SessionModelBreakdown({ usage, format, pricingModels }: { usage:
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.output_tokens === null || model.reasoning_output_tokens === null ? null : model.output_tokens + model.reasoning_output_tokens)}<span className="block text-xs text-muted">{t('usage.detail.includingReasoning')}: {format.tokens(model.reasoning_output_tokens)}</span></Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.number(model.requests)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.money(model.costUsd, model.knownCostUsd)}{model.costKind !== usage.costKind && <span className="block text-xs text-muted">{costLabel(model.costKind, locale)}</span>}</Table.Cell>
-            </Table.Row>, ...(open ? [<Table.Row key={`${model.model}:pricing`} id={`pricing:${model.model}`} textValue={t('usage.detail.modelPricing', { model: model.model })} className="bg-surface-secondary/50"><Table.Cell colSpan={8} className="p-0"><div id={detailId}><ModelPricing model={model} format={format} /></div></Table.Cell></Table.Row>] : [])];
+            </Table.Row>, ...(open ? [<Table.Row key={`${model.model}:pricing`} id={`pricing:${model.model}`} textValue={t('usage.detail.modelPricing', { model: model.model })} className="bg-surface-secondary/50"><Table.Cell colSpan={8} className="p-0"><div id={detailId} className="panel-arrival"><ModelPricing model={model} format={format} /></div></Table.Cell></Table.Row>] : [])];
             })}
             {showTotal && <Table.Row id="usage:total" className="[&>td]:border-t [&>td]:border-separator [&>td]:font-medium">
               <Table.Cell>{t('usage.common.total')}</Table.Cell>

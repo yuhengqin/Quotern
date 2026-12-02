@@ -13,7 +13,7 @@ import { useTranslation } from 'quotern-i18n/react';
  * default focus ring, so every button must draw its own focus-visible cue.
  */
 const CAPTION_BUTTON_CLASS =
-  'flex h-full w-[46px] shrink-0 items-center justify-center text-foreground/70 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px]';
+  'flex h-full w-[46px] shrink-0 items-center justify-center text-foreground/70 transition-colors duration-[var(--motion-press)] ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-[-2px]';
 
 /** Hover/pressed feedback for minimize and maximize. */
 const NEUTRAL_HOVER_CLASS =
@@ -86,11 +86,13 @@ export function WindowTitleControls() {
         className={`${CAPTION_BUTTON_CLASS} ${NEUTRAL_HOVER_CLASS} ${NEUTRAL_FOCUS_CLASS}`}
         onClick={() => window.tud.toggleMaximize()}
       >
-        {isMaximized ? (
-          <RestoreIcon />
-        ) : (
-          <Maximize2Icon className="size-3.5" strokeWidth={1.6} />
-        )}
+        <span className="icon-swap-slot" aria-hidden="true">
+          {isMaximized ? (
+            <span key="restore" className="icon-swap-item inline-flex items-center justify-center"><RestoreIcon /></span>
+          ) : (
+            <Maximize2Icon key="maximize" className="icon-swap-item size-3.5" strokeWidth={1.6} />
+          )}
+        </span>
       </button>
       <button
         type="button"

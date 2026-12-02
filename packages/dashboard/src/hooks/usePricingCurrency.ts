@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createManualPricingExchangeRate, fetchPricingExchangeRate, needsPricingExchangeRateRefresh,
-  readPricingExchangeRate, writePricingExchangeRate, type PricingCurrency, type PricingExchangeRate,
+  readPricingCurrency, readPricingExchangeRate, writePricingCurrency, writePricingExchangeRate,
+  type PricingCurrency, type PricingExchangeRate,
 } from '../lib/pricing-currency';
 
 export function usePricingCurrency() {
-  const [currency, setCurrency] = useState<PricingCurrency>('USD');
+  const [currency, setCurrencyState] = useState<PricingCurrency>(readPricingCurrency);
+  const setCurrency = useCallback((next: PricingCurrency) => {
+    writePricingCurrency(next);
+    setCurrencyState(next);
+  }, []);
   const [exchangeRate, setExchangeRate] = useState<PricingExchangeRate | null>(readPricingExchangeRate);
   const [exchangeStatus, setExchangeStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const requestVersion = useRef(0);

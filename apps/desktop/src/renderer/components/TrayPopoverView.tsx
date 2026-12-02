@@ -13,9 +13,10 @@ import { normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import { Button, Card, Chip, ProgressBar, Skeleton, Tabs } from '@heroui/react';
 import { Check } from '@gravity-ui/icons';
-import { Pencil } from 'lucide-react';
+import { ChevronRight, Pencil } from 'lucide-react';
 import { buildUsageMetricTrendValues } from 'quotern-core/dashboard-trend';
 import { AgentActivityList } from '../../../../../packages/dashboard/src/components/AgentActivityPanel';
+import { AnimatedDisclosure } from '../../../../../packages/dashboard/src/components/AnimatedDisclosure';
 import { TRAY_OVERVIEW_MODULES, type TrayOverviewVisibility } from '../../../../../packages/dashboard/src/lib/tray-overview-preferences';
 import { useSourceFilteredTrendRows } from '../../../../../packages/dashboard/src/hooks/useSourceFilteredTrendRows';
 import {
@@ -523,13 +524,15 @@ export function TrayPopoverView() {
               aria-label={t(customizing ? 'desktop.tray.saveOverview' : 'desktop.tray.editOverview')}
               aria-expanded={customizing}
               aria-controls={customizationId}
-              className="size-8 min-h-8 min-w-8 shrink-0 p-0"
+              className="pressable-control size-8 min-h-8 min-w-8 shrink-0 p-0"
               isIconOnly
               onPress={() => setCustomizing(open => !open)}
               size="sm"
               variant="tertiary"
             >
-              {customizing ? <Check className="size-4" aria-hidden="true" /> : <Pencil className="size-4" aria-hidden="true" />}
+              <span className="icon-swap-slot" aria-hidden="true">
+                {customizing ? <Check key="save" className="icon-swap-item size-4 text-success" /> : <Pencil key="edit" className="icon-swap-item size-4" />}
+              </span>
             </Button>
             <Tooltip.Content placement="bottom"><p>{t(customizing ? 'desktop.tray.save' : 'desktop.tray.edit')}</p></Tooltip.Content>
           </Tooltip>
@@ -537,9 +540,9 @@ export function TrayPopoverView() {
         </div>
       </header>
 
-      <div className="tray-popover__body">
+      <div className="tray-popover__body max-w-full">
         <div ref={contentRef} className="flex flex-col gap-2.5 px-4 pb-4">
-          {customizing && (
+          <AnimatedDisclosure open={customizing} unmountWhenClosed>
             <section
               id={customizationId}
               aria-label={t('desktop.tray.customizeRegion')}
@@ -576,7 +579,7 @@ export function TrayPopoverView() {
                 </p>
               )}
             </section>
-          )}
+          </AnimatedDisclosure>
 
           <SubscriptionUsageGrid
             cardsHidden={!visibility.subscriptions}
@@ -598,23 +601,23 @@ export function TrayPopoverView() {
                 <Tabs.ListContainer>
                   <Tabs.List
                     aria-label={t('usage.filter.timeRange')}
-                    className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:transition-none! *:data-[selected=true]:text-accent-foreground"
+                    className="w-fit *:h-6 *:w-fit *:px-3 *:text-sm *:font-normal *:data-[selected=true]:text-accent-foreground"
                   >
-                    <Tabs.Tab className="transition-none!" id="today">
+                    <Tabs.Tab id="today">
                       <span className="text-xs font-normal">{t('usage.range.today')}</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent motion-reduce:transition-none" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-7-days">
+                    <Tabs.Tab id="last-7-days">
                       <span className="text-xs font-normal">7D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent motion-reduce:transition-none" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-30-days">
+                    <Tabs.Tab id="last-30-days">
                       <span className="text-xs font-normal">30D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent motion-reduce:transition-none" />
                     </Tabs.Tab>
-                    <Tabs.Tab className="transition-none!" id="last-90-days">
+                    <Tabs.Tab id="last-90-days">
                       <span className="text-xs font-normal">90D</span>
-                      <Tabs.Indicator className="bg-accent transition-none!" />
+                      <Tabs.Indicator className="bg-accent motion-reduce:transition-none" />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
@@ -753,11 +756,12 @@ export function TrayPopoverView() {
           </div>
 
           {visibility.activity && (
-            <details onToggle={event => setActivityOpen(event.currentTarget.open)}>
-              <summary className="cursor-pointer text-xs text-muted focus-visible:outline-2 focus-visible:outline-accent">
+            <details className="group/activity" onToggle={event => setActivityOpen(event.currentTarget.open)}>
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-xs text-muted focus-visible:outline-2 focus-visible:outline-accent">
+                <ChevronRight className="chevron-indicator size-3.5 shrink-0 group-open/activity:rotate-90" aria-hidden="true" />
                 {t('experience.activity')}
               </summary>
-              {activityOpen && <div className="pt-3"><AgentActivityList /></div>}
+              {activityOpen && <div className="panel-arrival pt-3"><AgentActivityList /></div>}
             </details>
           )}
         </div>
@@ -783,7 +787,7 @@ export function TrayPopoverView() {
         </span>
         <Button
           type="button"
-          className="ml-auto h-8 min-h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"
+          className="pressable-control ml-auto h-8 min-h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"
           size="sm"
           variant="secondary"
           onPress={() => window.tud?.showMainWindow?.()}

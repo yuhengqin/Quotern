@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Button, Label, Modal, Switch } from '@heroui/react';
 import { Copy, Download, ShieldCheck } from 'lucide-react';
+import { SwapIcon } from '../components/CopyFeedbackButton';
 import type { AchievementSnapshot } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
@@ -46,8 +47,8 @@ export function AchievementShareModal({ snapshot, selection, onClose }: { snapsh
           {(error || success) && <p role="status" className={'mt-3 text-center text-xs ' + (error ? 'text-danger' : 'text-success')}>{error ?? success}</p>}
         </Modal.Body>
         <Modal.Footer className="justify-center gap-3 px-0 pb-0 pt-4">
-          <Button variant="primary" isPending={action === 'download'} isDisabled={!payload.data || action === 'copy'} onPress={() => void exportImage('download')}><Download size={15}/>{t(action === 'download' ? 'achievement.share.generating' : 'achievement.share.downloading')}</Button>
-          <Button variant="secondary" isPending={action === 'copy'} isDisabled={!payload.data || action === 'download'} onPress={() => void exportImage('copy')}><Copy size={15}/>{t(action === 'copy' ? 'achievement.share.copying' : 'achievement.share.copyImage')}</Button>
+          <Button variant="primary" className="pressable-control" isPending={action === 'download'} isDisabled={!payload.data || action === 'copy'} onPress={() => void exportImage('download')}><SwapIcon succeeded={success === t('achievement.share.downloaded')} idle={<Download size={15} />} className="size-4" />{t(action === 'download' ? 'achievement.share.generating' : 'achievement.share.downloading')}</Button>
+          <Button variant="secondary" className="pressable-control" isPending={action === 'copy'} isDisabled={!payload.data || action === 'download'} onPress={() => void exportImage('copy')}><SwapIcon succeeded={success === t('achievement.share.copied')} idle={<Copy size={15} />} className="size-4" />{t(action === 'copy' ? 'achievement.share.copying' : 'achievement.share.copyImage')}</Button>
         </Modal.Footer>
       </Modal.Dialog>
     </Modal.Container>

@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import type { QuotaPreferences, QuotaPreferencePatch, QuotaProviderState } from 'quotern-core/quota/shared/quota';
 import { useTranslation } from 'quotern-i18n/react';
+import { useOptionalAppToastQueue } from '../components/AppToastContext';
 import { mergeQuotaOrder, moveQuotaProvider, orderQuotaProviders, type QuotaDropTarget } from '../lib/quota-layout';
 
 export function useQuotaLayout(providers: QuotaProviderState[], preferences: QuotaPreferences | undefined, onSave: (patch: QuotaPreferencePatch) => Promise<unknown>) {
   const { t } = useTranslation();
+  const toastQueue = useOptionalAppToastQueue();
   const [draft, setDraft] = useState<{ order: string[]; compact: boolean } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(false), [announcement, setAnnouncement] = useState('');
   const [dropTarget, setDropTarget] = useState<QuotaDropTarget | null>(null);
@@ -31,7 +33,10 @@ export function useQuotaLayout(providers: QuotaProviderState[], preferences: Quo
     try {
       const fullOrder = [...draft.order, ...(preferences?.providerOrder ?? []).filter(id => !draft.order.includes(id))];
       await onSave({ providerOrder: mergeQuotaOrder(fullOrder, ordered.map(provider => provider.id)), compact: draft.compact });
-      setDraft(null); setAnnouncement(t('quota.layoutSaved')); restoreFocus();
+      setDraft(null);
+      setAnnouncement(t('quota.layoutSaved'));
+      toastQueue?.add({ title: t('quota.layoutSaved'), variant: 'success' }, { timeout: 2200 });
+      restoreFocus();
     } catch { setError(true); }
     finally { busyRef.current = false; setBusy(false); }
   };

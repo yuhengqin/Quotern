@@ -23,9 +23,10 @@ export function addBackground<T>(items: ShareBackground<T>[], item: ShareBackgro
 }
 
 /** Pan is normalized to [-1, 1]; zoom crops into the initial cover rectangle. */
-export function cropRect(width: number, height: number, zoom = 1, panX = 0, panY = 0) {
-  const cropWidth = Math.min(width, height * 2 / 3) / Math.max(1, zoom);
-  const cropHeight = cropWidth * 3 / 2;
+export function cropRect(width: number, height: number, zoom = 1, panX = 0, panY = 0, targetAspect = 2 / 3) {
+  const aspect = Number.isFinite(targetAspect) && targetAspect > 0 ? targetAspect : 2 / 3;
+  const cropWidth = Math.min(width, height * aspect) / Math.max(1, zoom);
+  const cropHeight = cropWidth / aspect;
   return {
     x: (width - cropWidth) * (Math.max(-1, Math.min(1, panX)) + 1) / 2,
     y: (height - cropHeight) * (Math.max(-1, Math.min(1, panY)) + 1) / 2,

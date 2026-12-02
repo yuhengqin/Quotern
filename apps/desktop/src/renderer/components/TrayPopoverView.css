@@ -86,6 +86,17 @@ body:has(.tray-popover),
   padding: 2px 6px;
   border-radius: 6px;
   cursor: pointer;
+  transition: transform var(--motion-feedback, 140ms) var(--motion-settle, ease),
+    background-color var(--motion-press, 90ms) ease-out,
+    color var(--motion-press, 90ms) ease-out;
+}
+.tray-overview-button:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: var(--motion-press, 90ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tray-overview-button { transition: none; }
+  .tray-overview-button:active:not(:disabled) { transform: none; }
 }
 
 .tray-overview-button:hover {

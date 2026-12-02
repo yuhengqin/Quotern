@@ -11,6 +11,7 @@ export interface PricingExchangeRate {
 
 export const PRICING_EXCHANGE_RATE_URL = 'https://api.frankfurter.dev/v2/rate/USD/CNY';
 export const PRICING_EXCHANGE_RATE_STORAGE_KEY = 'quotern.pricing.exchange-rate.v1';
+export const PRICING_CURRENCY_STORAGE_KEY = 'quotern.pricing.currency.v1';
 
 const AUTO_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const FUTURE_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
@@ -56,6 +57,27 @@ function getWriteStorage(storage?: Pick<Storage, 'setItem'>): Pick<Storage, 'set
     return window.localStorage;
   } catch {
     return null;
+  }
+}
+
+export function readPricingCurrency(storage?: Pick<Storage, 'getItem'>): PricingCurrency {
+  try {
+    const stored = getReadStorage(storage)?.getItem(demoStorageKey(PRICING_CURRENCY_STORAGE_KEY));
+    return stored === 'CNY' ? 'CNY' : 'USD';
+  } catch {
+    return 'USD';
+  }
+}
+
+export function writePricingCurrency(
+  currency: PricingCurrency,
+  storage?: Pick<Storage, 'setItem'>,
+): void {
+  if (currency !== 'USD' && currency !== 'CNY') return;
+  try {
+    getWriteStorage(storage)?.setItem(demoStorageKey(PRICING_CURRENCY_STORAGE_KEY), currency);
+  } catch {
+    // Storage can be disabled or full; callers keep the in-memory preference.
   }
 }
 

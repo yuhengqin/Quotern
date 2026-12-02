@@ -31,14 +31,14 @@ export function AchievementOverlays() {
           <Modal.Body className="px-5 pb-2 pt-8 text-center">
             {item && <>
               <p className="text-[10px] uppercase tracking-[.25em] text-muted">{t(owned ? 'achievement.detail.ownedEyebrow' : periodState === 'current' ? 'achievement.detail.goalEyebrow' : `achievement.detail.${periodState}`)}</p>
-              <BadgeArtwork family={item.family} tier={item.tier} locked={!owned} size={168} className="mx-auto my-2" />
+              <BadgeArtwork family={item.family} tier={item.tier} locked={!owned} size={168} className={`mx-auto my-2 ${owned ? 'badge-unlock-arrival' : ''}`} />
               <h2 className="break-words text-2xl font-semibold tracking-tight">{achievementDisplayName(item, true, locale)}</h2>
               <p className="mt-3 flex items-center justify-center gap-1.5 text-sm text-accent">{owned ? <><Check size={15} />{t('achievement.detail.earnedOn', { date: formatAchievementDate(owned.achievedOn ?? owned.unlockedAt.slice(0, 10), locale) })}</> : achievementProgressText(item, locale)}</p>
               <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-muted">{achievementDescription(item, locale)}</p>
               {!owned && periodState !== 'current' && <p className="mx-auto mt-3 max-w-sm text-xs leading-5 text-muted">{t(`achievement.detail.${periodState}Note`)}</p>}
               {owned && <p className="mt-3 text-xs text-muted">{t('achievement.detail.earnedSnapshot', { amount: formatAchievementAmount(owned.snapshot.value, owned.family, locale), unit: achievementUnit(owned, locale) })}</p>}
               {items.length > 1 && <div className="mt-5 flex flex-wrap justify-center gap-2" aria-label={t('achievement.detail.batchAria')}>
-                {items.map((badge, index) => <button type="button" key={badge.id} aria-label={t('achievement.page.viewBadge', { name: achievementDisplayName(badge, true, locale) })} aria-pressed={activeIndex === index} onClick={() => setActiveIndex(index)} className={'rounded-xl border p-1 transition-colors ' + (activeIndex === index ? 'border-accent bg-accent/10' : 'border-border')}>
+                {items.map((badge, index) => <button type="button" key={badge.id} aria-label={t('achievement.page.viewBadge', { name: achievementDisplayName(badge, true, locale) })} aria-pressed={activeIndex === index} onClick={() => setActiveIndex(index)} className={'pressable-control rounded-xl border p-1 transition-colors ' + (activeIndex === index ? 'border-accent bg-accent/10' : 'border-border')}>
                   <BadgeArtwork family={badge.family} tier={badge.tier} size={52} />
                 </button>)}
               </div>}

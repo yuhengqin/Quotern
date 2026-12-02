@@ -36,15 +36,15 @@ export function AppearanceStyleControl({ theme }: { theme: 'light' | 'dark' }) {
         </Radio.Content></Radio>)}
       </div>
     </RadioGroup>
-    <Button data-appearance-more aria-expanded={expanded} aria-controls={optionsId} className="appearance-more-button" size="sm" variant="tertiary" onPress={() => setExpanded(value => !value)}>
+    <Button data-appearance-more aria-expanded={expanded} aria-controls={optionsId} className="pressable-control appearance-more-button" size="sm" variant="tertiary" onPress={() => setExpanded(value => !value)}>
       {expanded ? t('appearance.fewer') : t('appearance.more', { count: APPEARANCE_STYLES.length })}
     </Button>
     {hasAppearanceDecoration(preferences.style) && <Switch className="appearance-motion-control" name="appearance-decorations" isSelected={preferences.decorations === true} onChange={decorations => update({ decorations })}>
       <Switch.Content><Switch.Control><Switch.Thumb /></Switch.Control><Label>{t('appearance.decorations')}</Label></Switch.Content>
       {preferences.decorations && <Description className="appearance-motion-reduced">{t('appearance.reducedMotion')}</Description>}
     </Switch>}
-    {saveError && <div data-appearance-save-error role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-danger">
-      <span>{t('appearance.saveFailed')}</span><Button data-appearance-retry size="sm" variant="secondary" onPress={retry}>{t('appearance.retry')}</Button>
+    {saveError && <div data-appearance-save-error role="alert" className="panel-arrival mt-2 flex flex-wrap items-center gap-2 text-sm text-danger">
+      <span>{t('appearance.saveFailed')}</span><Button data-appearance-retry size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('appearance.retry')}</Button>
     </div>}
   </div>;
 }

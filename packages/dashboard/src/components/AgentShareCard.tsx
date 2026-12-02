@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Card } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
-import type { SourceUsageRow } from '@/lib/api';
+import type { SourceUsageRow } from '../lib/api';
 import { formatPct, formatTokens, formatUsd } from '../lib/format';
 import { sourceColor, sourceLabel, TOOLTIP_SHADOW } from '../lib/tokens';
 import { cn } from '../lib/utils';
-import { ProviderIcon } from '@/components/ProviderIcon';
-import { SourceProgress } from '@/components/SourceProgress';
+import { ProviderIcon } from './ProviderIcon';
+import { SourceProgress } from './SourceProgress';
 
 interface AgentShareCardProps {
   rows: SourceUsageRow[];
@@ -103,7 +103,7 @@ function SourceStackBar({ rows }: { rows: SourceUsageRow[] }) {
             style={{ left: tooltipPos.x, top: tooltipPos.y }}
           >
             <div
-              className="rounded-[10px] border border-border bg-overlay px-3 py-2.5 text-sm font-medium text-overlay-foreground"
+              className="floating-tooltip-surface rounded-[10px] border border-border bg-overlay px-3 py-2.5 text-sm font-medium text-overlay-foreground"
               style={{
                 position: 'absolute',
                 left: 0,
@@ -161,7 +161,7 @@ function AgentMetric({
       onClick={onSelect}
       data-selected={selected}
       className={cn(
-        'rounded-[10px] border px-3 py-2.5 text-left transition-colors duration-150',
+        'pressable-control rounded-[10px] border px-3 py-2.5 text-left',
         selected
           ? 'border-accent bg-surface shadow-[var(--shadow-card)] ring-2 ring-accent/25'
           : 'border-border bg-surface-secondary shadow-none hover:bg-surface-tertiary',

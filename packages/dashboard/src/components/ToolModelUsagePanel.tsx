@@ -248,7 +248,6 @@ function ToolStackedBars({
                         flex: `0 0 ${modelWidthPct}%`,
                         opacity: item.isUnattributed ? 0.55 : 1,
                       }}
-                      title={`${segment.model} · ${formatTokens(segment.tokens)}`}
                     />
                   );
                 })}
@@ -269,7 +268,7 @@ function ToolStackedBars({
           >
             <div
               className={cn(
-                'grid min-w-52 -translate-x-1/2 -translate-y-[calc(100%+8px)] gap-2 px-3 py-2.5 text-xs',
+                'floating-tooltip-surface grid min-w-52 -translate-x-1/2 -translate-y-[calc(100%+8px)] gap-2 px-3 py-2.5 text-xs',
                 CHART_TOOLTIP_SURFACE_CLASSNAME,
               )}
             >

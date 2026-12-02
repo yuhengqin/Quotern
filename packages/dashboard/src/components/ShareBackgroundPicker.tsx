@@ -2,6 +2,7 @@ import { Button, Modal, Spinner } from '@heroui/react';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
 import { cropRect, MAX_BACKGROUND_BYTES, MAX_SHARE_BACKGROUNDS, replacementSuggestion } from '../lib/share-backgrounds';
+import { shareDimensions, type ShareAspect } from '../lib/share-presentation';
 import type { useShareBackgrounds } from '../hooks/useShareBackgrounds';
 import type { ShareCardVariant } from './ShareCardCarousel';
 
@@ -11,7 +12,8 @@ class ShareImageError extends Error {
   constructor(readonly key: string) { super(key); }
 }
 
-export function ShareBackgroundPicker({ library, selectedVariant, children, deletingId, onCancelDelete }: {
+export function ShareBackgroundPicker({ aspect, library, selectedVariant, children, deletingId, onCancelDelete }: {
+  aspect?: ShareAspect;
   library: BackgroundLibrary;
   selectedVariant: ShareCardVariant;
   children: (onUpload: () => void, onAdjust: () => void) => ReactNode;
@@ -67,13 +69,17 @@ export function ShareBackgroundPicker({ library, selectedVariant, children, dele
         <p>{library.migrationNotice}</p>
         <Button size="sm" variant="tertiary" isDisabled={disabled} onPress={() => void library.reload()}>{t('share.migrationRetry')}</Button>
       </div>}
-      {source && <BackgroundCropModal source={source} library={library} onClose={() => setSource(null)} />}
+      {source && <BackgroundCropModal aspect={aspect} source={source} library={library} onClose={() => setSource(null)} />}
     </div>
   );
 }
 
-function BackgroundCropModal({ source, library, onClose }: { source: CropSource; library: BackgroundLibrary; onClose: () => void }) {
+function BackgroundCropModal({ aspect, source, library, onClose }: { aspect?: ShareAspect; source: CropSource; library: BackgroundLibrary; onClose: () => void }) {
   const { t } = useTranslation();
+  const dimensions = shareDimensions(aspect);
+  const targetAspect = dimensions.width / dimensions.height;
+  const previewWidth = targetAspect >= 1 ? 360 : Math.round(360 * targetAspect);
+  const previewHeight = Math.round(previewWidth / targetAspect);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -102,13 +108,13 @@ function BackgroundCropModal({ source, library, onClose }: { source: CropSource;
 
   useEffect(() => {
     if (!canvas.current || !image || cropped) return;
-    const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom, pan.x, pan.y);
+    const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom, pan.x, pan.y, targetAspect);
     const context = canvas.current.getContext('2d');
     if (!context) return;
     context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, 300, 450);
-    context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, 300, 450);
-  }, [image, zoom, pan, cropped]);
+    context.fillRect(0, 0, previewWidth, previewHeight);
+    context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, previewWidth, previewHeight);
+  }, [image, zoom, pan, cropped, targetAspect, previewWidth, previewHeight]);
 
   const save = async (blob: Blob, replacing?: string) => {
     try {
@@ -123,10 +129,11 @@ function BackgroundCropModal({ source, library, onClose }: { source: CropSource;
     setError(null);
     try {
       const output = document.createElement('canvas');
-      output.width = 1440; output.height = 2160;
+      output.width = targetAspect >= 2 / 3 ? 1440 : Math.round(2160 * targetAspect);
+      output.height = Math.round(output.width / targetAspect);
       const context = output.getContext('2d');
       if (!context) throw new ShareImageError('share.cropUnavailable');
-      const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom, pan.x, pan.y);
+      const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom, pan.x, pan.y, targetAspect);
       context.fillStyle = '#ffffff'; context.fillRect(0, 0, output.width, output.height);
       context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, output.width, output.height);
       let blob: Blob | null = null;
@@ -147,7 +154,7 @@ function BackgroundCropModal({ source, library, onClose }: { source: CropSource;
   const drag = (event: PointerEvent<HTMLCanvasElement>) => {
     const start = dragging.current;
     if (!start || !image || busy) return;
-    const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom);
+    const rect = cropRect(image.naturalWidth, image.naturalHeight, zoom, 0, 0, targetAspect);
     const bounds = event.currentTarget.getBoundingClientRect();
     const xTravel = image.naturalWidth - rect.width;
     const yTravel = image.naturalHeight - rect.height;
@@ -169,7 +176,7 @@ function BackgroundCropModal({ source, library, onClose }: { source: CropSource;
               <div className="flex flex-wrap justify-center gap-3" role="group" aria-label={t('share.chooseReplacement')}>
                 {library.items.map((item) => <button key={item.id} type="button" aria-pressed={replaceId === item.id} aria-label={t('share.replaceNamedBackground', { name: item.name })}
                   disabled={busy} onClick={() => setReplaceId(item.id)} className="w-24 overflow-hidden rounded-lg border-2 border-transparent p-1 data-[selected=true]:border-accent" data-selected={replaceId === item.id}>
-                  <img alt={item.name} src={item.image} className="aspect-2/3 w-full rounded object-cover" />
+                  <img alt={item.name} src={item.image} className="w-full rounded object-cover" style={{ aspectRatio: `${dimensions.width} / ${dimensions.height}` }} />
                   {replacementSuggestion(library.items)?.id === item.id && <span className="text-xs text-muted">{t('share.replacementSuggested')}</span>}
                 </button>)}
               </div>
@@ -177,8 +184,8 @@ function BackgroundCropModal({ source, library, onClose }: { source: CropSource;
               <p className="text-center text-xs text-muted">{t('share.cropGuidance')}</p>
               {source.replaceId && <p className="text-center text-xs text-muted">{t('share.adjustSavedGuidance')}</p>}
               {!image && !error && <Spinner aria-label={t('share.imageLoading')} />}
-              <canvas ref={canvas} width={300} height={450} role="img" aria-label={t('share.cropPreview')} tabIndex={0}
-                className="max-w-full touch-none rounded-lg border border-border outline-offset-2" style={{ width: 'min(280px, calc((90dvh - 250px) * 2 / 3))', aspectRatio: '2 / 3', display: image ? 'block' : 'none', cursor: busy ? 'wait' : 'grab' }}
+              <canvas ref={canvas} width={previewWidth} height={previewHeight} role="img" aria-label={t('share.cropPreview')} tabIndex={0}
+                className="max-w-full touch-none rounded-lg border border-border outline-offset-2" style={{ width: `min(${targetAspect >= 1 ? 340 : 280}px, calc((90dvh - 250px) * ${targetAspect}))`, aspectRatio: `${dimensions.width} / ${dimensions.height}`, display: image ? 'block' : 'none', cursor: busy ? 'wait' : 'grab' }}
                 onPointerDown={(event) => { if (busy) return; event.currentTarget.setPointerCapture(event.pointerId); dragging.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }; }}
                 onPointerMove={drag} onPointerUp={() => { dragging.current = null; }} onPointerCancel={() => { dragging.current = null; }}
                 onKeyDown={(event) => {

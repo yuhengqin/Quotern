@@ -2,7 +2,8 @@
   --motion-press: 90ms;
   --motion-feedback: 140ms;
   --motion-panel: 180ms;
-  --motion-settle: cubic-bezier(.2, .8, .2, 1);
+  --motion-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
 .button {
@@ -28,18 +29,107 @@
   background: currentColor;
 }
 
-@keyframes reading-arrives { from { opacity: .64; } to { opacity: 1; } }
-@keyframes panel-arrives { from { opacity: .84; } to { opacity: 1; } }
-@keyframes range-pending { from { transform: translateX(-100%); } to { transform: translateX(330%); } }
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.disclosure-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.disclosure-panel__inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.icon-swap-slot {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.icon-swap-slot > .icon-swap-item {
+  grid-area: 1 / 1;
+}
+
+@keyframes reading-arrives {
+  from { opacity: 0.72; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes panel-arrives {
+  from { opacity: 0.78; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes chip-arrives {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes frame-push-in {
+  from { opacity: 0.72; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes frame-pop-in {
+  from { opacity: 0.72; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes icon-morph-in {
+  from { opacity: 0; transform: scale(0.76); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes badge-unlock-in {
+  from { opacity: 0.4; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes range-pending {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(330%); }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .button {
     transition: transform var(--motion-feedback) var(--motion-settle),
-      background-color var(--motion-press) ease-out, box-shadow var(--motion-press) ease-out;
+      background-color var(--motion-press) ease-out,
+      border-color var(--motion-press) ease-out,
+      color var(--motion-press) ease-out,
+      box-shadow var(--motion-press) ease-out,
+      opacity var(--motion-press) ease-out;
   }
-  .button:is(:active, [data-pressed="true"]) {
-    transform: scale(.98);
+  .button:is(:active, [data-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.98);
     transition-duration: var(--motion-press);
+  }
+  .pressable-control {
+    transition: transform var(--motion-feedback) var(--motion-settle),
+      background-color var(--motion-press) ease-out,
+      border-color var(--motion-press) ease-out,
+      color var(--motion-press) ease-out,
+      opacity var(--motion-press) ease-out;
+  }
+  .pressable-control:is(:active, [data-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
+    transform: scale(0.98);
+    transition-duration: var(--motion-press);
+  }
+  .chevron-indicator {
+    transition: transform var(--motion-feedback) var(--motion-settle),
+      rotate var(--motion-feedback) var(--motion-settle);
+  }
+  .disclosure-panel {
+    transition: grid-template-rows var(--motion-panel) var(--motion-settle),
+      opacity var(--motion-feedback) ease-out;
+  }
+  .icon-swap-item {
+    animation: icon-morph-in var(--motion-feedback) var(--motion-settle);
+  }
+  .floating-tooltip-surface {
+    transition: opacity var(--motion-feedback) var(--motion-settle),
+      transform var(--motion-feedback) var(--motion-settle);
+  }
+  @starting-style {
+    .floating-tooltip-surface {
+      opacity: 0;
+      transform: translateY(3px) scale(0.98);
+    }
   }
   :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover,
       .modal__backdrop, .modal__container)[data-entering] {
@@ -49,19 +139,37 @@
   :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover,
       .modal__backdrop, .modal__container)[data-exiting] {
     animation-duration: var(--motion-press);
+    animation-timing-function: var(--motion-exit);
   }
   .drawer__dialog {
     --drawer-enter-duration: var(--motion-panel);
     --drawer-exit-duration: var(--motion-press);
     --drawer-enter-ease: var(--motion-settle);
-    --drawer-exit-ease: ease-out;
+    --drawer-exit-ease: var(--motion-exit);
   }
   .drawer__backdrop { transition-duration: var(--motion-panel); }
   .drawer__backdrop[data-exiting] { transition-duration: var(--motion-press); }
-  .metric-reading, .share-card-face { animation: reading-arrives var(--motion-feedback) ease-out; }
-  .panel-arrival, .route-content > :last-child > :is(header, [aria-label]):first-child { animation: panel-arrives var(--motion-feedback) ease-out; }
-  .share-card-stack { transition: transform var(--motion-panel) var(--motion-settle), opacity var(--motion-feedback) ease-out; }
+  .metric-reading {
+    display: inline-block;
+    animation: reading-arrives var(--motion-feedback) var(--motion-settle);
+  }
+  .share-card-face { animation: reading-arrives var(--motion-feedback) var(--motion-settle); }
+  .share-card-face--next { animation: frame-push-in var(--motion-panel) var(--motion-settle); }
+  .share-card-face--prev { animation: frame-pop-in var(--motion-panel) var(--motion-settle); }
+  .panel-arrival, .route-content > :last-child > :is(header, [aria-label]):first-child {
+    animation: panel-arrives var(--motion-feedback) var(--motion-settle);
+  }
+  .chip-arrival { animation: chip-arrives var(--motion-feedback) var(--motion-settle); }
+  .frame-push { animation: frame-push-in var(--motion-panel) var(--motion-settle); }
+  .frame-pop { animation: frame-pop-in var(--motion-panel) var(--motion-settle); }
+  .badge-unlock-arrival { animation: badge-unlock-in 200ms var(--motion-settle); }
+  .share-card-stack {
+    transition: transform var(--motion-panel) var(--motion-settle), opacity var(--motion-feedback) ease-out;
+  }
   .quota-segment-fill { transition: transform var(--motion-panel) var(--motion-settle); }
+  .achievement-progress::-webkit-progress-value {
+    transition: inline-size var(--motion-panel) var(--motion-settle);
+  }
   .range-refresh { transition: opacity var(--motion-press) ease-out; }
   .range-refresh[data-active] { transition-delay: 150ms; }
   .range-refresh[data-active]::before {
@@ -77,12 +185,35 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover):is([data-entering], [data-exiting]),
-  .skeleton--shimmer::before, .skeleton--shimmer::after, .skeleton--pulse {
+  :is(.popover, .tooltip, .select__popover, .autocomplete__popover, .combo-box__popover,
+      .modal__backdrop, .modal__container, .drawer__backdrop, .drawer__dialog):is([data-entering], [data-exiting]),
+  .drawer__backdrop,
+  .drawer__dialog,
+  .skeleton--shimmer::before,
+  .skeleton--shimmer::after,
+  .skeleton--pulse,
+  .share-card-stack,
+  .quota-segment-fill,
+  .disclosure-panel,
+  .chevron-indicator,
+  .pressable-control,
+  .floating-tooltip-surface,
+  .range-refresh,
+  .range-refresh::before,
+  .metric-reading,
+  .share-card-face,
+  .share-card-face--next,
+  .share-card-face--prev,
+  .panel-arrival,
+  .chip-arrival,
+  .frame-push,
+  .frame-pop,
+  .badge-unlock-arrival,
+  .icon-swap-item {
     animation: none;
     transition: none;
   }
-  :is(.button, .modal__trigger):is(:active, [data-pressed="true"]) { transform: none; }
+  :is(.button, .modal__trigger, .pressable-control):is(:active, [data-pressed="true"]) { transform: none; }
   ::view-transition-group(.toast-top), ::view-transition-group(.toast-bottom),
   ::view-transition-new(.toast-top):only-child, ::view-transition-new(.toast-bottom):only-child,
   ::view-transition-old(.toast-top):only-child, ::view-transition-old(.toast-bottom):only-child { animation: none; }

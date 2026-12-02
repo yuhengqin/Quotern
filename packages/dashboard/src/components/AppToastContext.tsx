@@ -19,6 +19,10 @@ export function AppToastProvider({
   );
 }
 
+export function useOptionalAppToastQueue(): ToastQueue<ToastContentValue> | null {
+  return useContext(AppToastContext);
+}
+
 export function useAppToastQueue(): ToastQueue<ToastContentValue> {
   const queue = useContext(AppToastContext);
   if (!queue) {

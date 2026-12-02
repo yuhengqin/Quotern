@@ -106,7 +106,7 @@ export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionSc
           disabled={busy}
           icon={
             <RefreshCw
-              className={cn('size-4', busy && 'animate-spin')}
+              className={cn('size-4', busy && 'motion-safe:animate-spin')}
               aria-hidden
             />
           }

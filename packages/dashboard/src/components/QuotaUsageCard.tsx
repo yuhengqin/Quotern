@@ -284,8 +284,8 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   const creditBadge = showCredits && (hasCreditDates
     ? <Popover isOpen={creditsOpen} onOpenChange={setCreditsOpen}>
       <AriaButton ref={creditTrigger} type="button" data-quota-detail-credits aria-label={provider.resetCredits === null ? creditLabel : `${creditLabel} · ${t('credits.expirations')}`}
-        className="inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-default px-2 text-xs font-medium text-foreground tabular-nums hover:bg-foreground/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <Copy aria-hidden="true" className="size-3.5" /><span title={creditLabel}>{creditCount}</span><ChevronDown aria-hidden="true" className={`size-3 ${creditsOpen ? 'rotate-180' : ''}`} />
+        className="pressable-control inline-flex min-h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-default px-2 text-xs font-medium text-foreground tabular-nums hover:bg-foreground/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+        <Copy aria-hidden="true" className="size-3.5" /><span title={creditLabel}>{creditCount}</span><ChevronDown aria-hidden="true" className={`chevron-indicator size-3 ${creditsOpen ? 'rotate-180' : ''}`} />
       </AriaButton>
       <Popover.Content placement="bottom start" offset={6} maxHeight={280} className="w-max max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-separator bg-overlay">
         <Popover.Dialog data-quota-credit-dates className="space-y-2 px-3.5 py-3 text-xs">
@@ -369,7 +369,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
       </p>}
       {provider.windows.length > (summaryOnly ? 1 : 3) && <span className="text-[10px] text-muted">{t('usage.quota.moreWindows', { count: provider.windows.length - (summaryOnly ? 1 : 3) })}</span>}
     </Card.Content>
-    <span ref={hintRef} id={hintId} role="tooltip" style={hintPosition} className={`pointer-events-none absolute z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-sm transition-opacity duration-150 group-has-[[data-quota-action]:hover]:hidden group-has-[[data-quota-action]:focus-visible]:hidden motion-reduce:transition-none ${hintVisible && !panelOpen && !layoutControls ? 'visible opacity-100' : 'invisible opacity-0'}`}>{t('usage.quota.openDetails')}</span>
+    <span ref={hintRef} id={hintId} role="tooltip" style={hintPosition} className={`floating-tooltip-surface pointer-events-none absolute z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-sm transition-opacity duration-[var(--motion-feedback)] ease-[var(--motion-settle)] group-has-[[data-quota-action]:hover]:hidden group-has-[[data-quota-action]:focus-visible]:hidden motion-reduce:transition-none ${hintVisible && !panelOpen && !layoutControls ? 'visible opacity-100' : 'invisible opacity-0'}`}>{t('usage.quota.openDetails')}</span>
     </Card>
     <Modal.Backdrop isOpen={detailsOpen && (!activeTarget || Boolean(navigation))} onOpenChange={setDetailsOpen}>
       <Modal.Container placement="center" scroll="inside">

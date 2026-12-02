@@ -53,7 +53,7 @@ function AccountAlertRule({ accountKey, rule, onSave, label }: { accountKey: str
       <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
       <FilterSelectPopover><ListBox>{alertLevels.map(level => <ListBox.Item id={level} key={level} textValue={t(`experience.${level}`)}>{t(`experience.${level}`)}<ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></FilterSelectPopover>
     </Select>
-    {rule?.level === 'custom' && <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); void save('custom'); }}><TextField className="min-w-0 flex-1" value={draft ?? rule.thresholds?.join(', ') ?? ''} onChange={setDraft} isReadOnly={busy}><Label>{t('experience.thresholds')}</Label><Input maxLength={30} /></TextField><Button type="submit" size="sm" aria-disabled={busy} aria-busy={busy}>{t('experience.save')}</Button></form>}
+    {rule?.level === 'custom' && <form className="panel-arrival flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); void save('custom'); }}><TextField className="min-w-0 flex-1" value={draft ?? rule.thresholds?.join(', ') ?? ''} onChange={setDraft} isReadOnly={busy}><Label>{t('experience.thresholds')}</Label><Input maxLength={30} /></TextField><Button type="submit" size="sm" className="pressable-control" isPending={busy} aria-disabled={busy} aria-busy={busy}>{t('experience.save')}</Button></form>}
     {error && <p role="alert" className="text-xs text-danger">{t(error)}</p>}
   </div>;
 }

@@ -40,7 +40,7 @@ import { LanguagePreferenceControl } from '../../../../../packages/dashboard/src
 import { ThemePreferenceControl } from '../../../../../packages/dashboard/src/components/ThemePreferenceControl';
 import { AgentIntegrationSettings } from '../../../../../packages/dashboard/src/components/AgentIntegrationSettings';
 import { useTheme } from '@/hooks/useTheme';
-import { getTokenUnitMode, setTokenUnitMode } from '../../../../../packages/dashboard/src/lib/utils';
+import { useTokenUnitMode } from '../../../../../packages/dashboard/src/hooks/useTokenUnitMode';
 import { QuotaSettings } from './QuotaSettings';
 import { SettingsHelpPopover } from './SettingsHelpPopover';
 import { FilterSelectPopover } from './FilterMenu';
@@ -104,14 +104,15 @@ export function SettingsPanel({
       >
         <Tabs.List
           aria-label={t('settings.tabs.category')}
-          className="w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4"
+          className="relative w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4"
         >
           {items.map(({ id, labelKey, Icon }) => (
             <Tabs.Tab
-              className="group h-auto min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default hover:opacity-100 aria-selected:bg-accent/10 aria-selected:font-semibold aria-selected:text-foreground"
+              className="group h-auto min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default/60 hover:opacity-100 aria-selected:font-semibold aria-selected:text-foreground"
               id={id}
               key={id}
             >
+              <Tabs.Indicator className="rounded-lg bg-accent/10 shadow-none motion-reduce:transition-none" />
               <Icon className="size-4 shrink-0 text-muted group-aria-selected:text-accent" aria-hidden="true" />
               <span className="min-w-0 wrap-break-word">{t(labelKey)}</span>
             </Tabs.Tab>
@@ -125,12 +126,12 @@ export function SettingsPanel({
             key={id}
           >
             {tab === id && (
-              <>
+              <div className="panel-arrival">
                 {id !== 'integrations' && id !== 'notifications' && (
                   <h2 className="mb-4 text-lg font-semibold text-foreground">{t(labelKey)}</h2>
                 )}
                 {panels[id]}
-              </>
+              </div>
             )}
           </Tabs.Panel>
         ))}
@@ -140,9 +141,11 @@ export function SettingsPanel({
 }
 
 function AppearanceSettingsPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme, themeMode, setThemeMode } = useTheme();
-  const { preference, systemLocale, setPreference } = useLocalePreference();
+  const { preference, systemLocale, locale, setPreference } = useLocalePreference();
+  const [tokenUnitMode, setTokenUnitMode] = useTokenUnitMode();
+  const hideTokenUnit = (i18n.resolvedLanguage ?? locale).toLowerCase().startsWith('en');
   const [localeError, setLocaleError] = useState(false);
 
   return (
@@ -168,43 +171,45 @@ function AppearanceSettingsPanel() {
           <ThemePreferenceControl value={themeMode} theme={theme} onChange={setThemeMode} />
         </Card.Content>
       </Card>
-      <Card variant="tertiary" className="rounded-xl shadow-none">
-        <Card.Content>
-          <RadioGroup
-            name="token-unit-mode"
-            value={getTokenUnitMode()}
-            variant="secondary"
-            onChange={(next) => {
-              if (next !== 'localized' && next !== 'international') return;
-              if (next === getTokenUnitMode()) return;
-              setTokenUnitMode(next);
-            }}
-          >
-            <div className="flex items-center gap-1">
-              <Label>{t('settings.tokenUnit.label')}</Label>
-              <SettingsHelpPopover title={t('settings.tokenUnit.label')}>
-                <p>{t('settings.tokenUnit.description')}</p>
-              </SettingsHelpPopover>
-            </div>
-            <Radio value="localized">
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                {t('settings.tokenUnit.localized')}
-              </Radio.Content>
-            </Radio>
-            <Radio value="international">
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                {t('settings.tokenUnit.international')}
-              </Radio.Content>
-            </Radio>
-          </RadioGroup>
-        </Card.Content>
-      </Card>
+      {!hideTokenUnit && (
+        <Card variant="tertiary" className="rounded-xl shadow-none">
+          <Card.Content>
+            <RadioGroup
+              name="token-unit-mode"
+              value={tokenUnitMode}
+              variant="secondary"
+              onChange={(next) => {
+                if (next !== 'localized' && next !== 'international') return;
+                if (next === tokenUnitMode) return;
+                setTokenUnitMode(next);
+              }}
+            >
+              <div className="flex items-center gap-1">
+                <Label>{t('settings.tokenUnit.label')}</Label>
+                <SettingsHelpPopover title={t('settings.tokenUnit.label')}>
+                  <p>{t('settings.tokenUnit.description')}</p>
+                </SettingsHelpPopover>
+              </div>
+              <Radio value="localized">
+                <Radio.Content>
+                  <Radio.Control>
+                    <Radio.Indicator />
+                  </Radio.Control>
+                  {t('settings.tokenUnit.localized')}
+                </Radio.Content>
+              </Radio>
+              <Radio value="international">
+                <Radio.Content>
+                  <Radio.Control>
+                    <Radio.Indicator />
+                  </Radio.Control>
+                  {t('settings.tokenUnit.international')}
+                </Radio.Content>
+              </Radio>
+            </RadioGroup>
+          </Card.Content>
+        </Card>
+      )}
     </div>
   );
 }

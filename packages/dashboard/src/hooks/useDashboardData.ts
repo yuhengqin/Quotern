@@ -224,7 +224,7 @@ export function useDashboardData(
         if (cancelled) return;
         rangeFetchInFlightRef.current = false;
         const message =
-          error instanceof Error ? error.message : '数据加载失败';
+          error instanceof Error ? error.message : 'LOAD_FAILED';
         if (cachedEntry) {
           applyResult({ ...cachedEntry, loading: false, refreshing: false, syncingRange: false, error: message });
           return;

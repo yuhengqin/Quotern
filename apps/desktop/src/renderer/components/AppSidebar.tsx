@@ -106,7 +106,7 @@ export function AppSidebar({
             <ArrowsRotateRight
               className={cn(
                 'size-4.5 shrink-0',
-                busy && 'animate-spin',
+                busy && 'motion-safe:animate-spin',
               )}
             />
           }

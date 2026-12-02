@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Link } from '@tanstack/react-router';
 import { Button, Modal, ToggleButton, ToggleButtonGroup } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
-import { ArrowLeft, ChevronRight, Copy, ExternalLink } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import { CopyFeedbackButton } from './CopyFeedbackButton';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SupportedLocale } from 'quotern-i18n';
 import type { SessionActivity, SessionActivitySnapshot, SessionDetailResponse } from 'quotern-core';
@@ -55,7 +56,7 @@ function actionErrorKey(code: string): string {
   }
 }
 
-type DetailProps = { row: SessionActivity; range?: DetailRange; sessions?: readonly SessionActivity[]; showTokenShare?: boolean; onClose(): void };
+type DetailProps = { row: SessionActivity; isOpen?: boolean; range?: DetailRange; sessions?: readonly SessionActivity[]; showTokenShare?: boolean; onClose(): void };
 type DetailFrame = { key: number; source: string; sessionId: string; title: string; row: SessionActivity | null; error?: 'missing' | 'failed' };
 const emptySessions: readonly SessionActivity[] = [];
 
@@ -64,7 +65,7 @@ export function SessionDetailDialog(props: DetailProps) {
   return <SessionDetailNavigator key={JSON.stringify([props.row.source, props.row.sessionId])} {...props} />;
 }
 
-function SessionDetailNavigator({ row, range, sessions = emptySessions, showTokenShare = false, onClose }: DetailProps) {
+function SessionDetailNavigator({ row, isOpen = true, range, sessions = emptySessions, showTokenShare = false, onClose }: DetailProps) {
   const { t } = useTranslation();
   const [period] = useState(range);
   const abort = useRef(new AbortController());
@@ -79,15 +80,20 @@ function SessionDetailNavigator({ row, range, sessions = emptySessions, showToke
     }
   }, [...sessions, row], 'session'));
   const [frames, setFrames] = useState<DetailFrame[]>(() => [{ key: 0, source: row.source, sessionId: row.sessionId, title: sessionDisplayIdentity(row, t('usage.activity.untitledSession')).name, row: cache.get(row) ?? null }]);
+  const [navDirection, setNavDirection] = useState<'push' | 'pop' | null>(null);
   const sequence = useRef(0);
   const dialog = useRef<HTMLDivElement>(null);
   const views = useRef(new Map<number, { top: number; trigger?: HTMLElement }>());
   const active = frames[frames.length - 1]!;
 
   useEffect(() => {
+    if (!isOpen) {
+      abort.current.abort();
+      return;
+    }
     if (abort.current.signal.aborted) abort.current = new AbortController();
     return () => { abort.current.abort(); };
-  }, []);
+  }, [isOpen]);
   useEffect(() => {
     if (JSON.stringify(range) !== JSON.stringify(period)) return;
     cache.seed([...sessions, row]);
@@ -121,22 +127,24 @@ function SessionDetailNavigator({ row, range, sessions = emptySessions, showToke
     saveView(trigger);
     const cached = cache.get(member) ?? null;
     const next: DetailFrame = { key: ++sequence.current, source: member.source, sessionId: member.sessionId, title: sessionDisplayIdentity({ ...member, relation: member }, t('usage.activity.untitledSession')).name, row: cached };
+    setNavDirection('push');
     setFrames(previous => [...previous, next]);
     if (!cached) loadFrame(next);
   };
   const back = () => {
     views.current.delete(active.key);
+    setNavDirection('pop');
     setFrames(previous => previous.slice(0, -1));
   };
   const prefetch = (member: DetailMember) => { void cache.load(member).catch(() => {}); };
 
-  return <Modal isOpen onOpenChange={open => { if (!open) onClose(); }}>
-    <Modal.Backdrop><Modal.Container scroll="inside" size="lg"><Modal.Dialog aria-label={active.row ? sessionDisplayIdentity(active.row, active.title).name : active.title} className="max-w-5xl text-foreground" style={{ fontFamily: 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif' }}><div ref={dialog} className="contents">
+  return <Modal isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
+    <Modal.Backdrop><Modal.Container scroll="inside" size="lg"><Modal.Dialog aria-label={active.row ? sessionDisplayIdentity(active.row, active.title).name : active.title} className="max-w-5xl text-foreground" style={{ fontFamily: 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif' }}><div ref={dialog} className="flex min-h-0 flex-1 flex-col">
       <Modal.CloseTrigger aria-label={t('usage.detail.close')} />
-      {frames.map((frame, index) => <div key={frame.key} data-session-frame hidden={frame.key !== active.key} inert={frame.key !== active.key} className={frame.key === active.key ? 'contents' : 'hidden'}>
-        {frame.row ? <SessionDetailContent row={frame.row} fallbackTitle={frame.title} range={period} showTokenShare={index === 0 && showTokenShare} onNavigate={navigate} onPrefetch={prefetch} navigation={index > 0 && <Button size="sm" variant="tertiary" className="mb-2 max-w-full" onPress={back}><ArrowLeft className="size-3.5 shrink-0" aria-hidden />{t('usage.detail.backSession')}</Button>} /> : <>
-          <Modal.Header className="border-b border-separator pb-3 pr-9">{index > 0 && <Button size="sm" variant="tertiary" className="mb-2" onPress={back}><ArrowLeft className="size-3.5" aria-hidden />{t('usage.detail.backSession')}</Button>}<h2 data-session-heading tabIndex={-1} className="break-words text-lg leading-7 outline-none">{frame.title}</h2></Modal.Header>
-          <Modal.Body className="space-y-3 py-8 text-sm"><p role={frame.error ? 'status' : undefined}>{t(frame.error === 'failed' ? 'usage.detail.relatedError' : frame.error === 'missing' ? 'usage.detail.relatedMissing' : 'usage.activity.loading')}</p>{frame.error && <Button size="sm" variant="secondary" onPress={() => { setFrames(previous => previous.map(item => item.key === frame.key ? { ...item, error: undefined } : item)); loadFrame(frame, true); }}>{t('usage.detail.retry')}</Button>}</Modal.Body>
+      {frames.map((frame, index) => <div key={frame.key} data-session-frame hidden={frame.key !== active.key} inert={frame.key !== active.key} className={frame.key === active.key ? `flex min-h-0 flex-1 flex-col ${navDirection === 'push' ? 'frame-push' : navDirection === 'pop' ? 'frame-pop' : ''}` : 'hidden'}>
+        {frame.row ? <SessionDetailContent row={frame.row} fallbackTitle={frame.title} range={period} showTokenShare={index === 0 && showTokenShare} onNavigate={navigate} onPrefetch={prefetch} navigation={index > 0 && <Button size="sm" variant="tertiary" className="pressable-control mb-2 max-w-full self-start" onPress={back}><ArrowLeft className="size-3.5 shrink-0" aria-hidden />{t('usage.detail.backSession')}</Button>} /> : <>
+          <Modal.Header className="border-b border-separator pb-3 pr-9">{index > 0 && <Button size="sm" variant="tertiary" className="pressable-control mb-2 self-start" onPress={back}><ArrowLeft className="size-3.5" aria-hidden />{t('usage.detail.backSession')}</Button>}<h2 data-session-heading tabIndex={-1} className="break-words text-lg leading-7 outline-none">{frame.title}</h2></Modal.Header>
+          <Modal.Body className="space-y-3 py-8 text-sm"><p role={frame.error ? 'status' : undefined}>{t(frame.error === 'failed' ? 'usage.detail.relatedError' : frame.error === 'missing' ? 'usage.detail.relatedMissing' : 'usage.activity.loading')}</p>{frame.error && <Button size="sm" variant="secondary" className="pressable-control" onPress={() => { setFrames(previous => previous.map(item => item.key === frame.key ? { ...item, error: undefined } : item)); loadFrame(frame, true); }}>{t('usage.detail.retry')}</Button>}</Modal.Body>
         </>}
       </div>)}
     </div></Modal.Dialog></Modal.Container></Modal.Backdrop>
@@ -197,10 +205,16 @@ function SessionDetailContent({ row, fallbackTitle, range, showTokenShare, navig
     return () => { active = false; currentSession.current = null; };
   }, [row.source, row.sessionId, directoryAttempt]);
 
-  const copy = async (value: string, label: string) => {
+  const copy = async (value: string, label: string): Promise<boolean> => {
     const key = sessionKey;
-    try { await navigator.clipboard.writeText(value); if (currentSession.current === key) toastQueue.add({ title: `${label} · ${t('usage.insights.copied')}`, variant: 'success' }, { timeout: 2500 }); }
-    catch { if (currentSession.current === key) toastQueue.add({ title: t('usage.insights.copyFailed'), variant: 'danger' }); }
+    try {
+      await navigator.clipboard.writeText(value);
+      if (currentSession.current === key) toastQueue.add({ title: `${label} · ${t('usage.insights.copied')}`, variant: 'success' }, { timeout: 2500 });
+      return true;
+    } catch {
+      if (currentSession.current === key) toastQueue.add({ title: t('usage.insights.copyFailed'), variant: 'danger' });
+      return false;
+    }
   };
   const runAction = async (action: 'resume' | 'open-directory') => {
     if (busy.current || !current?.token || !(action === 'resume' ? current.canResume : current.canOpenDirectory)) return;
@@ -269,10 +283,10 @@ function SessionDetailContent({ row, fallbackTitle, range, showTokenShare, navig
           <p className="mt-1 break-words text-xs text-muted">{sourceLabel(row.source)} · {row.projectLabel}</p>
         </div></div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="primary" isDisabled={!current?.canResume || pending !== null} aria-busy={pending === 'resume'} aria-describedby={resumeHint ? `${hintId}-resume` : undefined} onPress={() => void runAction('resume')}>{t(pending === 'resume' ? 'usage.insights.opening' : 'usage.insights.resume')}</Button>
-          <Button size="sm" variant="secondary" isDisabled={!current?.canOpenDirectory || pending !== null} aria-busy={pending === 'open-directory'} aria-describedby={directoryHint ? `${hintId}-directory` : undefined} onPress={() => void runAction('open-directory')}>{t(pending === 'open-directory' ? 'usage.insights.opening' : 'usage.detail.openFolder')}</Button>
-          <Button size="sm" variant="tertiary" isDisabled={!resumeCommand} onPress={() => resumeCommand && void copy(resumeCommand, t('usage.insights.copyResume'))}><Copy className="size-3.5" aria-hidden />{t('usage.insights.copyResume')}</Button>
-          <Button size="sm" variant="tertiary" isDisabled={!directory} onPress={() => directory && void copy(projectPathForClipboard(directory), t('usage.detail.copyPath'))}><Copy className="size-3.5" aria-hidden />{t('usage.detail.copyPath')}</Button>
+          <Button size="sm" variant="primary" className="pressable-control" isPending={pending === 'resume'} isDisabled={!current?.canResume || pending !== null} aria-busy={pending === 'resume'} aria-describedby={resumeHint ? `${hintId}-resume` : undefined} onPress={() => void runAction('resume')}>{t(pending === 'resume' ? 'usage.insights.opening' : 'usage.insights.resume')}</Button>
+          <Button size="sm" variant="secondary" className="pressable-control" isPending={pending === 'open-directory'} isDisabled={!current?.canOpenDirectory || pending !== null} aria-busy={pending === 'open-directory'} aria-describedby={directoryHint ? `${hintId}-directory` : undefined} onPress={() => void runAction('open-directory')}>{t(pending === 'open-directory' ? 'usage.insights.opening' : 'usage.detail.openFolder')}</Button>
+          <CopyFeedbackButton size="sm" variant="tertiary" className="pressable-control" isDisabled={!resumeCommand} iconClassName="size-3.5" onCopy={() => (resumeCommand ? copy(resumeCommand, t('usage.insights.copyResume')) : false)}>{t('usage.insights.copyResume')}</CopyFeedbackButton>
+          <CopyFeedbackButton size="sm" variant="tertiary" className="pressable-control" isDisabled={!directory} iconClassName="size-3.5" onCopy={() => (directory ? copy(projectPathForClipboard(directory), t('usage.detail.copyPath')) : false)}>{t('usage.detail.copyPath')}</CopyFeedbackButton>
         </div>
         {feedback && <p role="status" className="mt-1 text-xs">{feedback}</p>}
       </Modal.Header>
@@ -304,7 +318,7 @@ function SessionDetailContent({ row, fallbackTitle, range, showTokenShare, navig
               if (group.kind === 'own') return <div key={group.kind} className={`${columnClass} py-2`}><span className="sm:col-span-2">{t(groupLabels[group.kind])}</span><span className="break-words text-right tabular-nums">{format.tokens(group.tokens)}</span><span className="break-words text-right tabular-nums">{format.money(group.costUsd, group.knownCostUsd)}</span></div>;
               if (group.members.length === 1) return <ul key={group.kind} className="divide-y divide-separator/50">{renderRelatedMember(group.members[0]!, group.kind)}</ul>;
               return <details key={group.kind} className="group/related">
-                <summary className={`${columnClass} cursor-pointer list-none rounded-md py-2 outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent`}><span className="flex min-w-0 items-center gap-1 sm:col-span-2"><ChevronRight className="size-3.5 shrink-0 group-open/related:rotate-90" aria-hidden />{t(groupLabels[group.kind])} ({group.members.length})</span><span className="break-words text-right tabular-nums">{format.tokens(group.tokens)}</span><span className="break-words text-right tabular-nums">{format.money(group.costUsd, group.knownCostUsd)}</span></summary>
+                <summary className={`${columnClass} cursor-pointer list-none rounded-md py-2 outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent`}><span className="flex min-w-0 items-center gap-1 sm:col-span-2"><ChevronRight className="chevron-indicator size-3.5 shrink-0 group-open/related:rotate-90" aria-hidden />{t(groupLabels[group.kind])} ({group.members.length})</span><span className="break-words text-right tabular-nums">{format.tokens(group.tokens)}</span><span className="break-words text-right tabular-nums">{format.money(group.costUsd, group.knownCostUsd)}</span></summary>
                 <ul className="divide-y divide-separator/50 border-y border-separator/70">{group.members.map(member => renderRelatedMember(member))}</ul>
               </details>;
             })}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { ChevronDown } from '@gravity-ui/icons';
 import { Button, Checkbox, ListLayout, Table, TableLayout, Virtualizer, type SortDescriptor } from '@heroui/react';
 import { GridList, GridListItem } from 'react-aria-components';
@@ -92,8 +92,8 @@ function ModelIdentity({ item, sort, hasUsage, expanded, onToggle, compact, curr
         {details}{edit}
         {group.subscriptionVariants.length > 0 && <Button
           aria-label={t('pricing.list.subscriptionChannelsAria', { provider: providerLabel, name })} aria-expanded={expanded} variant="ghost" size="sm"
-          className="!h-6 !min-h-6 !gap-0.5 !rounded-md bg-accent-soft/60 !px-1.5 !text-[11px] text-accent-soft-foreground" onPress={onToggle}
-        >{t('pricing.list.subscriptionChannels')}<ChevronDown aria-hidden className={`size-3 transition-transform ${expanded ? '' : '-rotate-90'}`} /></Button>}
+          className="pressable-control !h-6 !min-h-6 !gap-0.5 !rounded-md bg-accent-soft/60 !px-1.5 !text-[11px] text-accent-soft-foreground" onPress={onToggle}
+        >{t('pricing.list.subscriptionChannels')}<ChevronDown aria-hidden className={`chevron-indicator size-3 ${expanded ? '' : '-rotate-90'}`} /></Button>}
       </div>
     </div>
   </div>;
@@ -121,7 +121,7 @@ export function PricingList({ groups, sort, hasUsage, onSortChange, currency, ex
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const observer = new ResizeObserver(entries => setWidth(entries[0]!.contentRect.width));
@@ -178,7 +178,7 @@ export function PricingList({ groups, sort, hasUsage, onSortChange, currency, ex
       <p className="text-sm font-medium">{t('pricing.list.empty')}</p><p className="text-xs text-muted">{t('pricing.list.emptyHint')}</p>
     </div> : mobile ? <Virtualizer layout={ListLayout} layoutOptions={{ gap: 8, estimatedRowHeight: 180 }} shouldObserveItemSize>
       <GridList aria-label={t('pricing.list.aria')} className="h-full w-full min-w-0 max-w-full overflow-x-hidden overflow-y-auto outline-none" items={groups} selectedKeys={selected} selectionMode="multiple" selectionBehavior="toggle" dependencies={[sort.column, hasUsage, currency, exchangeRate, expanded, query, selected, scenario, i18n.language]}>
-        {group => <GridListItem id={group.id} data-pricing-selectable={group.id} textValue={getPricingModelName(group.model, group.displayName)} className={`group/pricing-row w-full min-w-0 max-w-full cursor-pointer rounded-xl border border-border/70 p-3 outline-none focus-visible:outline-2 focus-visible:outline-accent ${selected.includes(group.id) ? 'bg-accent-soft/50 hover:bg-accent-soft/70' : 'bg-surface hover:bg-surface-secondary/70'}`}>
+        {group => <GridListItem id={group.id} data-pricing-selectable={group.id} textValue={getPricingModelName(group.model, group.displayName)} className={`group/pricing-row w-full min-w-0 max-w-full cursor-pointer rounded-xl border border-border/70 p-3 outline-none transition-colors duration-[var(--motion-press)] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-accent ${selected.includes(group.id) ? 'bg-accent-soft/50 hover:bg-accent-soft/70' : 'bg-surface hover:bg-surface-secondary/70'}`}>
           <div className="min-w-0 space-y-2">
             {identity({ id: group.id, kind: 'model', group, variant: primaryVariant(group) })}
             {primaryVariant(group).row.billingMode === 'subscription' ? <p className="text-xs text-muted">{t('pricing.list.subscriptionPlan')}</p> : <div className="grid min-w-0 grid-cols-2 gap-x-4 border-t border-border/40 pt-2">
@@ -208,7 +208,7 @@ export function PricingList({ groups, sort, hasUsage, onSortChange, currency, ex
               </Table.Column>)}</Table.Header>
               <Table.Body items={rows} dependencies={[sort.column, hasUsage, currency, exchangeRate, wide, expanded, query, selected, scenario, i18n.language]}>
                 {item => <Table.Row id={item.id} data-pricing-row={item.kind} data-pricing-selectable={item.kind === 'model' ? item.group.id : undefined} className={`group/pricing-row !border-0 ${item.kind === 'model' ? 'cursor-pointer' : ''}`}>
-                  {columns.map(column => <Table.Cell key={column.id} className={`!px-3 !py-0 !border-b-0 ${item.kind === 'model' ? `border-t border-border/70 ${selected.includes(item.group.id) ? 'bg-accent-soft/50 group-hover/pricing-row:bg-accent-soft/70' : 'group-hover/pricing-row:bg-surface-secondary/70'}` : '!border-t-0'} ${column.id === 'model' ? '!text-left' : '!text-right'}`}>
+                  {columns.map(column => <Table.Cell key={column.id} className={`!px-3 !py-0 !border-b-0 transition-colors duration-[var(--motion-press)] motion-reduce:transition-none ${item.kind === 'model' ? `border-t border-border/70 ${selected.includes(item.group.id) ? 'bg-accent-soft/50 group-hover/pricing-row:bg-accent-soft/70' : 'group-hover/pricing-row:bg-surface-secondary/70'}` : '!border-t-0'} ${column.id === 'model' ? '!text-left' : '!text-right'}`}>
                     <div className={`flex min-w-0 items-center ${column.id === 'model' ? '' : 'justify-end'} ${item.kind === 'model' ? wide ? 'min-h-16 py-1.5' : 'min-h-[72px] py-1.5' : wide ? 'min-h-10 py-1' : 'min-h-12 py-1'}`}>
                     {column.id === 'model' ? <div className="min-w-0 flex-1">{identity(item)}{scenario && !wide && <div className="ml-7 mt-1 flex flex-wrap items-baseline gap-x-2 text-[11px]"><span className="text-muted">{t('pricing.list.estimate')}</span><PricingEstimatedCost row={item.variant.row} scenario={scenario} currency={currency} exchangeRate={exchangeRate} /></div>}</div>
                       : column.id === 'estimate' && scenario ? <PricingEstimatedCost row={item.variant.row} scenario={scenario} currency={currency} exchangeRate={exchangeRate} />

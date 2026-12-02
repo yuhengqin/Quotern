@@ -143,7 +143,7 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
           <p role="status" className="text-xs text-warning">{t('island.share.reportUnavailable')}</p>
           <Button size="sm" variant="secondary" onPress={cost.retry}>{t('share.retry')}</Button>
         </div>}
-        <ShareBackgroundPicker library={backgrounds} selectedVariant={currentVariant}
+        <ShareBackgroundPicker aspect={aspect} library={backgrounds} selectedVariant={currentVariant}
           deletingId={deletingId} onCancelDelete={() => setDeletingId(null)}>
           {(onUpload, onAdjust) => <div className="relative w-full" aria-busy={loading}>
             <ShareCardCarousel activeIndex={currentIndex} onActiveIndexChange={selectVariant} variants={variants} disabled={backgrounds.loading || backgrounds.busy}

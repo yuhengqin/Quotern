@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Button } from '@heroui/react';
+import { Button, Skeleton } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { DshPetAction, DshPetState } from '../../shared/dsh-pet';
 import { DSH_PET_PREVIEW_ACTIONS, dshPetPreviewUrl } from '../../shared/dsh-pet-preview';
@@ -79,7 +79,11 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
         if (action.type === 'request') {
           const response = result as { status: number; body?: string };
           const value = JSON.parse(response.body ?? '{}') as { ok?: boolean; reason?: string; message?: string };
-          if (response.status >= 400 || value.ok === false) throw new Error(value.message ?? value.reason ?? text('operationFailed'));
+          if (response.status >= 400 || value.ok === false) {
+            setFailed(true);
+            setFeedback(value.message || text('operationFailed'));
+            return undefined;
+          }
         }
         const next = await window.tud.dshPet.getState();
         setState(next);
@@ -87,8 +91,8 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
         if (action.type === 'retry' && next.status === 'error') return undefined;
         setFeedback(text('saved'));
         return result;
-      } catch (error) {
-        setFailed(true); setFeedback((error instanceof Error ? error.message : text('operationFailed')).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+      } catch {
+        setFailed(true); setFeedback(text('operationFailed'));
         return undefined;
       } finally { setPending(value => value - 1); if (!background) { foreground.current--; setBusy(foreground.current > 0); } }
     });
@@ -96,7 +100,7 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
     return operation;
   };
   const patch = (value: Item | ((main: Item) => Item), background = false) => run(current => ({ type: 'patch-config', patch: typeof value === 'function' ? value(current.config.main ?? {}) : value }), background);
-  if (!state) return <p className="text-xs text-muted" role="status">{feedback || text('loading')}</p>;
+  if (!state) return failed ? <p className="text-xs text-danger" role="alert">{feedback}</p> : <div role="status" aria-label={text('loading')} className="space-y-3"><Skeleton className="h-5 w-32 rounded-md" /><Skeleton className="h-48 w-full rounded-xl" /></div>;
   const main = state.config.main ?? {};
   const allPets: Item[] = Object.entries(state.config).flatMap(([entry, conf]) => Array.isArray(conf.pets) ? (conf.pets as Item[]).map(pet => ({ ...pet, entry })) : []);
   const chosen = allPets[0];
@@ -135,6 +139,6 @@ export function DshPetSettingsCard({ active = true, headerAction }: { active?: b
       <Field label={text('interval.balance')}><SavedInput revision={configRevision} className={inputClass} type="number" min={1} value={Number(obj(main.eventsRefreshSec).balance)} disabled={busy} onSave={text => { const value = Number(text); return patch(current => ({ eventsRefreshSec: { ...obj(current.eventsRefreshSec), balance: value } }), true); }} /></Field>
     </Group>
     <Group title={text('activity')}><p className="text-xs text-muted">{text('activityHelp')}</p>{state.sources.map(source => <div key={source.source} className="text-xs"><strong>{source.source}</strong><span> · {source.states.join(', ') || text('unconnected')}</span><p className="mt-1 text-muted">{source.reason}{source.lastEventAt ? ` · ${new Date(source.lastEventAt).toLocaleTimeString()}` : ''}</p></div>)}</Group>
-    <Group title={text('advanced')}><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'read-config' }).then(value => { if (typeof value === 'string') setRaw(value); }); }}>{text('loadConfig')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { void run({ type: 'open-directory' }); }}>{text('openDirectory')}</Button>{confirmReset ? <span className="flex gap-2" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); restoreResetFocus.current = true; setConfirmReset(false); } }}><Button ref={cancelResetButton} size="sm" variant="secondary" onPress={() => { restoreResetFocus.current = true; setConfirmReset(false); }}>{t('usage.filter.cancel')}</Button><Button size="sm" variant="secondary" isDisabled={busy} onPress={() => { setConfirmReset(false); void run({ type: 'reset-config' }).then(result => { if (result) setRaw(''); }); }}>{text('reset')}</Button></span> : <Button ref={resetButton} size="sm" variant="secondary" isDisabled={busy} onPress={() => setConfirmReset(true)}>{text('reset')}</Button>}</div><p className="text-xs text-muted">{text('advancedHelp')}</p>{raw && <form method="post" onSubmit={e => { e.preventDefault(); void run({ type: 'save-config', text: raw }); }} className="space-y-2"><Field label="JSONC"><textarea name="jsonc" className={`${inputClass} font-mono text-xs`} rows={14} value={raw} spellCheck={false} onChange={e => setRaw(e.target.value)} /></Field><Button size="sm" type="submit" isDisabled={busy}>{text('saveConfig')}</Button></form>}</Group>
+    <Group title={text('advanced')}><div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" className="pressable-control" isDisabled={busy} onPress={() => { void run({ type: 'read-config' }).then(value => { if (typeof value === 'string') setRaw(value); }); }}>{text('loadConfig')}</Button><Button size="sm" variant="secondary" className="pressable-control" isDisabled={busy} onPress={() => { void run({ type: 'open-directory' }); }}>{text('openDirectory')}</Button>{confirmReset ? <span className="chip-arrival flex gap-2" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); restoreResetFocus.current = true; setConfirmReset(false); } }}><Button ref={cancelResetButton} size="sm" variant="secondary" className="pressable-control" onPress={() => { restoreResetFocus.current = true; setConfirmReset(false); }}>{t('usage.filter.cancel')}</Button><Button size="sm" variant="danger" className="pressable-control" isDisabled={busy} onPress={() => { setConfirmReset(false); void run({ type: 'reset-config' }).then(result => { if (result) setRaw(''); }); }}>{text('reset')}</Button></span> : <Button ref={resetButton} size="sm" variant="secondary" className="pressable-control" isDisabled={busy} onPress={() => setConfirmReset(true)}>{text('reset')}</Button>}</div><p className="text-xs text-muted">{text('advancedHelp')}</p>{raw && <form method="post" onSubmit={e => { e.preventDefault(); void run({ type: 'save-config', text: raw }); }} className="space-y-2"><Field label="JSONC"><textarea name="jsonc" className={`${inputClass} font-mono text-xs`} rows={14} value={raw} spellCheck={false} onChange={e => setRaw(e.target.value)} /></Field><Button size="sm" type="submit" className="pressable-control" isPending={busy} isDisabled={busy}>{text('saveConfig')}</Button></form>}</Group>
   </div>;
 }

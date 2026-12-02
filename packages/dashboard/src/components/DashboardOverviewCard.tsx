@@ -198,17 +198,21 @@ export function DashboardOverviewCard({
                     <div aria-label={t('usage.overview.costUnknown')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={t('usage.common.unknown')}>
                       {t('usage.common.unknown')}
                     </div>
-                  ) : metric.id !== 'cost' && (filteredMetricsLoading || filteredMetricsError) ? (
+                  ) : metric.id !== 'cost' && (filteredMetricsLoading || filteredMetricsError) && metric.value === 0 && !metric.caption ? (
                     <div aria-label={filteredMetricsLoading ? metric.label : `${metric.label} —`} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">
                       {filteredMetricsLoading ? <Skeleton aria-hidden="true" className="h-7 w-24 rounded-md" /> : '—'}
                     </div>
+                  ) : metric.id !== 'cost' && filteredMetricsError ? (
+                    <div aria-label={`${metric.label} —`} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">—</div>
                   ) : (
-                    <NestedMetricValue
-                      exactFormat={metric.exactFormat}
-                      format={metric.format}
-                      label={metric.label}
-                      value={metric.value}
-                    />
+                    <div className={filteredMetricsLoading ? 'opacity-65 transition-opacity duration-[var(--motion-feedback)] motion-reduce:transition-none' : undefined}>
+                      <NestedMetricValue
+                        exactFormat={metric.exactFormat}
+                        format={metric.format}
+                        label={metric.label}
+                        value={metric.value}
+                      />
+                    </div>
                   )}
                   {reserveCaption ? (
                     <p className="mt-0.5 h-4 truncate text-[10px] leading-4 text-muted tabular-nums">

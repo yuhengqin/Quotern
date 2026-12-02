@@ -30,4 +30,6 @@
   .achievement-record-table td, .achievement-record-table th { min-width: 0; }
   .achievement-level-label { display: block; }
 }
-@media (prefers-reduced-motion: reduce) { .achievement-page *, .achievement-page *::before, .achievement-page *::after { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  .achievement-progress::-webkit-progress-value { transition: none; }
+}

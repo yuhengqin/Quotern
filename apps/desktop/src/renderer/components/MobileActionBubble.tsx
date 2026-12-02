@@ -119,7 +119,7 @@ export function MobileActionBubble() {
       },
       icon: (
         <ArrowsRotateRight
-          className={cn('size-4 shrink-0', busy && 'animate-spin')}
+          className={cn('size-4 shrink-0', busy && 'motion-safe:animate-spin')}
         />
       ),
     },
@@ -157,19 +157,19 @@ export function MobileActionBubble() {
       >
         <span
           className={cn(
-            'absolute inset-0 flex items-center justify-center transition-transform duration-200 ease-out',
+            'absolute inset-0 flex items-center justify-center transition-transform duration-[var(--motion-panel)] ease-[var(--motion-settle)] motion-reduce:transition-none',
             open && 'rotate-90',
           )}
         >
           <Ellipsis
             className={cn(
-              'size-4 shrink-0 transition-opacity duration-150',
+              'size-4 shrink-0 transition-opacity duration-[var(--motion-feedback)] motion-reduce:transition-none',
               open ? 'opacity-0' : 'opacity-100',
             )}
           />
           <Xmark
             className={cn(
-              'absolute size-4 shrink-0 transition-opacity duration-150',
+              'absolute size-4 shrink-0 transition-opacity duration-[var(--motion-feedback)] motion-reduce:transition-none',
               open ? 'opacity-100' : 'opacity-0',
             )}
           />
@@ -196,7 +196,7 @@ export function MobileActionBubble() {
                 FAB_SIZE,
                 FAB_SHADOW,
                 FAB_SURFACE,
-                'flex items-center justify-center transition-[opacity,transform,background-color,color] duration-200 ease-out disabled:pointer-events-none disabled:opacity-40',
+                'pressable-control flex items-center justify-center transition-[opacity,transform,background-color,color] duration-[var(--motion-panel)] ease-[var(--motion-settle)] motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-40',
                 open
                   ? 'scale-100 opacity-100'
                   : 'pointer-events-none scale-50 opacity-0',

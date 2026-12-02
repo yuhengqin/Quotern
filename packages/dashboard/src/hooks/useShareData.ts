@@ -46,7 +46,7 @@ export function useShareData(initial: ShareSnapshot | null, rangeDays: number, s
         setState({ key, data, loading: false, error: null });
       } catch (error) {
         if (cancelled) return;
-        setState({ key, data: null, loading: false, error: error instanceof Error ? error.message : '数据加载失败' });
+        setState({ key, data: null, loading: false, error: 'LOAD_FAILED' });
       }
     })();
     return () => { cancelled = true; };

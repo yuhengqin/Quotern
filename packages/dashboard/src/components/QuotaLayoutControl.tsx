@@ -36,12 +36,12 @@ export function QuotaLayoutControl({ editor }: { editor: QuotaLayoutEditor }) {
   const { t } = useTranslation();
   return <>
     {editor.editing ? <>
-      <p className="min-w-0 flex-1 text-xs text-muted">{t('quota.hint')}</p>
+      <p className="panel-arrival min-w-0 flex-1 text-xs text-muted">{t('quota.hint')}</p>
       <Checkbox isSelected={editor.compact} isDisabled={editor.busy} onChange={editor.setCompact} className="shrink-0 text-xs"><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>{t('quota.compact')}</Checkbox.Content></Checkbox>
-      <Button size="sm" variant="tertiary" isDisabled={editor.busy} onPress={editor.cancel}>{t('quota.cancel')}</Button>
-      <Button size="sm" isDisabled={editor.busy} onPress={() => void editor.finish()}>{t(editor.busy ? 'quota.saving' : editor.error ? 'quota.retrySave' : 'quota.done')}</Button>
-    </> : <Button ref={editor.triggerRef} size="sm" variant="tertiary" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
-    {editor.error && <p role="alert" className="w-full text-right text-xs text-danger">{t('quota.layoutFailed')}</p>}
+      <Button size="sm" variant="tertiary" className="pressable-control" isDisabled={editor.busy} onPress={editor.cancel}>{t('quota.cancel')}</Button>
+      <Button size="sm" className="pressable-control" isPending={editor.busy} isDisabled={editor.busy} onPress={() => void editor.finish()}>{t(editor.busy ? 'quota.saving' : editor.error ? 'quota.retrySave' : 'quota.done')}</Button>
+    </> : <Button ref={editor.triggerRef} size="sm" variant="tertiary" className="pressable-control" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
+    {editor.error && <p role="alert" className="panel-arrival w-full text-right text-xs text-danger">{t('quota.layoutFailed')}</p>}
     <span role="status" className="sr-only">{editor.announcement}</span>
   </>;
 }
@@ -52,6 +52,9 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
   const { t } = useTranslation();
   const openProvider = useRef<string | null>(null);
   const previousGroups = useRef(new Map<string, { key: string; statusOnly: boolean }>());
+  const previousRects = useRef(new Map<string, DOMRect>());
+  const previousOrderKey = useRef('');
+  const flipAnimations = useRef(new Map<string, Animation>());
   useEffect(() => {
     const trackDialog = (event: Event) => {
       const detail = (event as CustomEvent<{ id: string; open: boolean }>).detail;
@@ -64,9 +67,12 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
   }, []);
   const openId = openProvider.current;
   const previousGroup = openId === null ? undefined : previousGroups.current.get(openId);
-  // Keep the same React parent while details are open, even if the read adds or removes quota windows.
-  const groups = quotaLayoutGroups(editor.ordered, provider =>
-    provider.id === openId && previousGroup ? previousGroup.statusOnly : isQuotaStatusOnly(provider));
+  // Keep the same React parent while details are open or layout editing is active.
+  const groups = quotaLayoutGroups(editor.ordered, provider => {
+    const prev = previousGroups.current.get(provider.id);
+    if (editor.editing && prev) return prev.statusOnly;
+    return provider.id === openId && previousGroup ? previousGroup.statusOnly : isQuotaStatusOnly(provider);
+  });
   const activeGroup = previousGroup?.statusOnly && groups.find(group => group.providers.some(provider => provider.id === openId));
   const retainedKey = activeGroup ? previousGroup?.key : undefined;
   const usedKeys = new Set(retainedKey ? [retainedKey] : []);
@@ -78,9 +84,41 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
     usedKeys.add(key);
     return { ...group, key };
   });
+  const orderKey = `${editor.compact}:${editor.ordered.map(provider => provider.id).join('|')}`;
   useLayoutEffect(() => {
     previousGroups.current = new Map(stableGroups.flatMap(group =>
       group.providers.map(provider => [provider.id, { key: group.key, statusOnly: group.statusOnly }] as const)));
+    const elements = [...(editor.rootRef.current?.querySelectorAll<HTMLElement>('[data-quota-layout-item]') ?? [])];
+    const rootRect = editor.rootRef.current?.getBoundingClientRect();
+    const rootLeft = rootRect?.left ?? 0;
+    const rootTop = rootRect?.top ?? 0;
+    const nextRects = new Map<string, DOMRect>();
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const orderChanged = previousOrderKey.current !== '' && previousOrderKey.current !== orderKey;
+    for (const el of elements) {
+      const id = el.dataset.quotaLayoutItem;
+      if (!id) continue;
+      const raw = el.getBoundingClientRect();
+      const rect = { left: raw.left - rootLeft, top: raw.top - rootTop } as DOMRect;
+      nextRects.set(id, rect);
+      if (!orderChanged || reduced || el.hasAttribute('data-dragging') || typeof el.animate !== 'function') continue;
+      const prev = previousRects.current.get(id);
+      if (!prev) continue;
+      const dx = prev.left - rect.left;
+      const dy = prev.top - rect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      flipAnimations.current.get(id)?.cancel();
+      const anim = el.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0px, 0px)' }],
+        { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+      );
+      flipAnimations.current.set(id, anim);
+      anim.addEventListener('finish', () => {
+        if (flipAnimations.current.get(id) === anim) flipAnimations.current.delete(id);
+      }, { once: true });
+    }
+    previousRects.current = nextRects;
+    previousOrderKey.current = orderKey;
   });
   const onlyStatuses = groups.every(group => group.statusOnly);
   const render = (provider: QuotaProviderState, statusRow: boolean) => <QuotaLayoutItem key={provider.id} provider={provider} editor={editor} statusRow={statusRow}>{controls => children(provider, controls, statusRow)}</QuotaLayoutItem>;

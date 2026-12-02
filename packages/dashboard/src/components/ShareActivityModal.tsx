@@ -18,7 +18,7 @@ export function ShareActivityModal() {
     window.addEventListener(OPEN_SHARE_EVENT, open);
     return () => window.removeEventListener(OPEN_SHARE_EVENT, open);
   }, [snapshot]);
-  return <Modal.Backdrop isOpen={session !== null} onOpenChange={open => { if (!open) setSession(null); }}>
+  return <Modal.Backdrop isOpen={session !== null} onOpenChange={open => { if (!open) { setSession(null); setActiveIndex(0); } }}>
     <Modal.Container className="p-4 sm:p-4" scroll="inside" size="lg">
       <Modal.Dialog aria-label={t('shell.share')} className="max-h-[90dvh] overflow-hidden p-4 sm:max-w-[720px] sm:p-5">
         <Modal.CloseTrigger aria-label={t('shell.closeDialog')} />

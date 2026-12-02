@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Autocomplete, Button, ButtonGroup, Input, Label, ListBox, Popover, SearchField, Select, useFilter } from '@heroui/react';
 import { ArrowDownUp, Calculator, ChevronDown, X } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
+import { AnimatedDisclosure } from './AnimatedDisclosure';
 import { ModelProviderIcon } from './ModelProviderIcon';
 import type { ModelProvider } from '../lib/model-provider';
 import type { PricingSortDescriptor, PricingSortKey } from '../lib/pricing-catalog';
@@ -90,22 +91,29 @@ export function PricingCalculator({ scenario, onChange, enabled, onEnabledChange
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [cacheOpen, setCacheOpen] = useState(false);
+  const [cacheOpen, setCacheOpen] = useState(() => scenario.cacheRead > 0 || scenario.cacheWrite > 0);
+  const serializeScenario = (target: PricingScenario) => JSON.stringify(target);
+  const lastScenarioRef = useRef(serializeScenario(scenario));
   const [draft, setDraft] = useState(() => Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, String(scenario[key] / 1_000_000)])) as Record<keyof PricingScenario, string>);
+  useEffect(() => {
+    const serialized = serializeScenario(scenario);
+    if (serialized === lastScenarioRef.current) return;
+    lastScenarioRef.current = serialized;
+    setDraft(Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, String(scenario[key] / 1_000_000)])) as Record<keyof PricingScenario, string>);
+    if (scenario.cacheRead > 0 || scenario.cacheWrite > 0) setCacheOpen(true);
+  }, [scenario]);
   const values = Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, Number(draft[key]) * 1_000_000])) as PricingScenario;
-  const valid = PRICING_TOKEN_FIELDS.every(([key]) => draft[key].trim() !== '' && Number.isFinite(values[key]) && values[key] >= 0 && values[key] <= 1_000_000_000_000);
-  const editField = ([key]: typeof PRICING_TOKEN_FIELDS[number]) => <label key={key} className="flex min-w-0 flex-col gap-1.5 text-xs">
-    <span>{t(FIELD_KEYS[key])} <span className="text-muted">{t('pricing.metric.perMillion')}</span></span>
-    <Input aria-label={t('pricing.calculator.fieldAria', { label: t(FIELD_KEYS[key]) })} type="number" inputMode="decimal" min="0" max="1000000" step="any" variant="secondary" className="!h-9 w-full min-w-0 !text-sm tabular-nums" value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />
-  </label>;
-  return <Popover isOpen={open} onOpenChange={next => {
-    if (next) {
-      setDraft(Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, String(scenario[key] / 1_000_000)])) as Record<keyof PricingScenario, string>);
-      setCacheOpen(scenario.cacheRead > 0 || scenario.cacheWrite > 0);
-    }
-    setOpen(next);
-  }}>
-    <Button size="sm" variant={enabled && !comparison ? 'secondary' : 'tertiary'} className={`!h-8 !min-h-8 shrink-0 !gap-1.5 !px-3 !text-xs ${enabled && !comparison ? 'text-accent' : ''}`} aria-label={t(comparison ? 'pricing.calculator.adjust' : 'pricing.calculator.title')}>
+  const fieldValid = (key: keyof PricingScenario) => draft[key].trim() !== '' && Number.isFinite(values[key]) && values[key] >= 0 && values[key] <= 1_000_000_000_000;
+  const valid = PRICING_TOKEN_FIELDS.every(([key]) => fieldValid(key));
+  const editField = ([key]: typeof PRICING_TOKEN_FIELDS[number]) => {
+    const isInvalid = !fieldValid(key);
+    return <label key={key} className="flex min-w-0 flex-col gap-1.5 text-xs">
+      <span>{t(FIELD_KEYS[key])} <span className="text-muted">{t('pricing.metric.perMillion')}</span></span>
+      <Input aria-label={t('pricing.calculator.fieldAria', { label: t(FIELD_KEYS[key]) })} aria-invalid={isInvalid || undefined} type="number" inputMode="decimal" min="0" max="1000000" step="any" variant="secondary" className={`!h-9 w-full min-w-0 !text-sm tabular-nums ${isInvalid ? '!border-danger' : ''}`} value={draft[key]} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))} />
+    </label>;
+  };
+  return <Popover isOpen={open} onOpenChange={setOpen}>
+    <Button size="sm" variant={enabled && !comparison ? 'secondary' : 'tertiary'} className={`pressable-control !h-8 !min-h-8 shrink-0 !gap-1.5 !px-3 !text-xs ${enabled && !comparison ? 'text-accent' : ''}`} aria-label={t(comparison ? 'pricing.calculator.adjust' : 'pricing.calculator.title')}>
       <Calculator className="size-3.5" aria-hidden />{t(comparison ? 'pricing.calculator.adjustShort' : 'pricing.calculator.title')}{enabled && !comparison ? t('pricing.calculator.enabled') : ''}
     </Button>
     <Popover.Content placement="bottom end" className="w-88 max-w-[calc(100vw-2rem)]">
@@ -113,14 +121,14 @@ export function PricingCalculator({ scenario, onChange, enabled, onEnabledChange
         <Popover.Heading className="text-sm">{t('pricing.calculator.heading')}</Popover.Heading>
         <p className="text-[11px] leading-relaxed text-muted">{t('pricing.calculator.description')}</p>
         <div className="grid grid-cols-2 gap-3">{PRICING_TOKEN_FIELDS.slice(0, 2).map(editField)}</div>
-        <Button slot={null} variant="ghost" size="sm" className="!h-7 !min-h-7 !gap-1 !px-0 !text-xs" aria-expanded={cacheOpen} onPress={() => setCacheOpen(!cacheOpen)}>{t('pricing.calculator.cacheUsage')}<ChevronDown className={`size-3 transition-transform ${cacheOpen ? 'rotate-180' : ''}`} aria-hidden /></Button>
-        {cacheOpen && <div className="grid grid-cols-2 gap-3">{PRICING_TOKEN_FIELDS.slice(2).map(editField)}</div>}
+        <Button slot={null} variant="ghost" size="sm" className="pressable-control !h-7 !min-h-7 !gap-1 !px-0 !text-xs" aria-expanded={cacheOpen} onPress={() => setCacheOpen(!cacheOpen)}>{t('pricing.calculator.cacheUsage')}<ChevronDown className={`chevron-indicator size-3 ${cacheOpen ? 'rotate-180' : ''}`} aria-hidden /></Button>
+        <AnimatedDisclosure open={cacheOpen} className="pt-0.5"><div className="grid grid-cols-2 gap-3">{PRICING_TOKEN_FIELDS.slice(2).map(editField)}</div></AnimatedDisclosure>
         {!valid && <p role="alert" className="text-xs text-danger">{t('pricing.calculator.invalid')}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <Button slot={null} variant="ghost" size="sm" className="!h-8 !min-h-8 !px-2 !text-xs" onPress={() => { setDraft(Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, String(DEFAULT_PRICING_SCENARIO[key] / 1_000_000)])) as Record<keyof PricingScenario, string>); }}>{t('pricing.calculator.restore')}</Button>
+          <Button slot={null} variant="ghost" size="sm" className="pressable-control !h-8 !min-h-8 !px-2 !text-xs" onPress={() => { setDraft(Object.fromEntries(PRICING_TOKEN_FIELDS.map(([key]) => [key, String(DEFAULT_PRICING_SCENARIO[key] / 1_000_000)])) as Record<keyof PricingScenario, string>); }}>{t('pricing.calculator.restore')}</Button>
           <div className="flex gap-1">
-            {enabled && !comparison && <Button slot={null} variant="tertiary" size="sm" className="!h-8 !min-h-8 !px-2 !text-xs" onPress={() => { onEnabledChange(false); setOpen(false); }}>{t('pricing.calculator.disable')}</Button>}
-            <Button slot={null} size="sm" className="!h-8 !min-h-8 !text-xs" isDisabled={!valid} onPress={() => { onChange(values); onEnabledChange(true); setOpen(false); }}>{t('pricing.calculator.apply')}</Button>
+            {enabled && !comparison && <Button slot={null} variant="tertiary" size="sm" className="pressable-control !h-8 !min-h-8 !px-2 !text-xs" onPress={() => { onEnabledChange(false); setOpen(false); }}>{t('pricing.calculator.disable')}</Button>}
+            <Button slot={null} size="sm" className="pressable-control !h-8 !min-h-8 !text-xs" isDisabled={!valid} onPress={() => { onChange(values); onEnabledChange(true); setOpen(false); }}>{t('pricing.calculator.apply')}</Button>
           </div>
         </div>
       </Popover.Dialog>

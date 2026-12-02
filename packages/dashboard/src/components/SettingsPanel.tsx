@@ -4,6 +4,7 @@ import {
   Label,
   Radio,
   RadioGroup,
+  Skeleton,
   Surface,
   Tabs,
   ToastQueue,
@@ -22,7 +23,7 @@ import { AccountAlertsSettings } from './AccountAlertsControl';
 import { LocalBackupPanel } from './LocalBackupPanel';
 import { UsageRecoveryPanel } from './UsageRecoveryPanel';
 import { StatusBanner } from './StatusBanner';
-import { getTokenUnitMode, setTokenUnitMode } from '../lib/utils';
+import { useTokenUnitMode } from '../hooks/useTokenUnitMode';
 import { useLocalePreference } from '@/hooks/useLocalePreference';
 import { useQuotaState } from '@/hooks/useQuotaState';
 import { useTheme } from '@/hooks/useTheme';
@@ -83,14 +84,15 @@ export function SettingsPanel({
       >
         <Tabs.List
           aria-label={t('settings.tabs.category')}
-          className="w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4"
+          className="relative w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4"
         >
           {items.map(({ id, labelKey, Icon }) => (
             <Tabs.Tab
-              className="group h-auto min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default hover:opacity-100 aria-selected:bg-accent/10 aria-selected:font-semibold aria-selected:text-foreground"
+              className="group h-auto min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default/60 hover:opacity-100 aria-selected:font-semibold aria-selected:text-foreground"
               id={id}
               key={id}
             >
+              <Tabs.Indicator className="rounded-lg bg-accent/10 shadow-none motion-reduce:transition-none" />
               <Icon className="hidden size-4 shrink-0 text-muted group-aria-selected:text-accent sm:block" aria-hidden="true" />
               <span className="min-w-0 wrap-break-word">{t(labelKey)}</span>
             </Tabs.Tab>
@@ -103,12 +105,12 @@ export function SettingsPanel({
             key={id}
           >
             {resolvedTab === id && (
-              <>
+              <div className="panel-arrival">
                 {id !== 'integrations' && (
                   <h2 className="mb-4 text-lg font-semibold text-foreground">{t(labelKey)}</h2>
                 )}
                 {panels[id]}
-              </>
+              </div>
             )}
           </Tabs.Panel>
         ))}
@@ -120,7 +122,8 @@ export function SettingsPanel({
 function SubscriptionSettingsPanel() {
   const { t } = useTranslation();
   const { state, error, save } = useQuotaState();
-  if (!state) return <p role="status" className="text-sm text-muted">{t(error ?? 'settings.accountAlerts.loading')}</p>;
+  if (!state && error) return <p role="status" className="text-sm text-danger">{t(error)}</p>;
+  if (!state) return <div role="status" aria-label={t('settings.accountAlerts.loading')} className="space-y-3"><Skeleton className="h-5 w-40 rounded-md" /><Skeleton className="h-24 w-full rounded-xl" /></div>;
   return <div className="space-y-3">
     {error === 'usage.quota.loadFailed' && <p role="status" className="text-sm text-warning">{t(error)}</p>}
     <AccountAlertsSettings providers={state.providers} preferences={state.preferences} onSave={save} />
@@ -128,9 +131,11 @@ function SubscriptionSettingsPanel() {
 }
 
 function GeneralSettingsPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme, themeMode, setThemeMode } = useTheme();
-  const { preference, systemLocale, setPreference } = useLocalePreference();
+  const { preference, systemLocale, locale, setPreference } = useLocalePreference();
+  const [tokenUnitMode, setTokenUnitMode] = useTokenUnitMode();
+  const hideTokenUnit = (i18n.resolvedLanguage ?? locale).toLowerCase().startsWith('en');
 
   return (
     <div className="flex flex-col gap-4">
@@ -140,17 +145,18 @@ function GeneralSettingsPanel() {
       <Surface className="rounded-xl p-4" variant="secondary">
         <ThemePreferenceControl value={themeMode} theme={theme} onChange={setThemeMode} />
       </Surface>
-      <Surface className="rounded-xl p-4" variant="secondary">
-        <RadioGroup
-          name="token-unit-mode"
-          value={getTokenUnitMode()}
-          variant="secondary"
-          onChange={(next) => {
-            if (next !== 'localized' && next !== 'international') return;
-            if (next === getTokenUnitMode()) return;
-            setTokenUnitMode(next);
-          }}
-        >
+      {!hideTokenUnit && (
+        <Surface className="rounded-xl p-4" variant="secondary">
+          <RadioGroup
+            name="token-unit-mode"
+            value={tokenUnitMode}
+            variant="secondary"
+            onChange={(next) => {
+              if (next !== 'localized' && next !== 'international') return;
+              if (next === tokenUnitMode) return;
+              setTokenUnitMode(next);
+            }}
+          >
           <div className="flex items-center gap-1">
             <Label>{t('settings.tokenUnit.label')}</Label>
             <HelpPopover title={t('settings.tokenUnit.label')}>
@@ -175,6 +181,7 @@ function GeneralSettingsPanel() {
           </Radio>
         </RadioGroup>
       </Surface>
+      )}
     </div>
   );
 }
@@ -211,7 +218,7 @@ function DataSettingsPanel() {
 
   return (
     <div className="flex flex-col gap-4">
-      {loading ? <p className="text-muted">{t('settings.loadingConfig')}</p> : null}
+      {loading ? <div role="status" aria-label={t('settings.loadingConfig')} className="space-y-2"><Skeleton className="h-5 w-36 rounded-md" /><Skeleton className="h-24 w-full rounded-xl" /></div> : null}
       <LocalBackupPanel />
       <UsageRecoveryPanel />
       {error ? <StatusBanner tone="error" title={t(error)} /> : null}

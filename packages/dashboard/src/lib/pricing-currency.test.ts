@@ -6,7 +6,9 @@ import {
   formatConvertedPricingRate,
   formatPricingExchangeRate,
   needsPricingExchangeRateRefresh,
+  readPricingCurrency,
   readPricingExchangeRate,
+  writePricingCurrency,
   writePricingExchangeRate,
   type PricingExchangeRate,
 } from './pricing-currency.ts';
@@ -70,6 +72,11 @@ it('persists valid exchange rates and ignores corrupt or unavailable storage', (
   writePricingExchangeRate(quote, storage);
   assert.deepEqual(readPricingExchangeRate(storage), quote);
   assert.equal(readPricingExchangeRate(), null);
+
+  writePricingCurrency('CNY', storage);
+  assert.equal(readPricingCurrency(storage), 'CNY');
+  storage.values.set('quotern.pricing.currency.v1', 'EUR');
+  assert.equal(readPricingCurrency(storage), 'USD');
 
   const invalidQuotes = [
     '{',

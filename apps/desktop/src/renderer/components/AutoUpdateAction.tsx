@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
 import {
   getUpdateToolbarAction,
@@ -16,6 +16,7 @@ export function AutoUpdateAction({ className }: { className: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [tipOpen, setTipOpen] = useState(false);
   const requestPending = useRef(false);
+  const tipId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -96,14 +97,20 @@ export function AutoUpdateAction({ className }: { className: string }) {
       className="desktop-window-no-drag relative inline-flex"
       onMouseEnter={() => setTipOpen(true)}
       onMouseLeave={() => setTipOpen(false)}
+      onFocus={() => setTipOpen(true)}
+      onBlur={() => setTipOpen(false)}
     >
       <button
         aria-busy={pending || !action.request}
+        aria-describedby={tipOpen || actionError ? tipId : undefined}
         aria-label={tip}
-        className={className}
+        className={`pressable-control ${className}`}
         disabled={pending || !action.request}
         onClick={() => {
           void runAction();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setTipOpen(false);
         }}
         type="button"
       >
@@ -111,7 +118,8 @@ export function AutoUpdateAction({ className }: { className: string }) {
       </button>
       {tipOpen ? (
         <div
-          className="app-tooltip pointer-events-none absolute left-1/2 top-full z-50 mt-1.5 w-max -translate-x-1/2"
+          id={tipId}
+          className="app-tooltip floating-tooltip-surface pointer-events-none absolute left-1/2 top-full z-50 mt-1.5 w-max -translate-x-1/2"
           role="tooltip"
         >
           <svg aria-hidden width="8" height="4" viewBox="0 0 8 4" className="absolute bottom-full left-1/2 -translate-x-1/2"><path d="M0 4L4 0L8 4Z" fill="#242424" /></svg>

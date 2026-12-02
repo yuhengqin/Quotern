@@ -6,6 +6,7 @@ import { normalizeLocale, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SwapIcon } from './CopyFeedbackButton';
 import {
   copyShareCardPng,
   downloadShareCardPng,
@@ -18,21 +19,6 @@ import type { SharePosterDetails, ShareCardTheme } from './SharePosterArtwork';
 
 type ShareAction = 'copy' | 'download';
 type ShareActionState = 'error' | 'idle' | 'pending' | 'success';
-const MINIMUM_PENDING_TIME_MS = 1000;
-
-async function withMinimumPendingTime<T>(operation: Promise<T>): Promise<T> {
-  const startedAt = performance.now();
-  try {
-    return await operation;
-  } finally {
-    const remaining = MINIMUM_PENDING_TIME_MS - (performance.now() - startedAt);
-    if (remaining > 0) {
-      await new Promise<void>((resolve) => {
-        window.setTimeout(resolve, remaining);
-      });
-    }
-  }
-}
 
 interface ExportRequest {
   aspect?: ShareAspect;
@@ -179,7 +165,7 @@ export function ShareCardActions({
     setActiveAction('download');
     setResult(null);
     try {
-      const blob = await withMinimumPendingTime(createExportBlob());
+      const blob = await createExportBlob();
       downloadShareCardPng(blob);
       onExportSuccess?.();
       finish('download', 'success');
@@ -200,7 +186,7 @@ export function ShareCardActions({
     setResult(null);
     try {
       const blob = createExportBlob();
-      await withMinimumPendingTime(copyShareCardPng(blob));
+      await copyShareCardPng(blob);
       onExportSuccess?.();
       finish('copy', 'success');
       toastQueue.add({
@@ -224,21 +210,23 @@ export function ShareCardActions({
     <>
       <AppToastRegion queue={toastQueue} />
       <Button
+        className="pressable-control"
         isDisabled={disabled || activeAction === 'copy'}
         isPending={activeAction === 'download'}
         onPress={() => void handleDownload()}
         variant="primary"
       >
-        <ArrowDownToLine className="size-4" />
+        <SwapIcon succeeded={result?.action === 'download' && result.state === 'success'} idle={<ArrowDownToLine className="size-4" />} className="size-4" />
         {getLabel('download')}
       </Button>
       <Button
+        className="pressable-control"
         isDisabled={disabled || activeAction === 'download'}
         isPending={activeAction === 'copy'}
         onPress={() => void handleCopy()}
         variant="outline"
       >
-        <Copy className="size-4" />
+        <SwapIcon succeeded={result?.action === 'copy' && result.state === 'success'} idle={<Copy className="size-4" />} className="size-4" />
         {getLabel('copy')}
       </Button>
       {exportRequest

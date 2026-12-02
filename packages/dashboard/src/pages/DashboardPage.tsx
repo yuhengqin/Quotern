@@ -1,5 +1,5 @@
 import type { DashboardMetricTrends } from '../lib/dashboard-model.ts';
-import { startTransition, useEffect, useMemo, useState } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { Xmark } from '@gravity-ui/icons';
 import { Button, Chip } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
@@ -258,6 +258,13 @@ export function DashboardPage() {
   const feedback = dashboardReadingFeedback({ error, hasReading, reload }, requireExactFilteredTrend ? filteredTrend : null);
   const effectiveError = feedback.message;
   const effectiveRefreshing = refreshing || (requireExactFilteredTrend && filteredTrend.loading);
+  const lastCostReport = useRef(costExplanation.report);
+  if (range === dataRange && !effectiveRefreshing && !costExplanation.loading) {
+    lastCostReport.current = costExplanation.report;
+  }
+  const visibleInsightsReport = range === dataRange && !effectiveRefreshing && !costExplanation.loading
+    ? costExplanation.report
+    : lastCostReport.current;
   const visibleHeatmapDays = useMemo(
     () =>
       filterHeatmapDaysBySources(
@@ -385,7 +392,12 @@ export function DashboardPage() {
             sessionMetricsLoading={sessionMetricsLoading}
             sessionMetricsError={sessionMetricsError}
           />
-          {!effectiveRefreshing && range === dataRange && !costExplanation.loading && <UsageInsightsPanel report={costExplanation.report} />}
+          {visibleInsightsReport && (
+            <UsageInsightsPanel
+              report={visibleInsightsReport}
+              stale={!costExplanation.report || range !== dataRange || effectiveRefreshing || costExplanation.loading}
+            />
+          )}
           <SessionActivityPanel days={rangeDays} selectedDate={selectedDate} dateRange={queryRange} sources={selectedTools} enabled={!loading && !refreshing} />
 
           <section

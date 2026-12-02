@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SessionActivity } from 'quotern-core';
 import { HelpPopover } from './HelpPopover';
@@ -19,7 +20,7 @@ export function SessionDiagnosticsSection({ row, range, format }: { row: Session
       <ul className="divide-y divide-separator">{diagnostics.findings.map(finding => <li key={finding.code} className="space-y-1 py-3 first:pt-0">
         <p className="text-sm font-medium">{t(`usage.diagnostics.${finding.code}`)}</p>
         <p className="text-xs text-muted">{t(`usage.diagnostics.${finding.code}.advice`)}</p>
-        {!!finding.evidence.length && <details className="text-xs"><summary className="min-h-7 cursor-pointer rounded py-1 text-accent outline-offset-2 focus-visible:outline-2">{t('usage.diagnostics.evidence', { count: finding.count })}</summary>
+        {!!finding.evidence.length && <details className="group/evidence text-xs"><summary className="inline-flex min-h-7 cursor-pointer list-none items-center gap-1 rounded py-1 text-accent outline-offset-2 focus-visible:outline-2"><ChevronRight className="chevron-indicator size-3.5 shrink-0 group-open/evidence:rotate-90" aria-hidden />{t('usage.diagnostics.evidence', { count: finding.count })}</summary>
           <ul className="space-y-1 py-2 font-mono">{finding.evidence.map(evidence => <li key={evidence.eventId} className="break-words [overflow-wrap:anywhere]">{new Date(evidence.timestamp).toLocaleString(i18n.language, { timeZone: DEFAULT_STATS_TIMEZONE, hour12: false })} · {evidence.tool}{evidence.target && ` · ${evidence.target}`}{evidence.characters !== undefined && ` · ${evidence.characters.toLocaleString(i18n.language)} chars`}</li>)}</ul>
           {finding.estimatedTokens !== undefined && <p className="text-muted">{t('usage.diagnostics.estimate', { tokens: formatSessionTokens(finding.estimatedTokens) })}</p>}
         </details>}

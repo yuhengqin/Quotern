@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
-import { Button, Switch } from '@heroui/react';
+import { Button, Skeleton, Switch } from '@heroui/react';
 import dshPetLogo from '../../../vendor/dsh-pet/assets/logo.png';
 import { DshPetSettingsCard } from './DshPetSettingsCard';
 import { SettingsHelpPopover } from './SettingsHelpPopover';
@@ -98,6 +98,21 @@ function PetCardSprite({ pet, color }: { pet: PetCatalogEntry; color: string }) 
 export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = {}) {
   const { t } = useTranslation();
   const [state, setState] = useState<PetState | null>(null);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pendingRestoreRemoveId = useRef<string | null>(null);
+  useEffect(() => {
+    if (confirmRemoveId) {
+      confirmCancelRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const restoreId = pendingRestoreRemoveId.current;
+    if (restoreId) {
+      pendingRestoreRemoveId.current = null;
+      removeButtonRefs.current.get(restoreId)?.focus({ preventScroll: true });
+    }
+  }, [confirmRemoveId]);
   const [activation, setActivation] = useState<PetActivationState | null>(null);
   const [previewState, setPreviewState] = useState<string>('idle-living');
   const [autoRotatePreview, setAutoRotatePreview] = useState(true);
@@ -281,14 +296,53 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
               {pet.spriteVersionNumber === 2 && <span className="ml-auto text-[9px] opacity-60">V2</span>}
             </button>
             {pet.custom && (
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={t('desktop.pet.remove', { name: pet.displayName })}
-                title={t('desktop.pet.remove', { name: pet.displayName })}
-                className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border bg-content1 text-xs text-muted hover:text-danger focus-visible:outline-2 focus-visible:outline-accent"
-                onClick={() => void catalog({ action: 'remove', id: pet.id }, { key: 'desktop.pet.removed', options: { name: pet.displayName } })}
-              >×</button>
+              confirmRemoveId === pet.id ? (
+                <div
+                  className="chip-arrival absolute -top-2 right-0 z-20 flex items-center gap-1 rounded-full border border-danger/30 bg-content1 px-1.5 py-0.5 shadow-sm"
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      pendingRestoreRemoveId.current = pet.id;
+                      setConfirmRemoveId(null);
+                    }
+                  }}
+                >
+                  <button
+                    ref={confirmCancelRef}
+                    type="button"
+                    disabled={busy}
+                    className="pressable-control min-h-6 rounded-full px-2 text-[11px] text-muted hover:bg-default-100 focus-visible:outline-2 focus-visible:outline-accent"
+                    onClick={() => {
+                      pendingRestoreRemoveId.current = pet.id;
+                      setConfirmRemoveId(null);
+                    }}
+                  >{t('usage.common.cancel')}</button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="pressable-control min-h-6 rounded-full bg-danger px-2 text-[11px] font-medium text-danger-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-accent"
+                    onClick={() => {
+                      pendingRestoreRemoveId.current = null;
+                      setConfirmRemoveId(null);
+                      void catalog({ action: 'remove', id: pet.id }, { key: 'desktop.pet.removed', options: { name: pet.displayName } });
+                    }}
+                  >{t('usage.common.confirm')}</button>
+                </div>
+              ) : (
+                <button
+                  ref={node => {
+                    if (node) removeButtonRefs.current.set(pet.id, node);
+                    else removeButtonRefs.current.delete(pet.id);
+                  }}
+                  type="button"
+                  disabled={busy}
+                  aria-label={t('desktop.pet.remove', { name: pet.displayName })}
+                  title={t('desktop.pet.remove', { name: pet.displayName })}
+                  className="pressable-control absolute -right-1.5 -top-1.5 z-10 flex size-6 min-h-6 min-w-6 items-center justify-center rounded-full border bg-content1 text-xs text-muted hover:text-danger focus-visible:outline-2 focus-visible:outline-accent"
+                  onClick={() => setConfirmRemoveId(pet.id)}
+                >×</button>
+              )
             )}
           </div>
         ))}
@@ -298,7 +352,7 @@ export function PetSettingsCard({ request }: { request?: PetSettingsRequest } = 
       {/* Keep opened editors mounted so switching pets preserves drafts. */}
       <div hidden={showDshSettings} className="mt-4 border-t border-default-200 pt-4 dark:border-default-100/20">
       {!state ? (
-        error ? <p role="alert" className="text-xs text-danger">{t(error.key, error.options)}</p> : <p role="status" className="text-xs text-muted">{t('desktop.pet.loading')}</p>
+        error ? <p role="alert" className="text-xs text-danger">{t(error.key, error.options)}</p> : <div role="status" aria-label={t('desktop.pet.loading')} className="space-y-3"><Skeleton className="h-5 w-32 rounded-md" /><Skeleton className="h-48 w-full rounded-xl" /></div>
       ) : <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">

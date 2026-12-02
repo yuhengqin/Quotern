@@ -53,7 +53,7 @@ const entries: Record<string, readonly [string, string, string, string]> = {
   'backup.invalid': ['备份校验失败，文件可能损坏或版本不兼容。', 'Verification failed. The file may be damaged or incompatible.', '検証に失敗しました。破損または非対応の形式です。', '검증에 실패했습니다. 파일 손상 또는 호환되지 않는 형식입니다.'],
   'backup.tooLarge': ['备份超过大小限制。源文件合计限 128 MiB，单文件限 64 MiB。', 'Backup exceeds the 128 MiB total or 64 MiB per-file limit.', '合計 128 MiB または 1 ファイル 64 MiB の上限を超えています。', '합계 128 MiB 또는 파일당 64 MiB 제한을 초과했습니다.'],
   'backup.exists': ['目标已存在，请填写一个新的目录名称。', 'The target exists. Enter a new directory name.', '復元先が存在します。新しい名前を指定してください。', '대상 경로가 존재합니다. 새 디렉터리 이름을 입력하세요.'],
-  'backup.active': ['其他 Quotern 实例正在使用数据目录。请在所属实例中创建备份，或退出后重试。', 'Another Quotern runtime owns this directory. Create the backup there or close it and retry.', '別の Quotern が使用中です。そのアプリで作成するか、終了して再試行してください。', '다른 Quotern이 이 디렉터리를 사용 중입니다. 해당 앱에서 백업하거나 종료 후 재시도하세요.'],
+  'backup.active': ['其他 Quotern 实例正在使用数据目录。请在对应窗口中创建备份，或退出后重试。', 'Another Quotern instance owns this directory. Create the backup there or close it and retry.', '別の Quotern が使用中です。そのアプリで作成するか、終了して再試行してください。', '다른 Quotern이 이 디렉터리를 사용 중입니다. 해당 앱에서 백업하거나 종료 후 재시도하세요.'],
   'backup.locked': ['采集仍在进行，请稍后重试。', 'Collection is still running. Retry shortly.', '収集中です。しばらくして再試行してください。', '수집이 진행 중입니다. 잠시 후 다시 시도하세요.'],
   'backup.path': ['请填写绝对目录路径，且其上级目录必须存在。', 'Use an absolute path whose parent directory already exists.', '親ディレクトリが存在する絶対パスを入力してください。', '상위 디렉터리가 존재하는 절대 경로를 입력하세요.'],
   'admin.pricing': ['用户价格', 'Custom prices', 'カスタム価格', '사용자 가격'],
@@ -74,7 +74,7 @@ const entries: Record<string, readonly [string, string, string, string]> = {
   'admin.pending': ['价格已保存，但历史估算更新未完成。请重试更新。', 'Prices are saved, but historical estimates could not be fully updated. Retry the update.', '価格は保存済みですが、過去の推定額の更新は完了していません。再試行してください。', '가격은 저장되었지만 과거 추정 비용 갱신이 완료되지 않았습니다. 갱신을 다시 시도하세요.'],
   'admin.invalid': ['填写完整模型 ID，并至少输入一项 0–1000000 的单价。', 'Enter an exact model ID and at least one rate between 0 and 1000000.', '完全なモデル ID と、0〜1000000 の単価を 1 つ以上入力してください。', '정확한 모델 ID와 0~1000000 사이의 단가를 하나 이상 입력하세요.'],
   'admin.conflict': ['价格已被另一窗口修改。请重新读取后再保存。', 'Prices changed in another window. Reload before saving.', '別のウィンドウで価格が変更されました。再読み込みしてください。', '다른 창에서 가격이 변경되었습니다. 다시 불러온 후 저장하세요.'],
-  'admin.localOnly': ['此操作只在本机面板可用，且需要更新后的运行端。', 'This action requires the local panel and an updated runtime.', 'この操作にはローカル画面と更新済みランタイムが必要です。', '이 작업은 로컬 패널과 업데이트된 실행 버전에서 사용할 수 있습니다.'],
+  'admin.localOnly': ['此操作只在本机面板可用，请更新到最新版本后重试。', 'This action requires the local panel and an updated version of Quotern.', 'この操作にはローカル画面と最新バージョンが必要です。', '이 작업은 로컬 패널과 최신 버전에서 사용할 수 있습니다.'],
   'admin.failed': ['操作失败，请重试。', 'The operation failed. Please retry.', '操作に失敗しました。再試行してください。', '작업에 실패했습니다. 다시 시도하세요.'],
   'admin.overrides': ['已覆盖的模型', 'Models with custom rates', '上書き済みモデル', '사용자 가격이 있는 모델'],
 };

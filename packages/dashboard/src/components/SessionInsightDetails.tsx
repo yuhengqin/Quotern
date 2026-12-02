@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Modal } from '@heroui/react';
+import { Button, Modal, Skeleton } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { ContextAudit } from 'quotern-core';
 import { request } from '@/lib/api';
@@ -32,7 +32,7 @@ export function ContextAuditButton() {
         <Modal.Header><Modal.Heading>{t('usage.insights.contextAudit')}</Modal.Heading></Modal.Header>
         <Modal.Body className="space-y-4">
           <p className="text-sm text-muted">{t('usage.insights.contextNote')}</p>
-          {error ? <div className="space-y-2"><p role="status">{t('usage.activity.readError')}</p><Button size="sm" variant="secondary" onPress={() => void load()}>{t('usage.detail.retry')}</Button></div> : !data ? <p role="status">{t('usage.activity.loading')}</p> : <>
+          {error ? <div className="space-y-2"><p role="status">{t('usage.activity.readError')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={() => void load()}>{t('usage.detail.retry')}</Button></div> : !data ? <div role="status" aria-label={t('usage.activity.loading')} className="space-y-2"><Skeleton className="h-5 w-48 rounded-md" /><Skeleton className="h-4 w-36 rounded-md" /><Skeleton className="h-32 w-full rounded-lg" /></div> : <>
             <p>{t('usage.insights.discoveredTokens')}: {formatSessionTokens(data.estimatedDiscoveredTokens)} · {t('usage.insights.actualUnknown')}</p>
             <p className="text-xs text-muted">MCP: {data.mcp.declaredServerCount} · {data.discoveredBytes.toLocaleString(i18n.language)} bytes</p>
             {(data.truncated || data.unreadableCount > 0) && <div className="space-y-2">

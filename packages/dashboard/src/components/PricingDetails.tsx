@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy } from 'lucide-react';
 import { Button, Popover } from '@heroui/react';
-import { Tooltip } from '@/components/Tooltip';
+import { SwapIcon, useTransientSuccess } from './CopyFeedbackButton';
+import { Tooltip } from './Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
 import { pricingRegionMessageKeys } from '../i18n/pricing-messages';
 import type { PricingCurrency } from '../lib/pricing-currency';
@@ -26,19 +27,37 @@ export function PricingHighlight({ text, query = '' }: { text: string; query?: s
 
 export function CopyPricingId({ model, label, query = '' }: { model: string; label?: string; query?: string }) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<{ model: string; status: 'copied' | 'error' } | null>(null);
-  const status = result?.model === model ? result.status : 'idle';
-  return <span className="inline-flex min-w-0 max-w-full items-center gap-1" title={t(status === 'copied' ? 'pricing.details.copiedTitle' : 'pricing.details.copyTitle', { model })}>
+  const { succeeded, trigger, reset } = useTransientSuccess(2000);
+  const [failedModel, setFailedModel] = useState<string | null>(null);
+  const copiedModelRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (copiedModelRef.current !== null && copiedModelRef.current !== model) {
+      copiedModelRef.current = null;
+      reset();
+    }
+    setFailedModel(current => (current !== null && current !== model ? null : current));
+  }, [model, reset]);
+  const isCopied = copiedModelRef.current === model && succeeded;
+  const isError = failedModel === model;
+  return <span className="inline-flex min-w-0 max-w-full items-center gap-1" title={t(isCopied ? 'pricing.details.copiedTitle' : 'pricing.details.copyTitle', { model })}>
     <Button isIconOnly={!label} size="sm" variant={label ? 'tertiary' : 'ghost'}
-      className={label ? '!h-6 !min-h-6 min-w-0 max-w-40 !gap-1 !rounded-md !px-1.5 font-mono !text-[11px]' : '!size-6 !min-h-6 !min-w-6 !rounded-md !p-0 text-muted'}
+      className={label ? 'pressable-control !h-6 !min-h-6 min-w-0 max-w-40 !gap-1 !rounded-md !px-1.5 font-mono !text-[11px]' : 'pressable-control !size-6 !min-h-6 !min-w-6 !rounded-md !p-0 text-muted'}
       aria-label={t('pricing.details.copyAria', { model })} onPress={async () => {
-        try { await navigator.clipboard.writeText(model); setResult({ model, status: 'copied' }); }
-        catch { setResult({ model, status: 'error' }); }
+        try {
+          await navigator.clipboard.writeText(model);
+          copiedModelRef.current = model;
+          setFailedModel(null);
+          trigger();
+        } catch {
+          copiedModelRef.current = null;
+          reset();
+          setFailedModel(model);
+        }
       }}>
       {label && <span className="min-w-0 truncate"><PricingHighlight text={label} query={query} /></span>}
-      {status === 'copied' ? <Check className="size-3 shrink-0 text-success" aria-hidden /> : <Copy className="size-3 shrink-0" aria-hidden />}
+      <SwapIcon succeeded={isCopied} idle={<Copy className="size-3" aria-hidden />} className="size-3 shrink-0" />
     </Button>
-    <span role="status" className={status === 'error' ? 'text-[10px] text-danger' : 'sr-only'}>{status === 'copied' ? t('pricing.details.copiedStatus', { model }) : status === 'error' ? t('pricing.details.copyFailed') : ''}</span>
+    <span role="status" className={isError ? 'text-[10px] text-danger' : 'sr-only'}>{isCopied ? t('pricing.details.copiedStatus', { model }) : isError ? t('pricing.details.copyFailed') : ''}</span>
   </span>;
 }
 
@@ -81,7 +100,7 @@ export function PricingRate({ value, currency, exchangeRate, unit }: { value: nu
   const shownUnit = unit ?? t('pricing.metric.perMillion');
   const price = formatPricingDisplayRate(value, currency, exchangeRate, i18n.language);
   if (!price.approximate) return <span className="whitespace-nowrap font-mono tabular-nums">{price.text}</span>;
-  return <Tooltip delay={200}>
+  return <Tooltip>
     <Tooltip.Trigger className="inline-flex cursor-help whitespace-nowrap rounded font-mono tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-accent" aria-label={t('pricing.details.exactAria', { price: price.text, exact: price.exact, unit: shownUnit })}>
       {price.text}
     </Tooltip.Trigger>

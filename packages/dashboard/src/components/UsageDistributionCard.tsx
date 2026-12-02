@@ -1,5 +1,5 @@
 import type { DashboardDistributionMetric, DashboardDistributionRow } from '../lib/dashboard-model.ts';
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { Button, Card, Modal } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
@@ -22,7 +22,7 @@ import { cn } from '../lib/utils';
 
 const METRICS = ['tokens', 'cost'] as const;
 
-export function UsageDistributionCard({
+export const UsageDistributionCard = memo(function UsageDistributionCard({
   title,
   rows,
   className,
@@ -94,7 +94,7 @@ export function UsageDistributionCard({
                 <span className="text-[11px] text-muted">
                   {hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens' : t('usage.common.cost')}
                 </span>
-                <strong className="max-w-32 break-all text-base font-semibold tracking-tight tabular-nums">
+                <strong key={formatDashboardMetricCompact(metric, visibleTotal)} className="metric-reading max-w-32 break-all text-base font-semibold tracking-tight tabular-nums">
                   {formatDashboardMetricCompact(metric, visibleTotal)}
                 </strong>
               </div>
@@ -213,7 +213,7 @@ export function UsageDistributionCard({
       </Modal>
     </Card>
   );
-}
+});
 
 export function DistributionRowList({
   showDetails = false,
@@ -245,8 +245,6 @@ export function DistributionRowList({
 
         return (
           <Tooltip
-            closeDelay={120}
-            delay={250}
             isDisabled={!showDetails}
             key={row.id}
           >
@@ -255,12 +253,11 @@ export function DistributionRowList({
               aria-label={t(hidden ? 'usage.distribution.show' : 'usage.distribution.hide', { label: row.label })}
               aria-pressed={!hidden}
               className={cn(
-                'grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-md px-1 py-1.5 text-left text-xs transition-opacity',
+                'pressable-control grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 rounded-md px-1 py-1.5 text-left text-xs',
                 hidden
                   ? 'opacity-40 text-muted'
                   : 'text-foreground hover:bg-surface-secondary',
               )}
-              title={showDetails ? undefined : t(hidden ? 'usage.distribution.show' : 'usage.distribution.hide', { label: row.label })}
               type="button"
               onClick={() => onToggle(row.id)}
             >

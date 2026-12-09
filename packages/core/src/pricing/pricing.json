@@ -1,19 +1,19 @@
 {
   "_meta": {
     "units": "usd_per_million_tokens",
-    "generated_at": "2026-12-08T11:55:58.154Z",
-    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Release dates synchronized on 2026-10-14; current flagship selection curated for pricing discovery. Existing rates retained; added google/gemini-4-argon from models.dev. Incremental models.dev sync on 2026-10-17: kept=448 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-17: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-17: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-18: kept=448 (added=0, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-20: kept=450 (added=2, changed=34, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-21: kept=451 (added=1, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-22: kept=451 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-23: kept=451 (added=0, changed=14, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-24: kept=455 (added=4, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-27: kept=456 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-30: kept=457 (added=1, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-05: kept=457 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-10: kept=459 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=460 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-14: kept=583 (added=123, changed=9, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-14: kept=583 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-15: kept=583 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-18: kept=586 (added=3, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-19: kept=587 (added=1, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-20: kept=588 (added=1, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-23: kept=588 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-24: kept=588 (added=0, changed=2, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-25: kept=602 (added=14, changed=3, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-26: kept=607 (added=5, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-28: kept=611 (added=4, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-29: kept=612 (added=1, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-01: kept=617 (added=5, changed=8, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-02: kept=623 (added=6, changed=2, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-04: kept=625 (added=2, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-05: kept=627 (added=2, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-06: kept=627 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-08: kept=629 (added=2, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill.",
+    "generated_at": "2026-12-09T12:57:26.439Z",
+    "note": "Official-channel-only pricing bundle from models.dev. Scoped to anthropic/openai/google/google-vertex(/anthropic)/xai/deepseek/alibaba(/-cn)/moonshotai(/-cn)/minimax(/-cn)/xiaomi/mistral(/-cn)/zai/zhipuai/volcengine. Excludes audio/video/image/embedding/tts/stt/realtime/transcription/moderation models. All third-party / community / AWS ARN / region variants were removed 2026-08-27 — any (source, model) emitted by the parsers resolves to the official price via matcher prefix-strip. Build stats: kept=426. Manually supplemented 118 entries on 2026-08-27 from an external price feed (claude-3.x, claude-mythos-5, opus-4/-4-1/-4-8-fast/-5-fast, sonnet-4, gpt-5, gpt-5.x-codex, gpt-5.5-fast/flex, gpt-5.6-*-batch/fast/flex, o1-mini/preview, gemini-1.5/2.0/3.x, deepseek-coder/r1/v3.x/v4, qwen-coder/qwen3.7-flash/qwen3.8, glm-4.5-airx/x/glm-5-code, kimi-k2/k2.7-code/k3/kimi-for-coding/moonshot-v1, mistral-medium-3-5/ministral/codestral-2508, grok-3/4/4.20/code-fast, cursor, hy3, doubao-seed-2.x, step, ling/ring, longcat, agnes). Incremental models.dev sync on 2026-08-28: kept=416 (added=73, changed=13, removed=54). Gemini-only sync on 2026-09-03: kept=417 (added=google/gemini-3.8-flash, changed=0, removed=0). GPT-6 Astra sync on 2026-09-05: kept=418 (added=openai/gpt-6-astra, changed=0, removed=0). GPT-6 Astra cache rates supplemented on 2026-09-07 from the OpenAI model page: cache_read=1, cache_write=12.5 (changed=1). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-17: kept=423 (added=4, changed=8, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=429 (added=5, changed=2, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-22: kept=432 (added=3, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-23: kept=435 (added=3, changed=3, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-09-29: kept=442 (added=7, changed=9, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-09: kept=446 (added=4, changed=10, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Release dates synchronized on 2026-10-14; current flagship selection curated for pricing discovery. Existing rates retained; added google/gemini-4-argon from models.dev. Incremental models.dev sync on 2026-10-17: kept=448 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-17: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-17: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-18: kept=448 (added=0, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-19: kept=448 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-20: kept=450 (added=2, changed=34, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-21: kept=451 (added=1, changed=4, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-22: kept=451 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-23: kept=451 (added=0, changed=14, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-24: kept=455 (added=4, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-27: kept=456 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-10-30: kept=457 (added=1, changed=1, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-05: kept=457 (added=0, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-10: kept=459 (added=2, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-11: kept=460 (added=1, changed=0, removed=0). Official-only: cross-vendor hosting and cloud-partnership channels dropped. Incremental models.dev sync on 2026-11-14: kept=583 (added=123, changed=9, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-14: kept=583 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-15: kept=583 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-18: kept=586 (added=3, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-19: kept=587 (added=1, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-20: kept=588 (added=1, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-23: kept=588 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-24: kept=588 (added=0, changed=2, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-25: kept=602 (added=14, changed=3, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-26: kept=607 (added=5, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-28: kept=611 (added=4, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-11-29: kept=612 (added=1, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-01: kept=617 (added=5, changed=8, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-02: kept=623 (added=6, changed=2, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-04: kept=625 (added=2, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-05: kept=627 (added=2, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-06: kept=627 (added=0, changed=0, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-08: kept=629 (added=2, changed=1, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill. Incremental models.dev sync on 2026-12-09: kept=630 (added=1, changed=2, removed=0). Official-only: models.dev primary, LiteLLM direct-channel gap fill.",
     "source": "https://models.dev/catalog.json",
-    "checked_at": "2026-12-08T11:55:58.154Z",
+    "checked_at": "2026-12-09T12:57:26.439Z",
     "sources": [
       "models.dev",
       "litellm"
     ],
     "sync_report": {
-      "added": 2,
-      "changed": 1,
+      "added": 1,
+      "changed": 2,
       "carried": 77,
-      "missing_fields": 661,
+      "missing_fields": 662,
       "conflicts": 11,
       "large_changes": 0,
       "failed_sources": [],
@@ -174,19 +174,35 @@
           }
         },
         {
-          "model": "alibaba/qwen4-max",
+          "model": "alibaba/qwen3.7-plus",
           "kind": "changed",
           "previous": {
-            "input": 1.5,
-            "output": 4.5,
-            "cache_read": 0.075,
-            "cache_write": 1.875
+            "input": 0.4,
+            "output": 1.6,
+            "cache_read": 0.08,
+            "cache_write": 0.5
           },
           "current": {
-            "input": 1.413,
-            "output": 4.24,
-            "cache_read": 0.071,
-            "cache_write": 1.767
+            "input": 0.276,
+            "output": 1.101,
+            "cache_read": 0.056,
+            "cache_write": 0.344
+          }
+        },
+        {
+          "model": "alibaba/qwen3.8-flash",
+          "kind": "changed",
+          "previous": {
+            "input": 0.15,
+            "output": 0.47,
+            "cache_read": 0.016,
+            "cache_write": 0.2
+          },
+          "current": {
+            "input": 0.113,
+            "output": 0.382,
+            "cache_read": 0.014,
+            "cache_write": 0.177
           }
         }
       ]
@@ -397,10 +413,10 @@
       "cache_write": 3.125
     },
     "alibaba/qwen3.7-plus": {
-      "input": 0.4,
-      "output": 1.6,
-      "cache_read": 0.08,
-      "cache_write": 0.5
+      "input": 0.276,
+      "output": 1.101,
+      "cache_read": 0.056,
+      "cache_write": 0.344
     },
     "alibaba/qwq-plus": {
       "input": 0.8,
@@ -437,10 +453,10 @@
       "cache_read": 0.1
     },
     "alibaba/qwen3.8-flash": {
-      "input": 0.15,
-      "output": 0.47,
-      "cache_read": 0.016,
-      "cache_write": 0.2
+      "input": 0.113,
+      "output": 0.382,
+      "cache_read": 0.014,
+      "cache_write": 0.177
     },
     "alibaba-cn/qvq-max": {
       "input": 1.147,
@@ -3260,6 +3276,11 @@
     "alibaba-cn/qwen3.5-omni-plus": {
       "input": 1.047805,
       "output": 5.987459
+    },
+    "meta/muse-ember-1.1": {
+      "input": 0.07,
+      "output": 0.35,
+      "cache_read": 0.002
     },
     "mistral/deepseek-v4-1-flash-1017": {
       "input": 0.3,
@@ -6245,7 +6266,7 @@
     "volcengine/doubao-seed-2-0-pro-260215": {
       "release_date": "2026-02-14",
       "release_date_source": "models.dev",
-      "context_window": 256000,
+      "context_window": 262144,
       "context_window_source": "models.dev",
       "display_name": "Seed 2.0 Pro",
       "canonical_model_id": "bytedance-seed/seed-2.0-pro"
@@ -6277,7 +6298,7 @@
     "volcengine/doubao-seed-2-0-lite-260428": {
       "release_date": "2026-02-14",
       "release_date_source": "models.dev",
-      "context_window": 256000,
+      "context_window": 262144,
       "context_window_source": "models.dev",
       "display_name": "Seed 2.0 Lite",
       "canonical_model_id": "bytedance-seed/seed-2.0-lite"
@@ -6301,7 +6322,7 @@
     "volcengine/doubao-seed-2-0-mini-260428": {
       "release_date": "2026-02-14",
       "release_date_source": "models.dev",
-      "context_window": 256000,
+      "context_window": 262144,
       "context_window_source": "models.dev",
       "display_name": "Seed 2.0 Mini",
       "canonical_model_id": "bytedance-seed/seed-2.0-mini"
@@ -6309,7 +6330,7 @@
     "volcengine/doubao-seed-2-1-turbo-260628": {
       "release_date": "2026-06-23",
       "release_date_source": "models.dev",
-      "context_window": 256000,
+      "context_window": 262144,
       "context_window_source": "models.dev",
       "display_name": "Seed 2.1 Turbo",
       "canonical_model_id": "bytedance-seed/seed-2.1-turbo"
@@ -7052,19 +7073,27 @@
       "canonical_model_id": "alibaba/qwen4-35b-a3b"
     },
     "alibaba-cn/qwen3.5-omni-flash": {
-      "display_name": "Qwen3.5 Omni Flash",
-      "canonical_model_id": "alibaba/qwen3.5-omni-flash",
       "release_date": "2026-03-30",
       "release_date_source": "models.dev",
       "context_window": 262144,
-      "context_window_source": "models.dev"
+      "context_window_source": "models.dev",
+      "display_name": "Qwen3.5 Omni Flash",
+      "canonical_model_id": "alibaba/qwen3.5-omni-flash"
     },
     "alibaba-cn/qwen3.5-omni-plus": {
-      "display_name": "Qwen3.5 Omni Plus",
-      "canonical_model_id": "alibaba/qwen3.5-omni-plus",
       "release_date": "2026-03-30",
       "release_date_source": "models.dev",
       "context_window": 262144,
+      "context_window_source": "models.dev",
+      "display_name": "Qwen3.5 Omni Plus",
+      "canonical_model_id": "alibaba/qwen3.5-omni-plus"
+    },
+    "meta/muse-ember-1.1": {
+      "display_name": "Muse Ember 1.1",
+      "canonical_model_id": "meta/muse-ember-1.1",
+      "release_date": "2026-12-08",
+      "release_date_source": "models.dev",
+      "context_window": 1048576,
       "context_window_source": "models.dev"
     }
   },
@@ -8264,7 +8293,7 @@
     "volcengine-coding-plan/doubao-seed-2.0-mini": {
       "release_date": "2026-02-14",
       "release_date_source": "models.dev",
-      "context_window": 256000,
+      "context_window": 262144,
       "context_window_source": "models.dev",
       "display_name": "Seed 2.0 Mini",
       "canonical_model_id": "bytedance-seed/seed-2.0-mini"
@@ -8542,6 +8571,22 @@
       "canonical_model_id": "zhipuai/glm-5.4"
     },
     "xiaomi-token-plan-cn/mimo-v2.6-pro-ultraspeed": {
+      "release_date": "2026-09-22",
+      "release_date_source": "models.dev",
+      "context_window": 1048576,
+      "context_window_source": "models.dev",
+      "display_name": "MiMo-V2.6-Pro-UltraSpeed",
+      "canonical_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed"
+    },
+    "xiaomi-token-plan-sgp/mimo-v2.6-pro-ultraspeed": {
+      "display_name": "MiMo-V2.6-Pro-UltraSpeed",
+      "canonical_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
+      "release_date": "2026-09-22",
+      "release_date_source": "models.dev",
+      "context_window": 1048576,
+      "context_window_source": "models.dev"
+    },
+    "xiaomi-token-plan-ams/mimo-v2.6-pro-ultraspeed": {
       "display_name": "MiMo-V2.6-Pro-UltraSpeed",
       "canonical_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
       "release_date": "2026-09-22",
@@ -11319,7 +11364,7 @@
     "volcengine/doubao-seed-2-0-lite-260428": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-0-code-preview-260215": {
       "source": "models.dev",
@@ -11344,22 +11389,22 @@
     "volcengine/doubao-seed-evolving": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-character-260628": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-1-turbo-260628": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-0-mini-260428": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-1-6-251015": {
       "source": "models.dev",
@@ -11369,12 +11414,12 @@
     "volcengine/doubao-seed-2-1-pro-260628": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-0-pro-260215": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-14b": {
       "source": "models.dev",
@@ -11389,12 +11434,12 @@
     "alibaba/qwen3-vl-30b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-vl-plus": {
       "source": "models.dev",
@@ -11404,12 +11449,12 @@
     "alibaba/qwen3.6-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.5-397b-a17b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-next-80b-a3b-thinking": {
       "source": "models.dev",
@@ -11419,7 +11464,7 @@
     "alibaba/qwen3-coder-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-max": {
       "source": "models.dev",
@@ -11434,7 +11479,7 @@
     "alibaba/qwen-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwq-plus": {
       "source": "models.dev",
@@ -11444,17 +11489,17 @@
     "alibaba/qwen3.6-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-plus-character-ja": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-vl-ocr": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-8b": {
       "source": "models.dev",
@@ -11464,17 +11509,17 @@
     "alibaba/qwen3.7-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-coder-30b-a3b-instruct": {
       "source": "models.dev",
@@ -11484,22 +11529,22 @@
     "alibaba/qwen3.6-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.8-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.6-27b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.5-27b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-32b": {
       "source": "models.dev",
@@ -11509,7 +11554,7 @@
     "alibaba/qwen3.5-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-mt-turbo": {
       "source": "models.dev",
@@ -11519,7 +11564,7 @@
     "alibaba/qwen3.8-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-omni-turbo": {
       "source": "models.dev",
@@ -11529,7 +11574,7 @@
     "alibaba/qwen3.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-coder-480b-a35b-instruct": {
       "source": "models.dev",
@@ -11544,12 +11589,12 @@
     "alibaba/qwen3.5-122b-a10b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-vl-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qvq-max": {
       "source": "models.dev",
@@ -11564,7 +11609,7 @@
     "alibaba/qwen3.8-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-turbo": {
       "source": "models.dev",
@@ -11579,12 +11624,12 @@
     "alibaba/qwen3-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-mt-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3-coder-plus": {
       "source": "models.dev",
@@ -11599,137 +11644,137 @@
     "alibaba/qwen3.5-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.7-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.5-air": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.3-flashx": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.7-flashx": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.6v-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.6v": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5v-turbo": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.5v": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.3-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5-turbo": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k2.7-code": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k2.7-code-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k3.1-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k3.1-pro-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai/kimi-k2.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xiaomi/mimo-v2.6-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xiaomi/mimo-v2.5-pro-ultraspeed": {
       "source": "models.dev",
@@ -11744,12 +11789,12 @@
     "xiaomi/mimo-v2.6-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xiaomi/mimo-v2.6-pro-ultraspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xiaomi/mimo-v2.5-pro": {
       "source": "models.dev",
@@ -11759,112 +11804,112 @@
     "minimax/MiniMax-M2.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M2.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M2.7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M2.5-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M3.1-Flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M2.7-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-v4-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-v4-flash-vision-exp": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-v4-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2.7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2.5-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M3.1-Flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M2.7-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-sol": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.6-terra": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4": {
       "source": "models.dev",
@@ -11874,62 +11919,62 @@
     "openai/gpt-5.4-nano": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4-mini": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-daybreak-blue-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-astra": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.6-luna": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-daybreak-red-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-luna": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1-nano": {
       "source": "models.dev",
@@ -11944,7 +11989,7 @@
     "openai/gpt-4o-2024-08-06": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o4-mini": {
       "source": "models.dev",
@@ -11954,12 +11999,12 @@
     "openai/gpt-6.1-terra": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o3-mini": {
       "source": "models.dev",
@@ -11969,37 +12014,37 @@
     "openai/gpt-5.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.5-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.3-codex": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-mini": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-2024-11-20": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-3.5-turbo": {
       "source": "models.dev",
@@ -12019,17 +12064,17 @@
     "openai/gpt-5.2-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o3-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1-mini": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-2024-05-13": {
       "source": "models.dev",
@@ -12044,192 +12089,192 @@
     "openai/gpt-5-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-mini": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-nano": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.1-sol": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.6-sol": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.5-air": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.3-flashx": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.7-flashx": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.6v-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.6v": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5v-turbo": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.5v": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.3-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-4.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-5-preview": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-3.5-flash-2603": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-3.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-3.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-spark-1.2-contributor": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-spark-1.3-contributor": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-ember-1.0": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-spark-1.3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-spark-1.1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-wonder-1.0": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "meta/muse-spark-1.2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-fable-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-fable-5-1": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-sonnet-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-5-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-sonnet-4-5-20250929": {
       "source": "models.dev",
@@ -12239,12 +12284,12 @@
     "anthropic/claude-fable-5-2": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-sonnet-4-5": {
       "source": "models.dev",
@@ -12254,52 +12299,52 @@
     "anthropic/claude-opus-4-7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-8": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-haiku-4-5-20251001": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-sonnet-5-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-5-20251101": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-haiku-4-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-haiku-5-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-sonnet-4-6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-2.5-computer-use-preview-10-2025": {
       "source": "models.dev",
@@ -12309,27 +12354,27 @@
     "google/gemini-3.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.5-flash-lite": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.1-flash-lite": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/deep-research-max-preview-04-2026": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-2.5-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.1-flash-lite-preview": {
       "source": "models.dev",
@@ -12339,107 +12384,107 @@
     "google/gemini-4-argon": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-flash-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-flash-lite-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/deep-research-preview-04-2026": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.1-pro-preview-customtools": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-2.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.1-pro-preview": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-4-hydrogen": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemma-4-31b-it": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-4-carbon": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3-flash-preview": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.6-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-3.8-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-2.5-flash-lite": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-pro-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemma-4-26b-a4b-it": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-multi-agent-0309": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.7": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-build-0.1": {
       "source": "models.dev",
@@ -12449,52 +12494,52 @@
     "xai/grok-4.5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-0309-non-reasoning": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-0309-reasoning": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k2.7-code": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k2.7-code-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k3.1-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k3.1-pro-highspeed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "moonshotai-cn/kimi-k2.6": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium-2604": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/devstral-2512": {
       "source": "models.dev",
@@ -12509,12 +12554,12 @@
     "mistral/mistral-small-2603": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/codestral-2508": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium-2508": {
       "source": "models.dev",
@@ -12524,7 +12569,7 @@
     "mistral/mistral-medium-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/labs-devstral-small-2512": {
       "source": "models.dev",
@@ -12539,22 +12584,22 @@
     "mistral/magistral-medium-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-embed": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-large-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-large-4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-small-2506": {
       "source": "models.dev",
@@ -12564,17 +12609,17 @@
     "mistral/ministral-8b-2512": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-3b-2512": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-8b-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/devstral-medium-latest": {
       "source": "models.dev",
@@ -12588,7 +12633,7 @@
     "mistral/ministral-3b-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/open-mistral-nemo": {
       "source": "models.dev",
@@ -12598,7 +12643,7 @@
     "mistral/ministral-14b-2512": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/pixtral-12b": {
       "source": "models.dev",
@@ -12608,7 +12653,7 @@
     "mistral/mistral-large-2512": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/devstral-latest": {
       "source": "models.dev",
@@ -12627,12 +12672,12 @@
     "mistral/codestral-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-small-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-14b": {
       "source": "models.dev",
@@ -12652,7 +12697,7 @@
     "alibaba-cn/qwen3.5-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-vl-plus": {
       "source": "models.dev",
@@ -12662,17 +12707,17 @@
     "alibaba-cn/qwen3.6-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-397b-a17b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-deep-research": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-math-turbo": {
       "source": "models.dev",
@@ -12687,12 +12732,12 @@
     "alibaba-cn/qwen-plus-character": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-coder-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-max": {
       "source": "models.dev",
@@ -12707,7 +12752,7 @@
     "alibaba-cn/qwen-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwq-plus": {
       "source": "models.dev",
@@ -12717,12 +12762,12 @@
     "alibaba-cn/qwen3.6-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-vl-ocr": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-8b": {
       "source": "models.dev",
@@ -12732,17 +12777,17 @@
     "alibaba-cn/qwen3.7-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-coder-30b-a3b-instruct": {
       "source": "models.dev",
@@ -12752,7 +12797,7 @@
     "alibaba-cn/qwen3.8-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-math-plus": {
       "source": "models.dev",
@@ -12767,12 +12812,12 @@
     "alibaba-cn/qwen-doc-turbo": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-mt-turbo": {
       "source": "models.dev",
@@ -12782,12 +12827,12 @@
     "alibaba-cn/tongyi-intent-detect-v3": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.8-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-omni-turbo": {
       "source": "models.dev",
@@ -12797,7 +12842,7 @@
     "alibaba-cn/qwen3.7-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-coder-480b-a35b-instruct": {
       "source": "models.dev",
@@ -12812,7 +12857,7 @@
     "alibaba-cn/qwen3-vl-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qvq-max": {
       "source": "models.dev",
@@ -12827,7 +12872,7 @@
     "alibaba-cn/qwen3.8-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-turbo": {
       "source": "models.dev",
@@ -12842,12 +12887,12 @@
     "alibaba-cn/qwen3-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen-mt-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3-coder-plus": {
       "source": "models.dev",
@@ -12862,907 +12907,912 @@
     "alibaba-cn/qwen-long": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.7-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/chat-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-mythos-5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-mythos-5-1": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-mythos-5-2": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-mythos-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-6-20260205": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "anthropic/claude-opus-4-7-20260416": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "cohere/command-nightly": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/computer-use-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/computer-use-preview-2025-03-11": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/daybreak-blue-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/daybreak-red-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-exp-1206": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-3.5-turbo-0125": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-3.5-turbo-1106": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-3.5-turbo-16k": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4-0613": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4-1106-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4-turbo-2024-04-09": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1-2025-04-14": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1-mini-2025-04-14": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4.1-nano-2025-04-14": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-mini-2024-07-18": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-mini-search-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-mini-search-preview-2025-03-11": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-search-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-4o-search-preview-2025-03-11": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-2025-08-07": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-chat": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-chat-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-mini-2025-08-07": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-nano-2025-08-07": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-search-api": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5-search-api-2025-10-14": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.1-2025-11-13": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.1-chat-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.2-2025-12-11": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.2-chat-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.3-chat-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4-2026-03-05": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4-mini-2026-03-17": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.4-nano-2026-03-17": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.5-2026-04-23": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.5-cyber": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.5-cyber-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-5.6-cyber": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-astra-law": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-cyber": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-rosalind": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-rosalind-discovery": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-rosalind-research": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o1-2024-12-17": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o3-2025-04-16": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o3-mini-2025-01-31": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/o4-mini-2025-04-16": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-coder": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-r1": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "deepseek/deepseek-v3": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/deep-research-pro-preview-12-2025": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-exp-1114": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-gemma-2-27b-it": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-gemma-2-9b-it": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-omni-1.1-flash": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-omni-1.2-flash": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-robotics-er-2-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-robotics-er-2-streaming-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemma-3-27b-it": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/learnlm-1.5-pro-experimental": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/lyria-3-clip-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/lyria-3-pro-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/lyria-3.5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/lyria-3.5-clip-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/lyria-3.5-pro-preview": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/codestral-mamba-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/deepseek-v4-1-flash-1017": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/devstral-small-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/glm-5-2": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/labs-leanstral-1-5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/magistral-small-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-14b-latest": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-3-14b-2512": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-3-3b-2512": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/ministral-3-8b-2512": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-code-agent-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-code-fim-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-code-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-large-3": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-large-4-0": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium-3": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium-3-5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-medium-3.5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-small": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-tiny": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-vibe-cli-fast": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-vibe-cli-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/mistral-vibe-cli-with-tools": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/pixtral-large-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/voxtral-small-2507": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-5": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-5-2": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-5-3": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-5-3-flash": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-0309": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-0309": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-0309-non-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-0309-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-latest-non-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-latest-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-non-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-beta-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-0304": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-0304-non-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-0304-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-non-reasoning-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-experimental-beta-reasoning-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-non-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-non-reasoning-gv2": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-non-reasoning-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-reasoning": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-reasoning-gv2": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.20-reasoning-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.3-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.5-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-build-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-code-fast": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-code-fast-1-0825": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.2-astra": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.2-sol": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.2-astra-law": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/gemini-4-neon": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "google/genie-4": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen4-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-1-lite-260915": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-2-1-pro-260915": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.3-flashx-legal": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.6-27b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.6-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-27b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-122b-a10b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen4-max": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.3-flashx-legal": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-1o-turbo-vision": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.6-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "xai/grok-4.7-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-4-32b-0414-128k": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.2-sol-healthcare": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.2-astra-healthcare": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6-astra-healthcare": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "openai/gpt-6.1-sol-healthcare": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/mindlab/macaron-v1-tall": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/mindlab/macaron-v1.1-coding-venti": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/mindlab/macaron-v1.1-venti-pro": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/mindlab/macaron-v1.1-venti": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "volcengine/doubao-seed-translation-250915": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "stepfun/step-5": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-plus-character": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-flash-character": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-mt-lite": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen-mt-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zhipuai/glm-5.4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "zai/glm-5.4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.5-omni-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen3.5-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/glm-5-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/voxtral-small-latest": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "mistral/zai-glm-5-4": {
       "source": "litellm",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax-cn/MiniMax-M4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "minimax/MiniMax-M4": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen4-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba/qwen4-35b-a3b": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-omni-flash": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     },
     "alibaba-cn/qwen3.5-omni-plus": {
       "source": "models.dev",
       "status": "current",
-      "last_verified_at": "2026-12-08T11:55:58.154Z"
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
+    },
+    "meta/muse-ember-1.1": {
+      "source": "models.dev",
+      "status": "current",
+      "last_verified_at": "2026-12-09T12:57:26.439Z"
     }
   },
   "automatic_rule_sources": [

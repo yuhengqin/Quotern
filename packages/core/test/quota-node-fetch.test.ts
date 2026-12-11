@@ -32,6 +32,12 @@ async function fixture(t: TestContext) {
       response.end();
       return;
     }
+    if (request.url === '/stream') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.write('{"value":"');
+      setImmediate(() => response.end('x'.repeat(256 * 1024) + '"}'));
+      return;
+    }
     response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '90' });
     response.write('{"ok":');
     setImmediate(() => response.end('true}'));
@@ -146,4 +152,12 @@ test('quota fetch preserves an aborted signal without making a proxy request', a
   assert.equal(result.error, 'AbortError');
   assert.deepEqual(current.tunnels, []);
   assert.deepEqual(current.requests, []);
+});
+
+test('quota fetch drains a proxied response larger than the stream buffer', async t => {
+  const current = await fixture(t);
+  const result = await current.read(`${current.remote}/stream`, { HTTP_PROXY: current.proxy });
+  assert.equal(result.status, 200);
+  assert.equal(result.body?.value, 'x'.repeat(256 * 1024));
+  assert.equal(current.tunnels.length, 1);
 });

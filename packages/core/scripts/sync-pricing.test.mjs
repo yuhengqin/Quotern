@@ -45,6 +45,7 @@ async function fixture(t, pricing = initialPricing, upstreamCatalog = catalog, m
   for (const name of ['sync-pricing.mjs', 'pricing-metadata.mjs']) {
     await copyFile(join(scriptsDir, name), join(root, 'scripts', name));
   }
+  await copyFile(join(scriptsDir, '..', 'src', 'fetch-dispatcher.mjs'), join(root, 'src', 'fetch-dispatcher.mjs'));
   for (const name of ['models-dev.mjs', 'model-metadata.mjs', 'litellm.mjs', 'pricing-sources.mjs']) {
     await copyFile(join(scriptsDir, '..', 'src', 'pricing', name), join(root, 'src', 'pricing', name));
   }

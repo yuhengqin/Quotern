@@ -4,7 +4,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { getManualPricing, applyManualPricing, loadManualPricing, manualPricingPath, type ManualPricingDocument } from './manual-pricing.js';
 export * from './manual-pricing.js';
 import { isDeepStrictEqual } from 'node:util';
-import { resolveProxyDispatcher } from '../quota/readers/system-proxy.js';
+import { proxyAwareFetch } from '../quota/readers/system-proxy.js';
 import { MODELS_DEV_URL } from './models-dev.mjs';
 import { loadPricingSources, pricingComputationData, pricingPublicationData } from './pricing-sources.mjs';
 import type { QueueBucket } from '../types.js';
@@ -410,18 +410,13 @@ async function fetchAndApplyOverlay(
   fetchImpl: typeof fetch,
   dataDir?: string,
   signal?: AbortSignal,
-  useProxy = false,
 ): Promise<{ changed: boolean; ratesChanged: boolean }> {
   const requested = new URL(url), upstream = new URL(MODELS_DEV_URL);
   const isModelsDev = requested.origin === upstream.origin && requested.pathname === upstream.pathname;
-  const fetchSource: typeof fetch = async (input, options) => {
-    const dispatcher = useProxy ? await resolveProxyDispatcher(input) : undefined;
-    return fetchImpl(input, { ...options, ...(dispatcher ? { dispatcher } : {}) } as RequestInit);
-  };
   let converted: unknown;
-  if (isModelsDev) converted = await loadPricingSources(getReferencePricingData(), fetchSource, signal);
+  if (isModelsDev) converted = await loadPricingSources(getReferencePricingData(), fetchImpl, signal);
   else {
-    const res = await fetchSource(url, { headers: { Accept: 'application/json' }, signal });
+    const res = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal });
     if (!res.ok) { await res.body?.cancel(); throw new Error(`pricing fetch HTTP ${res.status}`); }
     converted = await res.json();
   }
@@ -486,7 +481,7 @@ export function startPricingRefresh(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let requestTimeout: ReturnType<typeof setTimeout> | undefined;
   let lastSuccess: number | null = null, retryAt = 0;
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = opts.fetchImpl ?? proxyAwareFetch;
   const firstFetchTimeoutMs =
     opts.firstFetchTimeoutMs != null &&
     Number.isFinite(opts.firstFetchTimeoutMs) &&
@@ -511,7 +506,7 @@ export function startPricingRefresh(
     networkTimeout.unref?.();
     const job = (async () => {
       try {
-        const change = await fetchAndApplyOverlay(url, fetchImpl, opts.dataDir, active.signal, !opts.fetchImpl);
+        const change = await fetchAndApplyOverlay(url, fetchImpl, opts.dataDir, active.signal);
         if (stopped || active.signal.aborted) return false;
         lastSuccess = Date.now(); retryAt = 0; pricingCheckedAt = new Date(lastSuccess).toISOString();
         if (change.changed) opts.onUpdate?.(getPricingStatus(), { ratesChanged: change.ratesChanged });

@@ -5,17 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { EnvHttpProxyAgent } from 'undici';
+import { fetchDispatcher } from '../src/fetch-dispatcher.mjs';
 import { loadPricingSources, pricingPublicationData } from '../src/pricing/pricing-sources.mjs';
 
 const PRICING_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'pricing', 'pricing.json');
 
 async function main() {
   const current = JSON.parse(readFileSync(PRICING_PATH, 'utf8'));
-  const dispatcher = new EnvHttpProxyAgent();
+  const agent = new EnvHttpProxyAgent();
+  const dispatcher = fetchDispatcher(agent);
   let next;
   try {
     next = await loadPricingSources(current, (url, options) => fetch(url, { ...options, dispatcher }), AbortSignal.timeout(30_000));
-  } finally { await dispatcher.close(); }
+  } finally { await agent.close(); }
 
   const changes = Object.entries(next.exact).filter(([key, rate]) => current.exact?.[key]
     && !isDeepStrictEqual(current.exact[key], rate));

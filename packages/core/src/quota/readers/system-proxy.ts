@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Agent, EnvHttpProxyAgent, type Dispatcher } from 'undici';
+import { fetchDispatcher } from '../../fetch-dispatcher.mjs';
 
 const execFileAsync = promisify(execFile);
 const SYSTEM_PROXY_TTL_MS = 30_000;
@@ -207,5 +208,5 @@ export async function resolveProxyDispatcher(input: RequestInfo | URL): Promise<
 
 export const proxyAwareFetch: typeof fetch = async (input, init) => {
   const dispatcher = await resolveProxyDispatcher(input);
-  return globalThis.fetch(input, dispatcher ? ({ ...init, dispatcher } as RequestInit) : init);
+  return globalThis.fetch(input, dispatcher ? ({ ...init, dispatcher: fetchDispatcher(dispatcher) } as RequestInit) : init);
 };

@@ -13,11 +13,14 @@ import {
 } from '../src/paths.js';
 import { listClaudeProjectFiles, parseClaudeIncremental } from '../src/parsers/claude.js';
 import { resetProjectNameCache } from '../src/project-name.js';
+import { optionalGitCommand } from '../src/git-command.js';
 import { appSupportDir, pinHomeEnv } from './platform-fixtures.js';
 
 function hasGit(): boolean {
+  const git = optionalGitCommand();
+  if (!git) return false;
   try {
-    execFileSync('git', ['--version'], {
+    execFileSync(git, ['--version'], {
       stdio: 'ignore',
       timeout: 2_000,
       windowsHide: true,
@@ -133,7 +136,7 @@ test(
     const repo = join(tempRoot, 'quotern');
     const nested = join(repo, 'apps', 'desktop');
     mkdirSync(nested, { recursive: true });
-    execFileSync('git', ['-c', 'init.defaultBranch=main', 'init', '--template='], {
+    execFileSync(optionalGitCommand()!, ['-c', 'init.defaultBranch=main', 'init', '--template='], {
       cwd: repo,
       encoding: 'utf-8',
       timeout: 5_000,

@@ -172,6 +172,66 @@ test('startup repairs a historical day missing from a nonempty sealed cache', as
   }
 });
 
+test('resealing multiple dates reads unrelated history only once', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-agg-batch-'));
+  try {
+    const today = localDateNow();
+    const dates = [1, 2, 3, 4].map(days => addLocalDays(today, -days));
+    const rows = dates.map(date => makeRow(`${date}T04:00:00Z`, 10));
+    const cache = new AggregateCache(dir);
+    await cache.rebuildFromRows(rows);
+    let reads = 0;
+    const unchanged = rows[0]!;
+    const snapshot = [
+      { ...unchanged, get hour_start() { reads++; return unchanged.hour_start; } },
+      ...rows.slice(1, 3).map(row => ({ ...row, input_tokens: 20, total_tokens: 20 })),
+    ];
+    // The fourth historical bucket disappeared from the recovery projection.
+    await cache.onBucketsChanged(snapshot, [...snapshot.slice(1), rows[3]!]);
+    assert.ok(reads <= 1, `untouched row timestamp read ${reads} times`);
+    const daily = cache.getDaily(snapshot, 7, '1970-01-01T00:00:00Z').days;
+    assert.deepEqual(dates.map(date => daily.find(day => day.date === date)?.tokens), [10, 20, 20, undefined]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+for (const operation of ['incremental', 'rebuild', 'reprice', 'clear'] as const) {
+  test(`an overlapping ${operation} publishes the complete newest history`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tud-agg-overlap-'));
+    try {
+      const day = (offset: number, tokens: number) => makeRow(
+        `${addLocalDays(localDateNow(), -offset)}T04:00:00Z`, tokens, 'codex', 'custom-model',
+      );
+      const original = [day(1, 1_000_000), day(2, 1_000_000)];
+      const first = [day(1, 2_000_000), original[1]!];
+      const latest = [first[0]!, day(2, 3_000_000)];
+      const cache = new AggregateCache(dir);
+      await cache.rebuildFromRows(original);
+      const pending = cache.onBucketsChanged(first, [first[0]!]);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(cache.getUsageSummary([], '1970-01-01').totalTokens, 2_000_000);
+      if (operation === 'clear') await cache.clear();
+      else if (operation === 'incremental') await cache.onBucketsChanged(latest, [latest[1]!]);
+      else {
+        if (operation === 'reprice') applyManualPricing({ version: 1, models: { 'custom-model': { input: 5 } } });
+        await cache.rebuildFromRows(latest);
+      }
+      await pending;
+      const restored = new AggregateCache(dir);
+      await restored.ensureLoaded();
+      for (const instance of [cache, restored]) {
+        const summary = instance.getUsageSummary([], '1970-01-01');
+        assert.equal(summary.totalTokens, operation === 'clear' ? 0 : 5_000_000);
+        if (operation === 'reprice') assert.equal(summary.totalCostUsd, 25);
+      }
+    } finally {
+      resetPricingRuntime();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 test('resuming after several days seals every recorded day in the gap', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tud-agg-multi-day-gap-'));
   try {

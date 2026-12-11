@@ -701,7 +701,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::Builder::new().arg("--autostart").build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, key, event| {
-            if app.state::<HostState>().shortcut.handles(key, event.state) { show_from_event(app, "tray"); }
+            if app.state::<HostState>().shortcut.handles(key, event.state) { popover::toggle(app, None); }
         }).build())
         .register_asynchronous_uri_scheme_protocol("quotern-media",|ctx,request,responder|{
             let app=ctx.app_handle().clone();let label=ctx.webview_label().to_owned();
@@ -721,14 +721,7 @@ fn main() {
                 .on_menu_event(|app,event| tray_menu::activate(app,event.id.as_ref()))
                 .on_tray_icon_event(|tray,event| {
                     if let TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,rect,position,..} = event {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("tray") {
-                            if w.is_visible().unwrap_or(false) { let _ = popover::hide(app); return; }
-                        }
-                        if popover::recently_hidden(std::time::Duration::from_millis(200)) {
-                            return;
-                        }
-                        let _ = popover::anchor(app,rect,position);show_from_event(app,"tray");
+                        popover::toggle(tray.app_handle(), Some((rect, position)));
                     }
                 });
             if let Some(icon) = app.default_window_icon() { tray = tray.icon(icon.clone()); }

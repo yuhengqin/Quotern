@@ -237,12 +237,49 @@ pub fn mark_destroyed() {
 }
 
 /// True when the tray popover was hidden within the given duration.
-pub fn recently_hidden(window: Duration) -> bool {
+fn recently_hidden(window: Duration) -> bool {
     STATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .hidden_at
         .is_some_and(|hidden| hidden.elapsed() < window)
+}
+
+#[derive(Debug, PartialEq)]
+enum TriggerAction {
+    Show,
+    Hide,
+    Ignore,
+}
+
+fn trigger_action(visible: bool, ignore_reopen: bool) -> TriggerAction {
+    if visible {
+        TriggerAction::Hide
+    } else if ignore_reopen {
+        TriggerAction::Ignore
+    } else {
+        TriggerAction::Show
+    }
+}
+
+pub fn toggle(app: &AppHandle, click: Option<(tauri::Rect, PhysicalPosition<f64>)>) {
+    let visible = app
+        .get_webview_window("tray")
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
+    // Clicking the tray may already have hidden the window through the focus event.
+    let ignore_reopen = click.is_some() && recently_hidden(Duration::from_millis(200));
+    match trigger_action(visible, ignore_reopen) {
+        TriggerAction::Show => {
+            if let Some((rect, point)) = click {
+                let _ = anchor(app, rect, point);
+            }
+            super::show_from_event(app, "tray");
+        }
+        TriggerAction::Hide => {
+            let _ = hide(app);
+        }
+        TriggerAction::Ignore => {}
+    }
 }
 
 /// Hide the tray popover and schedule idle destruction if it stays hidden.
@@ -271,6 +308,14 @@ pub fn hide(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_shortcut_hides_the_popover_without_suppressing_reopen() {
+        assert_eq!(trigger_action(false, false), TriggerAction::Show);
+        assert_eq!(trigger_action(true, false), TriggerAction::Hide);
+        assert_eq!(trigger_action(false, true), TriggerAction::Ignore);
+        assert_eq!(trigger_action(true, true), TriggerAction::Hide);
+    }
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Bounds {
         Bounds {

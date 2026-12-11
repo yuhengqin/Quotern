@@ -88,7 +88,7 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 
 ## 窗口与桥接初始化
 
-关闭主窗口时释放 WebView，并关闭由它打开的参考窗口。托盘继续运行，待打开的设置目标由新窗口初始化后读取并确认。首次启动时，旧 Electron 的 Token 数量单位和日期显示偏好从本应用旧 profile 的只读快照恢复，当前 WebView 中的设置优先。
+关闭主窗口时释放 WebView，并关闭由它打开的参考窗口。托盘继续运行。在 macOS 上从 Finder 或程序坞再次打开应用也会恢复主窗口。待打开的设置目标由新窗口初始化后读取并确认。首次启动时，旧 Electron 的 Token 数量单位和日期显示偏好从本应用旧 profile 的只读快照恢复，当前 WebView 中的设置优先。
 
 Tauri 宿主 `apps/desktop/src-tauri/src/main.rs` 管理窗口；renderer 通过 `src/preload/index.ts` 和 `tauri-transport.ts` 与 Node sidecar 通信。验证启动、关闭与恢复时按实际宿主和进程分别记录，不以旧 Electron 窗口测试代替。
 

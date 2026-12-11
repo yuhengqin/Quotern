@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 
 import { decodeEncodedProjectPath } from './project-label.js';
+import { optionalGitCommand } from './git-command.js';
 
 export {
   decodeEncodedProjectPath,
@@ -38,9 +39,11 @@ function basenameFallback(dir: string): string {
 
 function gitToplevel(dir: string): string | null {
   if (gitUnavailable === true) return null;
+  const git = optionalGitCommand();
+  if (!git) return null;
   try {
     const out = execFileSync(
-      'git',
+      git,
       ['-C', dir, 'rev-parse', '--show-toplevel'],
       {
         encoding: 'utf-8',

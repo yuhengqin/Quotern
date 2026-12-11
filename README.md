@@ -63,8 +63,8 @@ Quotern 提供 macOS / Windows 桌面客户端，安装即用，无需额外配�
 
 | 系统 / 芯片 | 安装包 | 其他下载 |
 | --- | --- | --- |
-| macOS Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 同名 `.zip` |
-| macOS Intel | `Quotern-<version>-mac-x64.dmg` | 同名 `.zip` |
+| macOS 13.5+ Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 同名 `.zip` |
+| macOS 13.5+ Intel | `Quotern-<version>-mac-x64.dmg` | 同名 `.zip` |
 | Windows x64 | `Quotern-<version>-win-x64-setup.exe` | `*-win-x64-portable.exe` 便携版 |
 | Windows ARM64 | `Quotern-<version>-win-arm64-setup.exe` | `*-win-arm64-portable.exe` 便携版 |
 

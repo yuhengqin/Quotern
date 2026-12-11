@@ -65,8 +65,8 @@ Quotern は macOS / Windows 向けのデスクトップアプリを提供して�
 
 | システム / チップ | インストーラー | その他のダウンロード |
 | --- | --- | --- |
-| macOS Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 同名の `.zip` |
-| macOS Intel | `Quotern-<version>-mac-x64.dmg` | 同名の `.zip` |
+| macOS 13.5+ Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 同名の `.zip` |
+| macOS 13.5+ Intel | `Quotern-<version>-mac-x64.dmg` | 同名の `.zip` |
 | Windows x64 | `Quotern-<version>-win-x64-setup.exe` | `*-win-x64-portable.exe` ポータブル版 |
 | Windows ARM64 | `Quotern-<version>-win-arm64-setup.exe` | `*-win-arm64-portable.exe` ポータブル版 |
 

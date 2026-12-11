@@ -146,6 +146,7 @@ async function checkMacProof(dir, version, commit, downloads, mode) {
   for (const name of downloads) {
     const file = await requiredFile(dir, name);
     if (proof.files.find(f => f.name === name)?.sha512 !== file.sha512) throw new Error(`macOS proof does not describe the verified final file: ${name}`);
+    if (name === proof.nativeSession.archive && proof.nativeSession.sha256 !== file.sha256) throw new Error(`macOS native session proof does not match ${name}`);
   }
 }
 

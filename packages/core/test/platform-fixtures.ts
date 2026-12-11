@@ -156,26 +156,43 @@ export async function seedClaudeSession(home: string): Promise<void> {
   await writeFile(join(projectDir, 'session.jsonl'), `${line}\n`, 'utf8');
 }
 
-/** One token_count event in a Codex rollout under `home`. */
+/** One readable Codex turn with a single token_count event. */
 export const SEEDED_CODEX = {
+  sessionId: 'seed-codex-1',
   model: 'gpt-5.4',
   inputTokens: 50,
   outputTokens: 10,
   events: 1,
 };
 
-export async function seedCodexSession(home: string): Promise<void> {
-  const sessionsDir = join(home, '.codex', 'sessions', '2026', '06', '09');
+export async function seedCodexSession(home: string, started = new Date('2026-06-09T20:46:00Z')): Promise<void> {
+  const timestamp = started.toISOString();
+  const sessionsDir = join(home, '.codex', 'sessions', ...timestamp.slice(0, 10).split('-'));
   await mkdir(sessionsDir, { recursive: true });
   const lines = [
     JSON.stringify({
       type: 'session_meta',
-      timestamp: '2026-06-09T20:46:00.000Z',
-      payload: { id: 'seed-codex-1', cwd: '/Users/dev/app' },
+      timestamp,
+      payload: { id: SEEDED_CODEX.sessionId, cwd: '/Users/dev/app' },
+    }),
+    JSON.stringify({
+      type: 'turn_context',
+      timestamp,
+      payload: { model: SEEDED_CODEX.model },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      timestamp,
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Return the word four.' }] },
+    }),
+    JSON.stringify({
+      type: 'response_item',
+      timestamp: new Date(started.getTime() + 1000).toISOString(),
+      payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'four' }] },
     }),
     JSON.stringify({
       type: 'event_msg',
-      timestamp: '2026-06-09T20:46:30.000Z',
+      timestamp: new Date(started.getTime() + 30_000).toISOString(),
       payload: {
         type: 'token_count',
         info: {

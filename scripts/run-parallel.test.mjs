@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import test from 'node:test';
 const runner = fileURLToPath(new URL('./run-parallel.mjs', import.meta.url));
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'quotern-parallel-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'quotern-parallel-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const script = join(root, 'scripts', 'run-parallel.mjs');
   mkdirSync(dirname(script), { recursive: true });

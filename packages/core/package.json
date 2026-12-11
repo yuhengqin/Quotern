@@ -1,6 +1,6 @@
 {
   "name": "quotern-core",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Quotern 核心库：AI Agent 用量采集与本地 API（parsers / sync / hooks / pricing）",
   "type": "module",
   "license": "MIT",

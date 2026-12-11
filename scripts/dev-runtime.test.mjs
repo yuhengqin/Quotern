@@ -14,7 +14,11 @@ const source = join(dirname(fileURLToPath(import.meta.url)), '..');
 const lanHost = Object.values(networkInterfaces()).flat().find(address => address.family === 'IPv4' && !address.internal)?.address;
 function alive(pid) {
   try { process.kill(pid, 0); return true; }
-  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  catch (error) {
+    if (error.code === 'ESRCH') return false;
+    if (error.code === 'EPERM') return true;
+    throw error;
+  }
 }
 async function guardianExited(root, mode) {
   if (process.platform !== 'win32') return;

@@ -125,7 +125,7 @@ jobs:
           printf 'CSC_KEYCHAIN=%s\nAPPLE_KEYCHAIN=%s\nAPPLE_KEYCHAIN_PROFILE=quotern-release\nAPPLE_TEAM_ID=%s\n' "$keychain" "$keychain" "$APPLE_TEAM_ID" >> "$GITHUB_ENV"
           rm -f "$certificate"
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - name: Build and verify ARM64 and x64 macOS assets in the selected mode
+      - name: Verify both macOS architectures and exercise a packaged session on the runner's native architecture
         env:
           QUOTERN_UPDATER_PUBLIC_KEY: ${{ vars.QUOTERN_UPDATER_PUBLIC_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

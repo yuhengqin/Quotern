@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { findMacGit, optionalGitCommand } from '../src/git-command.js';
 
 import {
   decodeEncodedProjectPath,
@@ -13,8 +14,10 @@ import {
 } from '../src/project-name.js';
 
 function hasGit(): boolean {
+  const git = optionalGitCommand();
+  if (!git) return false;
   try {
-    execFileSync('git', ['--version'], {
+    execFileSync(git, ['--version'], {
       stdio: 'ignore',
       timeout: 2_000,
       windowsHide: true,
@@ -29,6 +32,24 @@ function hasGit(): boolean {
 function makeTempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
+
+test('macOS skips the system Git launcher without developer tools and keeps an installed Git', { skip: process.platform !== 'darwin' }, t => {
+  const root = makeTempDir('quotern-mac-git-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const shimDir = join(root, 'shim');
+  mkdirSync(shimDir);
+  symlinkSync('/usr/bin/git', join(shimDir, 'git'));
+  assert.equal(findMacGit(shimDir, () => null), null);
+  assert.equal(findMacGit(shimDir, () => root), null);
+  const bin = join(root, 'usr', 'bin');
+  mkdirSync(bin, { recursive: true });
+  const installed = join(bin, 'git');
+  writeFileSync(installed, '#!/bin/sh\nexit 99\n');
+  chmodSync(installed, 0o755);
+  assert.equal(findMacGit(shimDir, () => root), realpathSync(installed));
+  assert.equal(findMacGit(shimDir + ':' + bin, () => null), realpathSync(installed));
+  assert.equal(findMacGit(bin + ':' + shimDir, () => { throw Error('Unneeded Xcode lookup'); }), realpathSync(installed));
+});
 
 test('resolveProjectName returns unknown for empty input', () => {
   resetProjectNameCache();
@@ -59,7 +80,7 @@ test(
     const nested = join(repo, 'packages', 'core');
     try {
       mkdirSync(nested, { recursive: true });
-      execFileSync('git', ['-c', 'init.defaultBranch=main', 'init', '--template='], {
+      execFileSync(optionalGitCommand()!, ['-c', 'init.defaultBranch=main', 'init', '--template='], {
         cwd: repo,
         encoding: 'utf-8',
         timeout: 5_000,

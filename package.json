@@ -18,6 +18,7 @@
     "build:cli": "corepack pnpm --filter quotern... build",
     "test": "corepack pnpm test:release && corepack pnpm test:upstream-contracts && corepack pnpm test:state-migration && corepack pnpm test:run-parallel && corepack pnpm test:dev-instance && corepack pnpm test:demo-preload && corepack pnpm build && corepack pnpm test:localization-catalogs && corepack pnpm test:dev-runtime && corepack pnpm test:vite-core-source && corepack pnpm -r --if-present test",
     "test:release": "node --test scripts/macos-release-policy.test.mjs scripts/release-artifacts.test.mjs scripts/release-macos.test.mjs scripts/check-source-archive.test.mjs scripts/release-workflow.test.mjs scripts/npm-release.test.mjs",
+    "test:macos:packaged-session": "node --experimental-strip-types scripts/macos-packaged-session.mjs",
     "check:npm-release": "node scripts/npm-release.mjs",
     "check:source-archive": "node scripts/check-source-archive.mjs",
     "verify:desktop:win": "node scripts/release-artifacts.mjs verify --platform win",

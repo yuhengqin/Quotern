@@ -33,8 +33,19 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
     for (const extension of ['zip', 'dmg']) await writeFile(join(directory, `Quotern-${version}-mac-${arch}.${extension}`), `fixture ${arch} ${extension}`);
   }
   const calls = [];
+  let runtimeError;
+  let replaceNativeZip = false;
   const command = async (name, args) => {
     calls.push([name, ...args]);
+    if (name === process.execPath) {
+      assert.match(args.at(-2), /macos-packaged-session\.mjs$/);
+      const extraction = calls.findLast(call => call[0] === 'ditto' && call.at(-1).endsWith(process.arch));
+      assert.equal(args.at(-1), join(extraction.at(-1), 'Quotern.app'));
+      if (runtimeError) throw runtimeError;
+      if (replaceNativeZip) await writeFile(join(directory, `Quotern-${version}-mac-${process.arch}.zip`), 'replacement during UI test');
+      return { stdout: JSON.stringify({ architecture: process.arch, systemVersion: '26.0', sessionId: 'seed-codex-1', homeTokens: 60, reopenedTokens: 60, detailTokens: 60, cleanExit: true,
+        hostPid: 120, sidecarPid: 121, processGroup: [120, 121] }) };
+    }
     if (name === 'codesign') return { stdout: '', stderr: args.includes('--display') ? mode === 'adhoc' ? 'Signature=adhoc\nTeamIdentifier=not set' : `Authority=Developer ID Application: Test (${team})\nTeamIdentifier=${team}\nCodeDirectory flags=0x10000(runtime)` : '' };
     if (name === '/usr/libexec/PlistBuddy') return { stdout: args[1].includes('CFBundleExecutable') ? 'Quotern' : version };
     if (name === 'lipo') return { stdout: args.at(-1).includes('arm64') ? 'arm64' : 'x86_64' };
@@ -58,11 +69,27 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
   assert.equal(calls.filter(call => call.includes('attach')).length, 2);
   assert.equal(calls.filter(call => call[0] === 'codesign' && call.includes('--verify') && /\.(node|dylib)$/.test(call.at(-1))).length, 12);
   const proof = JSON.parse(await readFile(join(directory, 'macos-verification.json'), 'utf8'));
+  assert.equal(proof.nativeSession.archive, `Quotern-${version}-mac-${process.arch}.zip`);
+  assert.equal(proof.nativeSession.detailTokens, 60);
   assert.equal(proof.notarized, mode === 'signed');
   assert.equal(proof.updatePolicy, mode === 'signed' ? 'automatic' : 'manual');
   assert.equal(proof.checks.includes('stapler'), mode === 'signed');
   const manifest = JSON.parse(await readFile(join(directory, 'mac-artifacts.json'), 'utf8'));
   assert.equal(manifest.files.length, mode === 'signed' ? 10 : 5);
+  const staleZip = join(directory, 'Quotern-0.0.0-mac-arm64.zip');
+  await writeFile(staleZip, 'previous release');
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /unexpected release artifact/i);
+  await assert.rejects(readFile(join(directory, 'macos-verification.json')), { code: 'ENOENT' });
+  await rm(staleZip);
+  replaceNativeZip = true;
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /native session proof/i);
+  await assert.rejects(readFile(join(directory, 'macos-verification.json')), { code: 'ENOENT' });
+  replaceNativeZip = false;
+  runtimeError = new Error('Packaged session failed to quit');
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /failed to quit/);
+  for (const name of ['macos-verification.json', 'mac-artifacts.json']) {
+    await assert.rejects(readFile(join(directory, name)), { code: 'ENOENT' });
+  }
   // A valid signature must not make a mismatched app package mode acceptable.
   await writeFile(join(directory, 'mac/Quotern.app/Contents/Resources/node/release-mode.json'), JSON.stringify({ version, mode: mode === 'signed' ? 'adhoc' : 'signed' }));
   await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /mode|marker/i);

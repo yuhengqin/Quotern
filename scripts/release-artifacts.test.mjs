@@ -22,8 +22,10 @@ async function fixture(t, platform) {
 
 async function macProof(dir, mode = 'signed') {
   await writeFile(join(dir, 'macos-verification.json'), JSON.stringify({
-    schemaVersion: 2, platform: 'darwin', version, commit, mode, updatePolicy: mode === 'signed' ? 'automatic' : 'manual', notarized: mode === 'signed', teamId: mode === 'signed' ? 'TEAM123456' : null, passed: true,
-    checks: ['codesign', 'architecture', 'version', 'update-policy', 'zip-extracted', 'dmg-mounted', ...(mode === 'signed' ? ['spctl', 'stapler'] : ['adhoc-signature'])],
+    schemaVersion: 3, platform: 'darwin', version, commit, mode, updatePolicy: mode === 'signed' ? 'automatic' : 'manual', notarized: mode === 'signed', teamId: mode === 'signed' ? 'TEAM123456' : null, passed: true,
+    nativeSession: { architecture: 'arm64', systemVersion: '26.1', archive: macFiles[1], sha256: createHash('sha256').update(await readFile(join(dir, macFiles[1]))).digest('hex'), sessionId: 'seed-codex-1', homeTokens: 60, reopenedTokens: 60, detailTokens: 60, cleanExit: true,
+      hostPid: 120, sidecarPid: 121, processGroup: [120, 121] },
+    checks: ['codesign', 'architecture', 'version', 'update-policy', 'zip-extracted', 'dmg-mounted', 'native-session', ...(mode === 'signed' ? ['spctl', 'stapler'] : ['adhoc-signature'])],
     files: await Promise.all(macFiles.map(async name => ({ name, sha512: createHash('sha512').update(await readFile(join(dir, name))).digest('base64') }))),
   }));
 }

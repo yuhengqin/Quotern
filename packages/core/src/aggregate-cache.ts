@@ -274,6 +274,7 @@ export class AggregateCache {
   private pricingFingerprint = getPricingFingerprint();
   private dirty = false;
   private rebuildGeneration = 0;
+  private scanningGeneration: number | null = null;
   private readonly timeZone: string;
 
   constructor(
@@ -337,6 +338,7 @@ export class AggregateCache {
   /** Drop sealed cache (e.g. after wiping queue). Next ensure will rebuild. */
   async clear(): Promise<void> {
     this.rebuildGeneration++;
+    this.scanningGeneration = null;
     this.loadGeneration++; this.loading = null;
     this.days.clear();
     this.sealedAsOf = null;
@@ -350,83 +352,83 @@ export class AggregateCache {
    * Used on cold start when the cache file is missing or after full reload.
    */
   async rebuildFromRows(rows: QueueBucket[]): Promise<void> {
-    const generation = ++this.rebuildGeneration;
-    await this.ensureLoaded();
-    const pricing = getPricingFingerprint();
-    const obsolete = () => generation !== this.rebuildGeneration || pricing !== getPricingFingerprint();
-    if (obsolete()) return;
-    const today = localDateNow(this.timeZone);
-    const byDate = new Map<string, QueueBucket[]>();
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index]!;
-      const { date } = localDateAndHour(row.hour_start, this.timeZone);
-      if (date < today) {
-        let group = byDate.get(date);
-        if (!group) { group = []; byDate.set(date, group); }
-        group.push(row);
-      }
-      if (index % 512 === 511) { await yieldToEventLoop(); if (obsolete()) return; }
-    }
-    const next = new Map<string, SealedDayEntry>();
-    for (const [date, group] of byDate) {
-      const entry = buildSealedDay(group, date, this.timeZone);
-      if (entry) next.set(date, entry);
-      await yieldToEventLoop();
-      if (obsolete()) return;
-    }
-    this.days = next;
-    this.sealedAsOf = today;
-    this.dirty = true;
-    await this.persist();
+    await this.updateSealedDays(rows);
   }
 
-  /**
-   * After BucketStore.apply / reload: reseal touched historical dates and
-   * seal any missing historical dates when the calendar day advances.
-   */
+  /** Reseal changed historical dates and fill gaps when the calendar advances. */
   async onBucketsChanged(
     allRows: QueueBucket[],
     touchedBuckets: QueueBucket[] = [],
     reconcileHistory = false,
   ): Promise<void> {
-    this.rebuildGeneration++;
-    await this.ensureLoaded();
-    const today = localDateNow(this.timeZone);
+    await this.updateSealedDays(allRows, touchedBuckets, reconcileHistory);
+  }
 
-    // Cold cache or first use after upgrade: build sealed history once.
-    if (this.days.size === 0 && allRows.length > 0) {
-      await this.rebuildFromRows(allRows);
-      return;
-    }
+  private async updateSealedDays(
+    rows: QueueBucket[],
+    touchedBuckets?: QueueBucket[],
+    reconcileHistory = false,
+  ): Promise<void> {
+    // Each caller supplies a complete snapshot. If an earlier scan is still
+    // unpublished, the newest snapshot must also cover that scan's changes.
+    const overlapping = this.scanningGeneration !== null;
+    const generation = ++this.rebuildGeneration;
+    this.scanningGeneration = generation;
+    const pricing = getPricingFingerprint();
+    const obsolete = () => generation !== this.rebuildGeneration || pricing !== getPricingFingerprint();
+    try {
+      await this.ensureLoaded();
+      if (obsolete()) return;
+      const today = localDateNow(this.timeZone);
+      const replace = !touchedBuckets || overlapping || (this.days.size === 0 && rows.length > 0);
+      const fillGaps = reconcileHistory || (this.sealedAsOf !== null && this.sealedAsOf < today);
+      const touched = new Set<string>();
+      if (!replace && touchedBuckets) {
+        for (const [index, row] of touchedBuckets.entries()) {
+          const { date } = localDateAndHour(row.hour_start, this.timeZone);
+          if (date < today) touched.add(date);
+          if (index % 512 === 511) {
+            await yieldToEventLoop();
+            if (obsolete()) return;
+          }
+        }
+      }
 
-    // Startup also repairs gaps left by older versions. A sleeping app can
-    // resume several days later, so sealing only yesterday misses earlier days.
-    if (reconcileHistory || (this.sealedAsOf && this.sealedAsOf < today)) {
-      for (const date of touchedLocalDates(allRows, this.timeZone)) {
-        if (date >= today || this.days.has(date)) continue;
-        const entry = buildSealedDay(allRows, date, this.timeZone);
-        if (!entry) continue;
-        this.days.set(date, entry);
+      const byDate = new Map<string, QueueBucket[]>();
+      if (replace || fillGaps || touched.size) {
+        for (const [index, row] of rows.entries()) {
+          const { date } = localDateAndHour(row.hour_start, this.timeZone);
+          if (date < today && (replace || touched.has(date) || (fillGaps && !this.days.has(date)))) {
+            let group = byDate.get(date);
+            if (!group) { group = []; byDate.set(date, group); }
+            group.push(row);
+          }
+          if (index % 512 === 511) {
+            await yieldToEventLoop();
+            if (obsolete()) return;
+          }
+        }
+      }
+
+      if (replace || byDate.size || touched.size) {
+        const next = replace ? new Map<string, SealedDayEntry>() : new Map(this.days);
+        for (const date of touched) next.delete(date);
+        for (const [date, group] of byDate) {
+          const entry = buildSealedDay(group, date, this.timeZone);
+          if (entry) next.set(date, entry);
+          await yieldToEventLoop();
+          if (obsolete()) return;
+        }
+        this.days = next;
         this.dirty = true;
       }
-    }
-    if (this.sealedAsOf !== today) {
-      this.sealedAsOf = today;
-      this.dirty = true;
-    }
-
-    const touched = touchedLocalDates(touchedBuckets, this.timeZone);
-    for (const date of touched) {
-      if (date >= today) continue; // today stays live
-      const entry = buildSealedDay(allRows, date, this.timeZone);
-      if (entry) {
-        this.days.set(date, entry);
-      } else {
-        this.days.delete(date);
+      if (this.sealedAsOf !== today) {
+        this.sealedAsOf = today;
+        this.dirty = true;
       }
-      this.dirty = true;
+    } finally {
+      if (this.scanningGeneration === generation) this.scanningGeneration = null;
     }
-
     await this.persist();
   }
 

@@ -56,9 +56,9 @@ async function portAvailableOnHost(port, host) {
 }
 async function portAvailable(port, host) {
   const hosts = new Set();
-  // Windows may allow a wildcard bind beside an existing specific-address
+  // macOS and Windows may allow a wildcard bind beside a specific-address
   // listener. Probe local IPv4 addresses first so those listeners stay protected.
-  if (process.platform === 'win32' && host === '0.0.0.0') {
+  if ((process.platform === 'darwin' || process.platform === 'win32') && host === '0.0.0.0') {
     for (const addresses of Object.values(networkInterfaces())) {
       for (const address of addresses) {
         if (address.family === 'IPv4') hosts.add(address.address);

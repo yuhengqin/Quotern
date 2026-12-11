@@ -146,6 +146,10 @@ macOS 使用明确的 `macos_signing` 选项：默认 `adhoc`，手动选择 `si
 
 需要创建草稿时，在 Actions 手动运行该 workflow，选择与 `apps/desktop/package.json` 一致的 `v<version>` tag，显式勾选 `publish`。预检要求该 tag 的源码中存在非空的 `docs/release-notes/<tag>.md`，缺失或空白会在平台构建前失败；普通构建验证不强制要求说明文件。仅最后的 draft job 具有 `contents: write` 权限；它用 `--notes-file` 导入版本说明，只新建 Draft，不覆盖已有 Release，也不公开发布。预发布版本自动标记 Pre-release。普通分支不能创建草稿；任何平台或源码验证失败都会阻止汇总与上传。草稿经人工发布后，由 `release-npm.yml` 自动执行 npm 发布与安装验收。
 
+两种 macOS 模式都会在当前 Mac 上启动本机架构 ZIP 内的应用。验收程序写入一条 Codex 测试会话，从桌面首页确认用量，关闭窗口并从 macOS 重新打开应用，再从首页打开这条会话，核对两次首页和详情均为 60 Token（输入 50、输出 10），通过 macOS 正常退出，再检查宿主、辅助进程、采集归属和心跳文件。任一环节失败都会阻止生成通过证明。`macos-verification.json` 的 `nativeSession` 记录实际运行的架构、系统版本和 ZIP 的 SHA-256。
+
+可在干净的 macOS 测试登录会话中单跑 `corepack pnpm test:macos:packaged-session "/path/to/Quotern.app"`。该会话需要图形桌面和现有的辅助功能权限。使用单独的测试账号或虚拟机，系统级 WebView 数据保存在该账号内。首次下载的 Gatekeeper 提示、旧版升级和另一种芯片的原生运行仍须分别实测。
+
 ### macOS ad-hoc 模式
 
 无需 Apple Developer 会员及下表中的 Apple Secrets。脚本创建并清理自有空 keychain，隔离已有证书和签名环境变量，Tauri 显式采用 ad-hoc 签名身份 `-`。内部 `.app` 及嵌套原生代码仍需有效的 ad-hoc 签名。

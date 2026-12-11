@@ -14,6 +14,11 @@ const cases = [
   ['aarch64-unknown-linux-gnu', 'node-v24.22.1-linux-arm64.tar.gz', '33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10feff148b3'],
 ];
 
+test('macOS packages declare the deployment target of their bundled Node 24 runtime', async () => {
+  const config = JSON.parse(await readFile(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
+  assert.equal(config.bundle.macOS?.minimumSystemVersion, '13.5');
+});
+
 test('maps each supported triple to the pinned official resource and hash', () => {
   for (const [triple, resource, sha256] of cases) {
     const target = getNodeTarget(triple);

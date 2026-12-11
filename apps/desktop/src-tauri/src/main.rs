@@ -782,6 +782,14 @@ fn main() {
         .build(make_context()).expect("Could not initialize Quotern");
     application.run(|app, event| {
         #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { has_visible_windows, .. } = &event {
+            if (!*has_visible_windows || app.get_webview_window("main").is_none())
+                && !app.state::<Quitting>().requested.load(Ordering::SeqCst)
+            {
+                show_from_event(app, "main");
+            }
+        }
+        #[cfg(target_os = "macos")]
         if matches!(event, RunEvent::Exit) && !app.state::<Quitting>().ready.load(Ordering::SeqCst) {
             // If the native delegate handles termination itself, drain before
             // AppKit completes the termination callback.

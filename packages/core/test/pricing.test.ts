@@ -116,10 +116,10 @@ test('deepseek-flash resolves the current official V4.1 Flash price', () => {
 
 test('qwen3.8-flash resolves current global and China-region prices', () => {
   const global = getModelPricing('alibaba/qwen3.8-flash');
-  assert.equal(global.input, 0.15);
-  assert.equal(global.output, 0.47);
-  assert.equal(global.cache_read, 0.016);
-  assert.equal(global.cache_write, 0.2);
+  assert.equal(global.input, 0.113);
+  assert.equal(global.output, 0.382);
+  assert.equal(global.cache_read, 0.014);
+  assert.equal(global.cache_write, 0.177);
 
   const china = getModelPricing('alibaba-cn/qwen3.8-flash');
   assert.equal(china.input, 0.11875);
@@ -263,8 +263,8 @@ test('cursor claude-4.6-opus reasoning tiers resolve to opus-4-6, not sonnet', (
 
 test('cursor gpt-5.6 sol/terra tiers resolve to their own model', () => {
   const sol = getModelPricing('gpt-5.6-sol-xhigh-fast', { source: 'cursor' });
-  assert.equal(sol.input, 4);
-  assert.equal(sol.output, 20);
+  assert.equal(sol.input, 5);
+  assert.equal(sol.output, 30);
   const terra = getModelPricing('gpt-5.6-terra-medium', { source: 'cursor' });
   assert.equal(terra.input, 2);
   assert.equal(terra.output, 12);

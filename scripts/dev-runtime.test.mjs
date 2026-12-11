@@ -701,3 +701,83 @@ test('failed independent Windows guardian setup starts no build and can be retri
   assert.notEqual(recovered.record.sessionId, record.sessionId);
   await recovered.close();
 });
+
+test('dev shutdown removes stale dead-pid owner and heartbeat files while preserving live ones', {
+  timeout: 15000,
+}, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-dev-owner-cleanup-'));
+  await mkdir(join(root, 'scripts'));
+  await mkdir(join(root, 'apps/desktop/scripts'), { recursive: true });
+  for (const file of ['dev.mjs', 'dev-instance.mjs', 'dev-processes.mjs', 'dev-windows-job.mjs', 'dev-windows-job.ps1', 'dev-windows-job-host.mjs', 'dev-windows-job-launch.ps1']) {
+    await cp(join(source, 'scripts', file), join(root, 'scripts', file));
+  }
+  await writeFile(join(root, 'package.json'), '{"type":"module"}');
+  const builder = join(root, 'builder.cjs');
+  await writeFile(builder, 'process.exit(0);');
+  const dataDir = join(root, '.quotern-dev/data');
+  // Spawn a short-lived process to obtain a guaranteed dead PID.
+  const deadChild = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore', windowsHide: true });
+  await once(deadChild, 'exit');
+  const deadPid = deadChild.pid;
+
+  await writeFile(join(root, 'apps/desktop/scripts/run-tauri.mjs'), `
+    import { mkdirSync, writeFileSync } from 'node:fs';
+    const dataDir = process.env.QUOTERN_DATA_DIR;
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(dataDir + '/tud.pid', JSON.stringify({ pid: ${deadPid}, kind: 'desktop' }) + '\\n');
+    writeFileSync(dataDir + '/tud.heartbeat', JSON.stringify({ pid: ${deadPid}, kind: 'desktop', at: Date.now() }) + '\\n');
+    console.log('ready');
+    setInterval(() => {}, 1000);
+  `);
+
+  const supervisor = spawn(process.execPath, [join(root, 'scripts/dev.mjs'), 'desktop'], {
+    cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    env: { ...process.env, npm_execpath: builder, VITE_CLI_API_ORIGIN: '',
+      QUOTERN_DEV_API_PORT: undefined, QUOTERN_DEV_UI_PORT: undefined, QUOTERN_DEV_DESKTOP_PORT: undefined },
+  });
+  let stdout = '';
+  let stderr = '';
+  supervisor.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+  supervisor.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  t.after(async () => {
+    if (alive(supervisor.pid)) { supervisor.kill('SIGKILL'); await once(supervisor, 'exit'); }
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  await until(() => stdout.includes('ready'), 'desktop fixture ready');
+  supervisor.send({ type: 'quotern-dev-stop' });
+  const [code] = await once(supervisor, 'exit');
+  assert.equal(code, 0, stderr);
+  await assert.rejects(readFile(join(dataDir, 'tud.pid')), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(dataDir, 'tud.heartbeat')), { code: 'ENOENT' });
+
+  // A live owner PID must never be removed by stale cleanup.
+  await writeFile(join(root, 'apps/desktop/scripts/run-tauri.mjs'), `
+    import { mkdirSync, writeFileSync } from 'node:fs';
+    const dataDir = process.env.QUOTERN_DATA_DIR;
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(dataDir + '/tud.pid', JSON.stringify({ pid: ${process.pid}, kind: 'cli' }) + '\\n');
+    writeFileSync(dataDir + '/tud.heartbeat', JSON.stringify({ pid: ${process.pid}, kind: 'cli', at: Date.now() }) + '\\n');
+    console.log('ready-live');
+    setInterval(() => {}, 1000);
+  `);
+  const supervisor2 = spawn(process.execPath, [join(root, 'scripts/dev.mjs'), 'desktop'], {
+    cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    env: { ...process.env, npm_execpath: builder, VITE_CLI_API_ORIGIN: '',
+      QUOTERN_DEV_API_PORT: undefined, QUOTERN_DEV_UI_PORT: undefined, QUOTERN_DEV_DESKTOP_PORT: undefined },
+  });
+  let stdout2 = '';
+  let stderr2 = '';
+  supervisor2.stdout.on('data', (chunk) => { stdout2 += chunk.toString(); });
+  supervisor2.stderr.on('data', (chunk) => { stderr2 += chunk.toString(); });
+  t.after(async () => {
+    if (alive(supervisor2.pid)) { supervisor2.kill('SIGKILL'); await once(supervisor2, 'exit'); }
+  });
+  await until(() => stdout2.includes('ready-live'), 'live-pid fixture ready');
+  supervisor2.send({ type: 'quotern-dev-stop' });
+  const [code2] = await once(supervisor2, 'exit');
+  assert.equal(code2, 0, stderr2);
+  const keptPid = JSON.parse(await readFile(join(dataDir, 'tud.pid'), 'utf8'));
+  const keptHb = JSON.parse(await readFile(join(dataDir, 'tud.heartbeat'), 'utf8'));
+  assert.equal(keptPid.pid, process.pid);
+  assert.equal(keptHb.pid, process.pid);
+});

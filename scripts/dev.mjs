@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
+import { readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,44 @@ if (mode === 'status') {
   console.log(JSON.stringify(await readDevStatus(root), null, 2));
 } else {
   await run().catch((error) => { console.error(error.message); process.exitCode = 1; });
+}
+
+function parseOwnerPid(raw) {
+  const text = raw.trim();
+  if (!text) return null;
+  if (text.startsWith('{')) {
+    try {
+      const pid = JSON.parse(text)?.pid;
+      return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+    } catch {
+      return null;
+    }
+  }
+  const pid = Number(text);
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+}
+
+function isPidDead(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error?.code === 'ESRCH';
+  }
+}
+
+/** Remove stale dev pid/heartbeat files left by a killed child once its process tree is confirmed gone. */
+async function cleanupStaleDevOwner(dataDir) {
+  if (!dataDir) return;
+  for (const name of ['tud.pid', 'tud.heartbeat']) {
+    const file = join(dataDir, name);
+    try {
+      const pid = parseOwnerPid(await readFile(file, 'utf8'));
+      if (pid != null && isPidDead(pid)) await rm(file, { force: true });
+    } catch (error) {
+      if (error?.code !== 'ENOENT') console.warn(`清理开发归属文件失败 (${name}): ${error.message}`);
+    }
+  }
 }
 
 async function run() {
@@ -87,8 +126,10 @@ async function run() {
       await stateQueue;
       const groupReason = posixTracker ? await posixGroupEndEvidence(session.record) : null;
       const confirmed = windowsJob ? await windowsJob.childrenEnded() : cleaned.every(Boolean) && !groupReason;
-      if (confirmed) await session.close(code);
-      else {
+      if (confirmed) {
+        if (['desktop', 'cli', 'api'].includes(mode)) await cleanupStaleDevOwner(session.record.dataDir);
+        await session.close(code);
+      } else {
         console.error(groupReason || '部分服务父进程已退出或进程树清理未确认；保留归属锁，请检查 dev:status 及所属后代进程');
         code = 1;
         await session.update({ status: 'cleanup-required', exitCode: code, stoppedAt: new Date().toISOString() });

@@ -125,3 +125,52 @@ test('an analysis request waiting for cold startup cannot start a process after 
   assert.equal((await pending).status, 503);
   assert.equal(analysisRequests, 0);
 });
+
+test('stopLocalRuntime still clears runtime owner and heartbeat when a worker fails to exit', async (t) => {
+  let released = 0, cleared = 0, failStop = true;
+  const noOp = async () => {};
+  const config = { deviceId: 'fixture', statsSince: '2026-01-01T00:00:00.000Z', lastSyncAt: null };
+  const core = {
+    POLL_INTERVAL_MS: 60_000, HEARTBEAT_INTERVAL_MS: 30_000, localDateNow: () => '2026-10-20',
+    createPollBackoff: () => ({ currentDelayMs: () => 60_000, reset() {}, noteRound: () => 60_000 }),
+    resolveDataDir: () => 'fixture', isIsolatedDevRuntime: () => true,
+    loadConfig: async () => ({ dir: 'fixture', config }),
+    touchStatsSince: noOp, claimRuntimeOwner: async () => ({ role: 'owner' }),
+    releaseRuntimeOwner: async () => { released++; },
+    touchRuntimeHeartbeat: noOp,
+    clearRuntimeHeartbeat: async () => { cleared++; },
+    evictRuntimeKind: noOp, setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
+    resolvePricingRefreshConfig: () => ({ url: null }), startPricingRefresh: () => Object.assign(() => {}, { ready: Promise.resolve(false) }),
+    resolveLocalCollectSince: () => config.statsSince, getPricingFingerprint: () => 'fixture',
+    getPricingSnapshot: () => ({ builtin: { exact: {} }, overlay: null }),
+    BucketStore: class { reload = noOp; getRows = () => []; getRevision = () => 1; reportSince = (since: string) => since; },
+    createAggregateCache: async () => ({ rebuildFromRows: noOp }), createApplyAfterSync: () => noOp,
+    createLocalApiApp: () => ({ request: async () => Response.json({ success: true, data: null }) }),
+    watchRuntimeSignals: () => ({ runSync: async () => [], stop() {} }), appendJsonLog: noOp, syncLogPath: () => 'unused',
+    measureCpuPhase: (_a: unknown, _b: unknown, _c: unknown, action: () => unknown) => action(),
+  };
+  const code = transformSync(readFileSync(join(__dirname, '../../src/main/local-runtime.ts'), 'utf8'), { loader: 'ts', format: 'cjs', target: 'node22' }).code;
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', 'console', code)((id: string) => {
+    if (id === 'quotern-core') return core;
+    if (id === './sync-worker-host') return {
+      startSyncWorker: async () => true,
+      stopSyncWorker: async () => { if (failStop) throw new Error('sync worker did not exit'); },
+      runSyncViaWorker: async () => [],
+      invalidateSyncWorkerCursors() {},
+    };
+    if (id === './session-analysis-host') return { runSessionAnalysisRequest: async () => ({ status: 200, body: null }), stopSessionAnalysisWorker: noOp };
+    if (id === './session-analysis-protocol') return require('./session-analysis-protocol.js');
+    if (id === './evict-cli-autostart') return { evictCliAutostart: noOp };
+    if (id === './runtime-quota') return { getQuotaRuntimeState: () => null, getQuotaBackupDirectory: () => 'fixture/quota' };
+    if (id === './sync-recovery') return require('./sync-recovery.js');
+    return require(id);
+  }, module, module.exports, { log() {}, warn() {}, error() {} });
+  const runtime = module.exports as { startLocalRuntime(): Promise<unknown>; stopLocalRuntime(): Promise<void>; setLocalRuntimeQuitting(value: boolean): void };
+  t.after(async () => { failStop = false; await runtime.stopLocalRuntime(); });
+  await runtime.startLocalRuntime();
+  runtime.setLocalRuntimeQuitting(true);
+  await assert.rejects(runtime.stopLocalRuntime(), /sync worker did not exit/);
+  assert.equal(released, 1);
+  assert.equal(cleared, 1);
+});

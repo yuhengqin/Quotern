@@ -115,6 +115,8 @@ async function stop() {
 }
 input.on('line', line => { void handle(line).catch(() => { process.exitCode = 1; void stop(); }); });
 input.once('close', () => { void stop(); });
-process.once('SIGTERM', () => { void stop(); });
-process.once('SIGINT', () => { void stop(); });
+process.stdout.on('error', () => { void stop(); });
+process.stderr.on('error', () => {});
+process.on('SIGTERM', () => { void stop(); });
+process.on('SIGINT', () => { void stop(); });
 void service.catch(error => { console.error('Quotern initialization failed:', error instanceof Error ? error.message : error); });

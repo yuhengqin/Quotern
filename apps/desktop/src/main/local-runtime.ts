@@ -666,18 +666,22 @@ async function stopLocalRuntimeUnlocked(): Promise<void> {
   runSyncFn = null;
   publishSyncActivity(false);
   reArmPoll = null;
-  await Promise.all([stopSyncWorker(), stopSessionAnalysisWorker()]);
-  pollBackoff.reset();
-  lastSyncDoneAt = 0;
-  lastForegroundPokeAt = 0;
-  if (ownedPid && runtime) {
-    await releaseRuntimeOwner(runtime.dir);
-    ownedPid = false;
+  const dir = runtime?.dir;
+  try {
+    await Promise.all([stopSyncWorker(), stopSessionAnalysisWorker()]);
+  } finally {
+    pollBackoff.reset();
+    lastSyncDoneAt = 0;
+    lastForegroundPokeAt = 0;
+    if (ownedPid && dir) {
+      await releaseRuntimeOwner(dir).catch(() => {});
+      ownedPid = false;
+    }
+    if (quitting) {
+      await clearRuntimeHeartbeat(dir ?? resolveDataDir()).catch(() => {});
+    }
+    lastPublishedCalendarDay = '';
   }
-  if (quitting) {
-    await clearRuntimeHeartbeat(runtime?.dir ?? resolveDataDir());
-  }
-  lastPublishedCalendarDay = '';
   runtime = null;
   runtimeStopping = false;
 }

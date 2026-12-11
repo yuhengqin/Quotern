@@ -65,8 +65,8 @@ Quotern은 macOS / Windows 데스크톱 클라이언트를 제공합니다. 설�
 
 | 운영체제 / 칩 | 설치 파일 | 기타 다운로드 |
 | --- | --- | --- |
-| macOS Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 같은 이름의 `.zip` |
-| macOS Intel | `Quotern-<version>-mac-x64.dmg` | 같은 이름의 `.zip` |
+| macOS 13.5+ Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | 같은 이름의 `.zip` |
+| macOS 13.5+ Intel | `Quotern-<version>-mac-x64.dmg` | 같은 이름의 `.zip` |
 | Windows x64 | `Quotern-<version>-win-x64-setup.exe` | `*-win-x64-portable.exe` 포터블 버전 |
 | Windows ARM64 | `Quotern-<version>-win-arm64-setup.exe` | `*-win-arm64-portable.exe` 포터블 버전 |
 

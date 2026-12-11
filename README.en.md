@@ -65,8 +65,8 @@ Visit [Releases](https://github.com/yuhengqin/Quotern/releases) and choose the p
 
 | System / chip | Installer | Other downloads |
 | --- | --- | --- |
-| macOS Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | `.zip` with the same base name |
-| macOS Intel | `Quotern-<version>-mac-x64.dmg` | `.zip` with the same base name |
+| macOS 13.5+ Apple Silicon | `Quotern-<version>-mac-arm64.dmg` | `.zip` with the same base name |
+| macOS 13.5+ Intel | `Quotern-<version>-mac-x64.dmg` | `.zip` with the same base name |
 | Windows x64 | `Quotern-<version>-win-x64-setup.exe` | `*-win-x64-portable.exe` portable app |
 | Windows ARM64 | `Quotern-<version>-win-arm64-setup.exe` | `*-win-arm64-portable.exe` portable app |
 

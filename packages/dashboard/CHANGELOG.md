@@ -1,5 +1,12 @@
 # quotern-dashboard
 
+## 0.2.2
+
+### Patch Changes
+
+- 1be3e80: 会话搜索会等中文输入完成后再筛选。定价页会记住显示币种，在手动价格编辑器中切换模型会保留当前草稿，恢复默认价后也可以撤销。
+- 更新依赖至 quotern-core 0.2.2。
+
 ## 0.2.1
 
 ### Patch Changes

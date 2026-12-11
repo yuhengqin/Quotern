@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import test from 'node:test';
 import { migrateState } from './migrate-state.mjs';
 
 async function fixture(t) {
-  const base = await mkdtemp(join(tmpdir(), 'quotern-state-migration-'));
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'quotern-state-migration-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const from = join(base, 'previous-profile');
   const to = join(base, 'quotern');

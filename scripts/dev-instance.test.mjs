@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -20,7 +20,7 @@ async function createDevSession(...args) {
 }
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'quotern-dev-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'quotern-dev-')));
   t.after(async () => {
     for (const session of ownedSessions.get(root) ?? []) await session.close();
     ownedSessions.delete(root);

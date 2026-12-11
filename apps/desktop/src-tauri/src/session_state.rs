@@ -101,6 +101,22 @@ pub fn is_unlocked() -> bool {
     unsafe { quotern_macos_session_unlocked() }
 }
 
+#[cfg(target_os = "macos")]
+pub fn observe_wake(app: &tauri::AppHandle) {
+    static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+    extern "C" {
+        fn quotern_macos_observe_wake(callback: extern "C" fn());
+    }
+    extern "C" fn woke() {
+        if let Some(app) = APP.get() {
+            super::refresh_after_wake(app);
+        }
+    }
+    if APP.set(app.clone()).is_ok() {
+        unsafe { quotern_macos_observe_wake(woke) };
+    }
+}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_unlocked() -> bool {
     false

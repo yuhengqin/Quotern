@@ -227,6 +227,19 @@ fn quit(app: &AppHandle) {
     });
 }
 
+fn refresh_after_wake(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if handle.state::<Quitting>().requested.load(Ordering::SeqCst) {
+            return;
+        }
+        let _ = handle
+            .state::<Sidecar>()
+            .request(&handle, "host", "runtime:wake", vec![])
+            .await;
+    });
+}
+
 #[tauri::command]
 async fn desktop_request(
     window: WebviewWindow,
@@ -724,7 +737,10 @@ fn main() {
             host::notification_actions(app.handle()).map_err(std::io::Error::other)?;
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]
-            macos_quit::attach(&handle);
+            {
+                macos_quit::attach(&handle);
+                session_state::observe_wake(&handle);
+            }
             tauri::async_runtime::spawn(async move {
                 let node=handle.state::<Sidecar>();
                 if let Err(e) = node.start(&handle).await { eprintln!("Quotern startup: {e}"); }
@@ -795,14 +811,9 @@ fn main() {
             // AppKit completes the termination callback.
             tauri::async_runtime::block_on(app.state::<Sidecar>().shutdown());
         }
+        #[cfg(not(target_os = "macos"))]
         if matches!(event, RunEvent::Resumed) {
-            let handle = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = handle
-                    .state::<Sidecar>()
-                    .request(&handle, "host", "runtime:wake", vec![])
-                    .await;
-            });
+            refresh_after_wake(app);
         }
         if let RunEvent::ExitRequested { api, code, .. } = event {
             if code != Some(tauri::RESTART_EXIT_CODE) && !app.state::<Quitting>().ready.load(Ordering::SeqCst) {

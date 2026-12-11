@@ -21,10 +21,14 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
     }
   }, [query, fallbackQuery]);
   const state = useCachedRangeQuery(query, query, load, enabled);
-  const [previous, setPrevious] = useState<SessionActivitySnapshot | SessionListPage | null>(null);
-  useEffect(() => { if (state.data) setPrevious(state.data); }, [state.data]);
-  const data = state.data ?? previous;
+  const [previous, setPrevious] = useState<{ data: SessionActivitySnapshot | SessionListPage; search: SessionPageSearch }>();
+  useEffect(() => {
+    if (state.data) setPrevious({ data: state.data, search });
+  }, [state.data, search]);
+  const data = state.data ?? previous?.data;
+  const applied = state.data ? search : previous?.search;
   const exportCsv = async () => {
+    if (!state.data || state.error || state.loading) throw new Error('SESSION_RESULTS_NOT_CURRENT');
     try {
       return (await request<{ csv: string }>(sessionListQuery(search, range, true), { signal: AbortSignal.timeout(30_000) })).csv;
     } catch (error) {
@@ -35,5 +39,5 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
       return sessionCsv(sortSessionActivity(rows, search.sort, search.direction));
     }
   };
-  return { ...state, data, currentData: state.data, exportCsv };
+  return { ...state, data, applied, currentData: state.data, exportCsv };
 }

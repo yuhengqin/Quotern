@@ -120,13 +120,13 @@ function SessionList({ rows, total, scope, range }: { rows: SessionActivity[]; t
   const { t } = useTranslation();
   return <>
     {rows.length ? <SessionRows rows={rows.slice(0, 6)} availableSessions={rows} showTokenShare={false} range={range} /> : <p className="py-4 text-sm text-muted">{t('usage.activity.noSessions')}</p>}
-    <Link to="/sessions" search={createSessionPageSearch(scope)} className="button button--sm button--ghost mt-2 h-7 text-xs">{t('usage.activity.viewAllSessions', { count: total })}</Link>
+    {total > 0 && <Link to="/sessions" search={createSessionPageSearch(scope)} className="button button--sm button--ghost mt-2 h-7 text-xs">{t('usage.activity.viewAllSessions', { count: total })}</Link>}
   </>;
 }
 
-export function SessionBrowser({ rows, availableSessions = rows, usage, value, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
+export function SessionBrowser({ rows, availableSessions = rows, usage, value, applied = value, exportDisabled = false, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; applied?: SessionPageSearch; exportDisabled?: boolean; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
   const { t, i18n } = useTranslation();
-  const { q: query, sources, page, project, sort, direction } = value;
+  const { q: query, sources, project, sort, direction } = value;
   // Router navigation is asynchronous; acknowledge edits before it updates the URL.
   const [searchQuery, setSearchQuery] = useState(query);
   const composingSearch = useRef(false), clearingSearch = useRef(false), submittedSearch = useRef(query);
@@ -165,7 +165,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
     }, 160);
   };
   const clearSearch = () => { clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; changeSearch('', true); };
-  const searchInput = useRef<HTMLInputElement>(null), sourceTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null), sourceTrigger = useRef<HTMLButtonElement>(null), modelTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
   const searchClearPress: Pick<ComponentProps<typeof Button>, 'onPointerDownCapture'> = {
     onPointerDownCapture: event => {
       if (event.button !== 0 || !composingSearch.current) return;
@@ -194,10 +194,15 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
   };
   const { contains } = useFilter({ sensitivity: 'base' });
   const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, query, sources, project), [pageData, rows, query, sources, project]);
-  const filtered = useMemo(() => pageData ? rows : sortSessionActivity(filterSessionActivity(rows, query, sources, project).filter(row=>!value.model||row.model===value.model||row.models?.some(model=>model.model===value.model)), sort, direction), [pageData, rows, query, sources, project, sort, direction,value.model]);
+  const filtered = useMemo(() => pageData ? rows : sortSessionActivity(
+    filterSessionActivity(rows, applied.q, applied.sources, applied.project)
+      .filter(row => !applied.model || row.model === applied.model || row.models?.some(model => model.model === applied.model)),
+    applied.sort, applied.direction,
+  ), [pageData, rows, applied]);
+  const agentScope = value.scopeSources.length ? value.scopeSources.map(sourceLabel).join(', ') : t('usage.filter.allAgents');
   const models=useMemo(()=>pageData?.facets.models??[...new Set(rows.flatMap(row=>row.modelNames??row.models?.map(model=>model.model)??[row.model]))].filter(model=>model!=='unknown').sort(),[pageData,rows]);
   const threads=useMemo(()=>sessionThreads(filtered),[filtered]);
-  const result = pageData ? { ...pageData.pagination, rows: threads.roots } : sessionActivityPage(threads.roots, page, value.pageSize);
+  const result = pageData ? { ...pageData.pagination, rows: threads.roots } : sessionActivityPage(threads.roots, applied.page, applied.pageSize);
   const totalRoots = pageData?.pagination.totalRoots ?? threads.roots.length;
   const totalSessions = pageData?.pagination.totalSessions ?? filtered.length;
   const groups=sessionGroups(result.rows,value.groupBy??'none',i18n.resolvedLanguage??'zh-CN');
@@ -214,7 +219,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
     resultTop.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [loading, result.page, value.pageSize]);
   const exportCsv = async () => {
-    if (exporting) return;
+    if (exporting || loading || exportDisabled || searchQuery !== query) return;
     setExporting(true); setExportError(false);
     try {
       const csv = onExport ? await onExport() : sessionCsv(filtered);
@@ -244,17 +249,19 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
             }}
           /><SearchField.ClearButton {...searchClearPress} /></SearchField.Group>
         </SearchField>
-        <Select aria-label="Agent" selectionMode="multiple" value={sources.length ? sources : ['all']} onChange={keys => {
+        {value.scopeSources.length === 1 && !sources.length ? <Button ref={sourceTrigger} size="sm" variant="secondary" className="max-w-full text-xs" aria-label={t('usage.filter.clearAgents')} onPress={() => { onChange({ scopeSources: [], sources: [] }); searchInput.current?.focus(); }}>
+          <span className="truncate">{t('usage.activity.overviewScope', { sources: agentScope })}</span> ×
+        </Button> : <Select aria-label="Agent" selectionMode="multiple" value={sources.length ? sources : ['all']} onChange={keys => {
           const next = Array.isArray(keys) ? keys.map(String) : keys == null ? [] : [String(keys)];
           onChange({ sources: next.includes('all') && sources.length ? [] : next.filter(value => value !== 'all') });
         }} variant="secondary" className="min-w-0 max-w-52">
           <Label className="sr-only">Agent</Label>
-          <Select.Trigger ref={sourceTrigger} className="!h-8 !min-h-8 !w-fit max-w-full !items-center !py-0 !text-xs"><Select.Value className="min-w-0 truncate !text-xs !leading-4">{sources.length === 0 ? t('usage.filter.allAgents') : sources.length > 1 ? t('usage.filter.selectedAgents', { count: sources.length }) : <span className="flex min-w-0 items-center gap-1.5"><ProviderIcon provider={sources[0]} size={18} /><span className="truncate">{sourceLabel(sources[0])}</span></span>}</Select.Value><Select.Indicator /></Select.Trigger>
+          <Select.Trigger ref={sourceTrigger} className="!h-8 !min-h-8 !w-fit max-w-full !items-center !py-0 !text-xs"><Select.Value className="min-w-0 truncate !text-xs !leading-4">{sources.length === 0 ? agentScope : sources.length > 1 ? t('usage.filter.selectedAgents', { count: sources.length }) : <span className="flex min-w-0 items-center gap-1.5"><ProviderIcon provider={sources[0]} size={18} /><span className="truncate">{sourceLabel(sources[0])}</span></span>}</Select.Value><Select.Indicator /></Select.Trigger>
           <FilterSelectPopover className="w-64 max-w-[calc(100vw-2rem)]"><ListBox aria-label="Agent" selectionMode="multiple">
-            <ListBox.Item id="all" textValue={t('usage.filter.allAgents')} className="text-xs">{t('usage.filter.allAgents')}<ListBox.ItemIndicator /></ListBox.Item>
+            <ListBox.Item id="all" textValue={agentScope} className="text-xs">{agentScope}<ListBox.ItemIndicator /></ListBox.Item>
             {facets.sources.map(({ value, count }) => <ListBox.Item id={value} key={value} textValue={sourceLabel(value)} className="gap-2 pe-8! text-xs"><span className="flex size-6 shrink-0 items-center justify-center"><ProviderIcon provider={value} size={18} /></span><span className="min-w-0 flex-1 truncate" title={sourceLabel(value)}>{sourceLabel(value)}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{t('usage.activity.sessionCount', { count })}</span><ListBox.ItemIndicator /></ListBox.Item>)}
           </ListBox></FilterSelectPopover>
-        </Select>
+        </Select>}
         <Autocomplete aria-label={t('usage.explorer.project')} selectionMode="single" value={project ? `project:${project}` : 'all'} onChange={key => { if (typeof key === 'string') onChange({ project: key === 'all' ? '' : key.slice('project:'.length) }); }} variant="secondary" className="min-w-0 max-w-56">
           <Label className="sr-only">{t('usage.explorer.project')}</Label>
           <Autocomplete.Trigger ref={projectTrigger} className="!h-8 !min-h-8 !w-fit max-w-full !items-center !py-0 !text-xs [&>button]:absolute [&>button]:inset-0 [&>button]:w-full [&>button]:rounded-[inherit]"><Autocomplete.Value className="truncate !text-xs !leading-4">{() => <span title={project || undefined}>{project ? sessionProjectDisplay(project) : t('usage.explorer.allProjects')}</span>}</Autocomplete.Value><Autocomplete.Indicator /></Autocomplete.Trigger>
@@ -269,21 +276,21 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
             {project && <Button slot={null} size="sm" variant="tertiary" className="mt-1 w-full shrink-0 !text-xs" onPress={() => onChange({ project: '' })}>{t('usage.activity.clearProject')}</Button>}
           </FilterAutocompletePopover>
         </Autocomplete>
-        <Select aria-label={t('usage.common.model')} value={value.model??'all'} onChange={key=>onChange({model:key==='all'?undefined:String(key)})} variant="secondary" className="min-w-0 max-w-60"><Label className="sr-only">{t('usage.common.model')}</Label><Select.Trigger className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="truncate !text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox><ListBox.Item id="all" textValue={t('usage.insights.modelAll')}>{t('usage.insights.modelAll')}<ListBox.ItemIndicator/></ListBox.Item>{models.map(model=><ListBox.Item key={model} id={model} textValue={model}><span className="truncate" title={model}>{model}</span><ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
+        <Select aria-label={t('usage.common.model')} value={value.model??'all'} onChange={key=>onChange({model:key==='all'?undefined:String(key)})} variant="secondary" className="min-w-0 max-w-60"><Label className="sr-only">{t('usage.common.model')}</Label><Select.Trigger ref={modelTrigger} className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="truncate !text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox><ListBox.Item id="all" textValue={t('usage.insights.modelAll')}>{t('usage.insights.modelAll')}<ListBox.ItemIndicator/></ListBox.Item>{models.map(model=><ListBox.Item key={model} id={model} textValue={model}><span className="truncate" title={model}>{model}</span><ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
       </div>
       <div role="group" aria-label={t('usage.activity.viewOptions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <Select aria-label={t('usage.insights.groupLabel')} value={value.groupBy??'none'} onChange={key=>onChange({groupBy:key as 'none'|'date'|'project'})} variant="secondary" className="max-w-44"><Label className="sr-only">{t('usage.insights.groupLabel')}</Label><Select.Trigger className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="!text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox>{(['none','date','project'] as const).map(mode=><ListBox.Item key={mode} id={mode} textValue={t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}>{t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}<ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
         <SessionSortControl sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} onChange={onChange} />
       </div>
       <div role="group" aria-label={t('usage.activity.listActions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 border-l border-separator pl-3">
-        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
+        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading || exportDisabled || searchQuery !== query}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
       </div>
       </div>
       {hasFilters && <div role="group" aria-label={t('usage.activity.selectedFilters')} className="panel-arrival flex min-w-0 flex-wrap items-center gap-1">
         {query.trim() && <SessionFilterChip label={t('usage.activity.searchFilter', { query: query.trim() })} buttonProps={searchClearPress} onRemove={() => { clearSearch(); searchInput.current?.focus(); }} />}
         {sources.map(source => <SessionFilterChip key={source} label={`Agent: ${sourceLabel(source)}`} onRemove={() => { onChange({ sources: sources.filter(value => value !== source) }); sourceTrigger.current?.focus(); }} />)}
         {project && <SessionFilterChip label={`${t('usage.explorer.project')}: ${project}`} onRemove={() => { onChange({ project: '' }); projectTrigger.current?.querySelector<HTMLButtonElement>('button')?.focus(); }} />}
-        {value.model&&<SessionFilterChip label={value.model} onRemove={()=>onChange({model:undefined})}/>}
+        {value.model&&<SessionFilterChip label={value.model} onRemove={() => { onChange({ model: undefined }); modelTrigger.current?.focus(); }}/>}
         <Button {...searchClearPress} variant="tertiary" size="sm" className="pressable-control !h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { cancelSearchTimer(); clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; submittedSearch.current = ''; setSearchQuery(''); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
       </div>}
       <div ref={resultTop} className="min-w-0 scroll-mt-4">
@@ -295,7 +302,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, o
         </p>
       </div>
       {exportError && <p role="status" className="text-xs text-warning">{t('usage.activity.exportFailed')}</p>}
-      {filtered.length ? groups.map(group=><section key={group.label}>{group.label&&<h2 className="my-3 break-words text-sm font-medium">{group.label}</h2>}<SessionRows rows={group.sessions} availableSessions={availableSessions} childrenByParent={threads.children} showTokenShare={Boolean(usage)} range={range} sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} /></section>) : <p className="py-8 text-center text-sm text-muted">{t('usage.activity.noMatches')}</p>}
+      {filtered.length ? groups.map(group=><section inert={applied !== value} key={group.label}>{group.label&&<h2 className="my-3 break-words text-sm font-medium">{group.label}</h2>}<SessionRows rows={group.sessions} availableSessions={availableSessions} childrenByParent={threads.children} showTokenShare={Boolean(usage)} range={range} sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} /></section>) : <p className="py-8 text-center text-sm text-muted">{t('usage.activity.noMatches')}</p>}
     </div>
     <SessionPagination page={result.page} pages={result.pages} pageSize={value.pageSize} totalRoots={totalRoots} loading={loading} onChange={onChange} />
   </section>;
@@ -403,13 +410,13 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
     <div data-session-open-row={open} className={`relative grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)] items-start rounded-lg @3xl/session-list:grid-cols-[3rem_minmax(0,1fr)] ${open ? 'bg-accent/5' : ''}`}>
       {open && <span data-session-expanded-mark aria-hidden className="pointer-events-none absolute inset-y-1 left-[calc(var(--session-depth)*var(--session-step))] w-0.5 rounded-full bg-accent" />}
       {children.length ? <Button data-session-disclosure size="sm" variant="ghost" className={`pressable-control relative z-10 translate-x-[calc(var(--session-depth)*var(--session-step))] ${identity.shortId ? 'mt-2' : 'mt-1.5'} !h-8 !min-h-8 !w-full !min-w-0 !px-0 !text-xs tabular-nums @3xl/session-list:mt-2 ${open ? 'text-accent' : 'text-muted'}`} aria-expanded={open} aria-controls={childrenId} aria-label={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${title} · ${children.length}`} onPress={() => setOpen(!open)}><span className="flex items-center gap-0.5" title={`${t(open ? 'usage.insights.collapse' : 'usage.insights.expand')} · ${children.length}`}><ChevronRight className={`chevron-indicator size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span>{children.length}</span></span></Button> : <span aria-hidden />}
-      <button type="button" data-session-trigger aria-haspopup="dialog" onClick={onOpen} className={`grid min-h-12 w-full cursor-pointer rounded-lg py-1.5 text-left outline-offset-2 transition-colors duration-[var(--motion-press)] motion-reduce:transition-none ${depth >= 2 ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_auto]'} ${open ? 'hover:bg-accent/10' : 'hover:bg-surface-secondary/60'} focus-visible:outline-2 focus-visible:outline-accent ${sessionColumns}`}>
+      <button type="button" data-session-trigger aria-haspopup="dialog" onClick={onOpen} className={`grid min-h-12 w-full cursor-pointer rounded-lg py-1.5 text-left outline-offset-2 transition-colors duration-[var(--motion-press)] motion-reduce:transition-none grid-cols-1 ${depth < 2 ? '@lg/session-list:grid-cols-[minmax(0,1fr)_auto]' : ''} ${open ? 'hover:bg-accent/10' : 'hover:bg-surface-secondary/60'} focus-visible:outline-2 focus-visible:outline-accent ${sessionColumns}`}>
         <div className={`${sessionIdentityColumns} ${showMetricHeaders ? sessionDurationIdentityColumns : sessionPreviewIdentityColumns}`}>
-            <div data-session-name className={`flex min-w-0 items-center gap-2 pl-[calc(var(--session-depth)*var(--session-step))] ${children.length ? 'min-h-8' : ''} @3xl/session-list:min-h-0 @3xl/session-list:gap-2.5`}>
-              <ProviderIcon provider={row.source} size={20} />
+            <div data-session-name className={`flex min-w-0 items-center gap-2 @max-lg/session-list:items-start pl-[calc(var(--session-depth)*var(--session-step))] ${children.length ? 'min-h-8' : ''} @3xl/session-list:min-h-0 @3xl/session-list:gap-2.5`}>
+              <span className={children.length ? `${identity.shortId ? 'mt-2' : 'mt-1.5'} @lg/session-list:mt-0` : ''}><ProviderIcon provider={row.source} size={20} /></span>
               <div className="relative min-w-0 flex-1 overflow-hidden" title={`${title}${identity.role ? ` · ${t('usage.detail.agentRole')}: ${identity.role}` : ''} · ${sourceLabel(row.source)} · ${row.sessionId}`}>
                 <div className="flex min-w-0 items-baseline gap-2">
-                  <span data-session-title title={`${identity.name}${identity.role ? ` · ${t('usage.detail.agentRole')}: ${identity.role}` : ''}`} className={`min-w-0 truncate text-sm font-medium ${open ? 'text-accent' : ''}`}>{identity.name}</span>
+                  <span data-session-title title={`${identity.name}${identity.role ? ` · ${t('usage.detail.agentRole')}: ${identity.role}` : ''}`} className={`min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-sm font-medium @lg/session-list:line-clamp-none @lg/session-list:truncate ${open ? 'text-accent' : ''}`}>{identity.name}</span>
                   {identity.role && <><span className="sr-only">{t('usage.detail.agentRole')}: {identity.role}</span><span data-session-role aria-hidden className="hidden min-w-0 max-w-[55%] truncate text-xs text-foreground/70 @3xl/session-list:inline" title={`${t('usage.detail.agentRole')}: ${identity.role}`}>{t('usage.detail.agentRole')}: {identity.role}</span></>}
                 </div>
                 {identity.shortId && <p className="relative flex min-w-0 items-baseline gap-1 text-xs leading-4 text-foreground/70"><span className="sr-only">ID</span><span aria-hidden className="hidden shrink-0 text-muted @3xl/session-list:inline">ID</span><span data-session-short-id className="min-w-0 truncate font-mono" title={row.sessionId}>{identity.shortId}</span></p>}
@@ -425,7 +432,7 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
               {row.taskSeconds != null && Number.isFinite(row.taskSeconds) && (row.taskTimingKind === 'estimated' || row.taskTimingKind === 'mixed') ? '≈ ' : ''}{formatSessionDuration(row.taskSeconds ?? null)}
             </p>}
         </div>
-        <div className={`${depth >= 2 ? 'flex flex-wrap items-baseline justify-between gap-x-3 pl-[calc(var(--session-depth)*var(--session-step))] @3xl/session-list:pl-0' : ''} min-w-0 text-right text-sm tabular-nums @3xl/session-list:grid @3xl/session-list:grid-cols-[minmax(7.5rem,1.2fr)_minmax(6.5rem,1fr)] @3xl/session-list:items-center @3xl/session-list:gap-x-4`}>
+        <div className={`flex flex-wrap items-baseline justify-between gap-x-3 pl-[calc(var(--session-depth)*var(--session-step))] @3xl/session-list:pl-0 ${depth < 2 ? '@lg/session-list:block' : ''} min-w-0 text-right text-sm tabular-nums @3xl/session-list:grid @3xl/session-list:grid-cols-[minmax(7.5rem,1.2fr)_minmax(6.5rem,1fr)] @3xl/session-list:items-center @3xl/session-list:gap-x-4`}>
           <p data-session-tokens className="whitespace-nowrap font-medium">{row.tokens === null ? t('usage.activity.usageNotRecorded') : <>{formatSessionTokens(row.tokens)}<span className={showMetricHeaders ? '@3xl/session-list:sr-only' : undefined}> Token</span></>}</p>
           <div data-session-cost className="whitespace-nowrap font-medium"><Tooltip delay={200}>
             <Tooltip.Trigger<'span'> render={props => <span {...props} />} className="cursor-help rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">{row.costUsd === null ? t('usage.activity.amountUnknown') : formatSessionUsd(row.costUsd, locale)}</Tooltip.Trigger>

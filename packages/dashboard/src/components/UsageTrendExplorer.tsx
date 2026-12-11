@@ -208,7 +208,7 @@ function TrendChartBody({ variant, data, error, singleDay, ticks, metric, groupi
                 const payload = (item as { payload?: Record<string, string | number | boolean> } | undefined)?.payload;
                 const isUnknown = key === 'cost' ? Boolean(payload?.costUnknown) : Boolean(payload?.[`${key}_unknown`]);
                 if (isUnknown) return [t('usage.common.unknown'), label];
-                return [formatUsd(Number(value)), label];
+                return [formatUsd(Number(value), undefined, { lowerBound: Boolean(payload?.[`${key}_partial`]) }), label];
               }
               return [formatTokens(Number(value)), label];
             }} contentStyle={{ background: 'var(--overlay)', color: 'var(--overlay-foreground)', borderRadius: 10, border: 0 }} />
@@ -275,16 +275,19 @@ function projectChart(data: UsageTrend, metric: 'tokens' | 'cost', detail: boole
       otherTokens: point.cacheWriteTokens + point.reasoningTokens,
       cost: point.knownCostUsd,
       costUnknown: isUnknownValue(point),
+      cost_partial: point.unpricedTokens > 0,
     };
     modelNames.forEach((model, i) => {
       const mVal = point.models[model];
       values[`m${i}`] = mVal?.knownCostUsd ?? 0;
+      if (mVal?.unpricedTokens) values[`m${i}_partial`] = true;
       if (isUnknownValue(mVal)) values[`m${i}_unknown`] = true;
     });
     const otherModels = Object.entries(point.models).filter(([model]) => !modelNames.includes(model));
     values.other = otherModels.reduce((sum, [, value]) => sum + value.knownCostUsd, 0);
     const otherTokens = otherModels.reduce((sum, [, value]) => sum + value.tokens, 0);
     const otherUnpriced = otherModels.reduce((sum, [, value]) => sum + value.unpricedTokens, 0);
+    if (otherUnpriced > 0) values.other_partial = true;
     if (otherTokens > 0 && otherUnpriced >= otherTokens && values.other === 0) values.other_unknown = true;
     return values;
   });

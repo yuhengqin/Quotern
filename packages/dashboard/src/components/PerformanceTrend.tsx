@@ -10,7 +10,7 @@ export function PerformanceTrend({ report, kind, compare = false }: { report: Pe
   const samples = kind === 'latency' ? 'ttftSampleCount' : 'speedSampleCount';
   const number = (value: number) => new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 }).format(value);
   const colors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
-  const series: Array<{ key: string; label: string; color: string; trend: PerformanceReport['trend']; metric: 'ttftP50Ms' | 'ttftP95Ms' | 'tokensPerSecond' }> = compare ? (report.comparison ?? []).map((row, i) => ({ key: `series${i}`, label: row.model, color: colors[i]!, trend: row.trend, metric }))
+  const series: Array<{ key: string; label: string; color: string; trend: PerformanceReport['trend']; metric: 'ttftP50Ms' | 'ttftP95Ms' | 'tokensPerSecond' }> = compare ? (report.comparison ?? []).map((row, i) => ({ key: `series${i}`, label: row.trend.some(day => day[samples] > 0) ? row.model : row.model + ' · ' + t('insights.noMetric'), color: colors[i]!, trend: row.trend, metric }))
     : kind === 'latency' ? [
       { key: 'series0', label: t('insights.ttft50'), color: 'var(--accent)', trend: report.trend, metric: 'ttftP50Ms' as const },
       { key: 'series1', label: t('insights.ttft95'), color: 'var(--warning)', trend: report.trend, metric: 'ttftP95Ms' as const },

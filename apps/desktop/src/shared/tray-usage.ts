@@ -1,3 +1,6 @@
+import type { SupportedLocale } from 'quotern-i18n';
+import { formatTokenCount, formatUsd, type TokenUnitMode } from 'quotern-i18n/usage-numbers';
+
 export const TRAY_USAGE_GET_CHANNEL = 'tray-usage:get';
 export const TRAY_USAGE_SET_CHANNEL = 'tray-usage:set';
 export const TRAY_USAGE_CHANGED_CHANNEL = 'tray-usage:changed';
@@ -13,34 +16,14 @@ export function isTrayUsageMode(value: unknown): value is TrayUsageMode {
   return value === 'both' || value === 'tokens' || value === 'cost' || value === 'quota';
 }
 
-export function formatCompactTokens(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return '0';
-  if (tokens >= 1_000_000_000) {
-    const v = (tokens / 1_000_000_000).toFixed(1).replace(/\.0$/, '');
-    return `${v}B`;
-  }
-  if (tokens >= 1_000_000) {
-    const v = (tokens / 1_000_000).toFixed(1).replace(/\.0$/, '');
-    return `${v}M`;
-  }
-  if (tokens >= 1_000) {
-    const v = (tokens / 1_000).toFixed(1).replace(/\.0$/, '');
-    return `${v}K`;
-  }
-  return Math.round(tokens).toString();
-}
-
 export function formatTrayUsage(summary: {
   todayCostUsd?: number | null;
   todayTokens?: number | null;
-}, mode: Exclude<TrayUsageMode, 'quota'> = DEFAULT_TRAY_USAGE_MODE): string {
-  const cost = Number(summary.todayCostUsd);
-  const tokens = Number(summary.todayTokens);
-  // 菜单栏同时展示今日 Token 和费用，零费用模型也保留金额信息。
-  const tokenText = `${formatCompactTokens(tokens)} Token`;
-  const costText = Number.isFinite(cost) && cost > 0
-    ? cost < 0.01 ? '<$0.01' : `$${cost.toFixed(2)}`
-    : '$0.00';
+}, mode: Exclude<TrayUsageMode, 'quota'> = DEFAULT_TRAY_USAGE_MODE, unit: TokenUnitMode = 'localized', locale: SupportedLocale = 'en'): string {
+  const tokens = summary.todayTokens;
+  const tokenText = typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0
+    ? `${formatTokenCount(tokens, unit, locale)} Token` : '—';
+  const costText = formatUsd(summary.todayCostUsd, locale);
   if (mode === 'tokens') return tokenText;
   if (mode === 'cost') return costText;
   return `${tokenText} · ${costText}`;

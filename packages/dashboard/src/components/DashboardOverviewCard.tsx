@@ -79,14 +79,17 @@ export function DashboardOverviewCard({
     ? cacheHitRateFromSummary(summary)
     : null;
   const reserveCaption = showLocalMetrics;
+  const partialCost = Boolean(costReport && costReport.summary.costExplanation.unpricedTokens > 0
+    && costReport.summary.costExplanation.unpricedTokens < costReport.summary.tokens);
+  const costFormat = (value: number) => formatUsd(value, locale, { lowerBound: partialCost });
   const showCostTrend = !showLocalMetrics || (costReport !== null && costReport.filters.sources.length === 0 && costReport.summary.costExplanation.unpricedTokens === 0);
   const metrics = [
     {
       id: 'cost',
-      label: t('usage.common.estimatedCost'),
+      label: t(partialCost ? 'usage.explorer.knownSubtotal' : 'usage.common.estimatedCost'),
       value: costReport?.summary.knownCostUsd ?? summary.totalCostUsd,
-      format: formatUsd,
-      exactFormat: formatUsd,
+      format: costFormat,
+      exactFormat: costFormat,
       caption:
         costReport && costReport.summary.costExplanation.unpricedTokens > 0
           ? t('usage.overview.unpriced')
@@ -150,9 +153,10 @@ export function DashboardOverviewCard({
           <Card
             className={cn(
               'min-w-0 overflow-hidden rounded-2xl p-3',
+              (metric.id === 'cost' || metric.id === 'total-tokens') && 'ring-1 ring-inset ring-accent/20',
               reserveCaption
-                ? 'min-h-40 sm:h-[6.25rem] sm:min-h-[6.25rem]'
-                : 'min-h-36 sm:h-[5.5rem] sm:min-h-[5.5rem]',
+                ? 'min-h-28 sm:min-h-[6.25rem]'
+                : 'min-h-24 sm:min-h-[5.5rem]',
             )}
             key={metric.id}
           >
@@ -196,7 +200,7 @@ export function DashboardOverviewCard({
                     </div>
                   ) : metric.id === 'cost' && costReport && costReport.summary.tokens > 0 && costReport.summary.costExplanation.unpricedTokens >= costReport.summary.tokens ? (
                     <div aria-label={t('usage.overview.costUnknown')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={t('usage.common.unknown')}>
-                      {t('usage.common.unknown')}
+                      —
                     </div>
                   ) : metric.id !== 'cost' && (filteredMetricsLoading || filteredMetricsError) && metric.value === 0 && !metric.caption ? (
                     <div aria-label={filteredMetricsLoading ? metric.label : `${metric.label} —`} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-muted">
@@ -215,7 +219,7 @@ export function DashboardOverviewCard({
                     </div>
                   )}
                   {reserveCaption ? (
-                    <p className="mt-0.5 h-4 truncate text-[10px] leading-4 text-muted tabular-nums">
+                    <p className="mt-0.5 min-h-4 text-[10px] leading-4 text-muted tabular-nums">
                       {metric.caption ?? '\u00a0'}
                     </p>
                   ) : null}
@@ -231,9 +235,9 @@ export function DashboardOverviewCard({
         ))}
       </div>
 
-      <DashboardSessionCards metrics={sessionMetrics} loading={sessionMetricsLoading} error={sessionMetricsError} />
-
       {belowMetrics}
+
+      <DashboardSessionCards metrics={sessionMetrics} loading={sessionMetricsLoading} error={sessionMetricsError} />
 
       <Card className="mt-4">
         <Card.Content>

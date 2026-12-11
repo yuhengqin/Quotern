@@ -171,11 +171,16 @@ async function main() {
   });
 
   const apiCalls = [];
+  let syncResult = 'ready';
   let failHourly = false;
   let failTrend = false;
   const handleApi = async (route, init) => {
     const pathname = new URL(route, 'http://localhost').pathname;
     apiCalls.push(pathname);
+    if (pathname === '/functions/tud-sync-status') {
+      if (syncResult === 'error') return { status: 500, body: { success: false, message: 'STATUS_FAILURE' } };
+      if (syncResult === 'never') return { status: 200, body: { success: true, data: { lastSyncAt: null } } };
+    }
     if (failHourly && pathname === '/functions/tud-usage-hourly') {
       return { status: 500, body: { success: false, message: 'HOURLY_ERROR', data: null } };
     }
@@ -265,6 +270,21 @@ async function main() {
   const tray = await connect(panel);
   await until(() => tray.evaluate('document.body.innerText.includes("总 Token")'), 'tray default rendered');
 
+  const footer = "document.querySelector('footer')";
+  const syncCheck = footer + ".querySelector('svg.text-success')";
+  await until(() => tray.evaluate(`Boolean(${syncCheck})`), 'successful sync has a checkmark');
+  syncResult = 'error';
+  await tray.evaluate("window.dispatchEvent(new Event('focus'))");
+  await until(() => tray.evaluate(`${footer}.innerText.includes('无法读取同步状态')`), 'failed sync status is explicit');
+  assert.equal(await tray.evaluate(`Boolean(${syncCheck})`), false);
+  assert.equal(await tray.evaluate(`${footer}.innerText.includes('最近同步') && !${footer}.innerText.includes('从未')`), true);
+  syncResult = 'never';
+  await tray.click(`[...${footer}.querySelectorAll('button')].find(el => el.innerText.includes('重试'))`);
+  await until(() => tray.evaluate(`${footer}.innerText.includes('从未') && !${syncCheck}`), 'never synced is distinct from failure and success');
+  syncResult = 'ready';
+  await tray.evaluate("window.dispatchEvent(new Event('focus'))");
+  await until(() => tray.evaluate(`Boolean(${syncCheck})`), 'sync status recovers on focus');
+
   // 3. Edit button has single keyboard focus stop & Enter toggles customization section
   panel.show();
   panel.focus();
@@ -301,8 +321,9 @@ async function main() {
   // 5. Today hourly HTTP 500 surfaces error instead of $0/0 cards alongside models
   failHourly = true;
   await tray.click('[...document.querySelectorAll("[role=tab]")].find(el => el.id === "today" || el.dataset.key === "today" || el.textContent.includes("今天"))');
-  await until(() => tray.evaluate('document.body.innerText.includes("HOURLY_ERROR")'), 'Today hourly error surfaces cleanly');
+  await until(() => tray.evaluate('document.body.innerText.includes("用量数据加载失败，请稍后重试。")'), 'Today hourly error surfaces cleanly');
   const todayErrorText = await tray.evaluate('document.body.innerText');
+  assert.equal(todayErrorText.includes('HOURLY_ERROR'), false, 'raw transport errors are not user-facing');
   assert.equal(todayErrorText.includes('模型分布'), false, 'metric/model panels must not split into 0s + model rows on hourly error');
   assert.equal(await tray.evaluate('Boolean(document.querySelector(\'[aria-label^="总 Token"]\'))'), false, 'metric cards must not render as 0 alongside hourly error');
   failHourly = false;
@@ -414,7 +435,7 @@ async function main() {
   await tray.click('[...document.querySelectorAll("[role=option]")].find(el => el.textContent.toLowerCase().includes("claude"))');
   await tray.key('Escape');
   await until(
-    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 $1 · 部分用量未计价"]\'))'),
+    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="已知小计 ≥ $1 · 部分用量未计价"]\'))'),
     'Tray filtered view marks partial unpriced cost alongside $1 subtotal',
   );
   assert.equal(
@@ -429,7 +450,7 @@ async function main() {
     'Tray cost chart displays partial unpriced footnote',
   );
 
-  // 10. Sub-cent ($0.001) + 12 unpriced tokens renders <$0.01 on BOTH main card and daily cost chart tooltip (never $0)
+  // 10. Sub-cent ($0.001) + 12 unpriced tokens renders > $0 on BOTH main card and daily cost chart tooltip (never $0)
   store.apply([
     { ...rows[0], input_tokens: 0, output_tokens: 0, total_tokens: 0, conversation_count: 0 },
     {
@@ -449,15 +470,15 @@ async function main() {
   await panel.loadURL(panel.webContents.getURL());
   await panel.webContents.insertCSS('*, *::before, *::after { animation-duration: 0s !important; transition: none !important; }');
   await until(
-    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="预估费用 <$0.01 · 部分用量未计价"]\'))'),
-    'Tray card displays <$0.01 with partial unpriced indicator',
+    () => tray.evaluate('Boolean(document.querySelector(\'[aria-label="已知小计 > $0 · 部分用量未计价"]\'))'),
+    'Tray card displays > $0 with partial unpriced indicator',
   );
   await tray.click('[...document.querySelectorAll(\'[role="tab"]\')].find(el => el.textContent.trim() === "费用")');
   await until(
     () => tray.evaluate('document.body.innerText.includes("部分用量未计价；费用显示已知小计") && Boolean(document.querySelector(".recharts-surface"))'),
     'Daily cost chart renders for $0.001 + unpriced day',
   );
-  // Move pointer across today's bar at the right edge of the 7D cost chart to verify tooltip shows <$0.01 rather than $0.
+  // Move pointer across today's bar at the right edge of the 7D cost chart to verify tooltip shows > $0 rather than $0.
   const chartBox = await tray.evaluate(`(() => {
     const svg = document.querySelector('.recharts-wrapper svg.recharts-surface');
     if (!svg) return null;
@@ -475,13 +496,13 @@ async function main() {
     });
     await wait(80);
     const tipText = await tray.evaluate('document.querySelector(".recharts-tooltip-wrapper")?.innerText ?? ""');
-    if (tipText.includes('<$0.01')) {
-      assert.equal(/(^|\s)\$0(\s|$)/.test(tipText), false, `tooltip must never show $0 for $0.001: ${tipText}`);
+    if (tipText.includes('> $0')) {
+      assert.equal(/(^|\s)\$0(\s|$)/.test(tipText.replaceAll('> $0', '')), false, `tooltip must never show $0 for $0.001: ${tipText}`);
       sawSubCentTooltip = true;
       break;
     }
   }
-  assert.ok(sawSubCentTooltip, 'hovering today point on daily cost chart must display <$0.01 in tooltip');
+  assert.ok(sawSubCentTooltip, 'hovering today point on daily cost chart must display > $0 in tooltip');
 
   console.log('Tray & Dashboard UI regressions verified: CLI GrokBot card, CLI exact-trend 500 dashes, zero-fetch hidden modules, single-focus Edit button, exact 7D $1 filtering, Today hourly error propagation, hidden-subscriptions quota navigation, Tray unknown cost, Tray partial-unpriced cost, and $0.001 chart tooltip.');
   for (const client of clients) assert.deepEqual(client.errors, []);

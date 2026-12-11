@@ -79,9 +79,10 @@ export function AchievementsPage() {
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-sm">
             <h2 id={shelfHeadingId} className="text-2xl font-semibold tracking-tight">{t('achievement.page.shelfAria')}</h2>
-            <p className="mt-2 text-sm text-violet-100/80">{t('achievement.page.badgeCount', { count: snapshot.earned.length })}</p>
+            <p className="mt-2 text-sm text-violet-100/80">{t('achievement.page.shelfProgress', { earned: snapshot.earned.length, displayed: shelf.length, total: SHELF_CAPACITY })}</p>
             <div className="mt-5 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" isDisabled={readOnly} className="pressable-control border border-white/20 bg-white/10 text-white hover:bg-white/20" aria-pressed={editing} onPress={() => setEditing(value => !value)}>{editing ? <Check size={14}/> : <Plus size={14}/>} {t(editing ? 'achievement.page.editDone' : 'achievement.page.editShelf')}</Button>
+              {!readOnly && !editing && !shelf.length && snapshot.earned.length > 0 && <Button size="sm" className="pressable-control bg-violet-200 text-violet-950" isDisabled={busy} onPress={() => void updatePreferences({ showcaseIds: recommendShowcase(snapshot) }).catch(() => undefined)}><Sparkles size={13}/>{t('achievement.page.useSuggested')}</Button>}
               <Button size="sm" className="pressable-control bg-violet-200 text-violet-950" isDisabled={shelf.length === 0} onPress={() => share({ kind: 'showcase' })}><Share2 size={14}/>{t('achievement.page.shareShelf')}</Button>
             </div>
           </div>
@@ -114,10 +115,10 @@ export function AchievementsPage() {
 
       {snapshot.earned.length > 0 && <section aria-label={t('achievement.page.recent')} className="my-7">
         <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">{t('achievement.page.recent')}</h2></div>
-        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-3 min-[370px]:grid-cols-2 lg:grid-cols-4">
           {snapshot.earned.slice(0, 4).map(item => <li key={item.id}><button type="button" className="pressable-control flex h-full w-full items-center gap-2 rounded-2xl border border-border bg-surface px-2 py-3 text-left transition-colors hover:border-accent/40" aria-label={t('achievement.page.viewBadge', { name: achievementDisplayName(item, true, locale) })} onClick={() => openDetails(item.id)}>
-            <BadgeArtwork family={item.family} tier={item.tier} size={66} className="badge-unlock-arrival shrink-0"/>
-            <span className="min-w-0"><span className="block break-words text-xs font-semibold">{achievementDisplayName(item, true, locale)}</span><span className="mt-1 block text-[11px] text-muted">{item.achievedOn ? formatAchievementDate(item.achievedOn, locale) : t('achievement.page.earned')}</span>{snapshot.unreadIds.includes(item.id) && <span className="mt-1 block text-[9px] font-semibold tracking-wider text-accent">{t('achievement.page.new')}</span>}</span>
+            <BadgeArtwork family={item.family} tier={item.tier} size={66} className="badge-unlock-arrival shrink-0 max-sm:size-12"/>
+            <span className="min-w-0"><span className="block break-words text-xs font-semibold">{achievementDisplayName(item, true, locale)}</span><span className="mt-1 block text-[11px] text-muted">{item.achievedOn ? <time className="whitespace-nowrap" dateTime={item.achievedOn} title={formatAchievementDate(item.achievedOn, locale)}>{item.achievedOn}</time> : t('achievement.page.earned')}</span>{snapshot.unreadIds.includes(item.id) && <span className="mt-1 block text-[9px] font-semibold tracking-wider text-accent">{t('achievement.page.new')}</span>}</span>
           </button></li>)}
         </ul>
       </section>}

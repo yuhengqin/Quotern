@@ -8,9 +8,10 @@ import { formatTokens, formatUsd } from '../lib/format';
 import { SHARE_CARD_FONT_FAMILY, SHARE_CARD_MONO_FONT_FAMILY } from '../lib/share-card-image';
 import { sourceLabel } from '../lib/tokens';
 import { ProviderIcon } from './ProviderIcon';
-import { DEFAULT_SHARE_ASPECT, shareCostState, type ShareAspect, type ShareCostEvidence } from '../lib/share-presentation';
+import { DEFAULT_SHARE_ASPECT, shareCostState, shareSparkline, type ShareAspect, type ShareCostEvidence } from '../lib/share-presentation';
 
 export interface SharePosterDetails {
+  trend?: import('quotern-core/dashboard-trend').UsageMetricTrendValues;
   models: { model: string; tokens: number }[];
   sources?: string[];
 }
@@ -46,16 +47,7 @@ const SHARE_POSTER_PALETTES = {
 } as const;
 export type ShareCardTheme = keyof typeof SHARE_POSTER_PALETTES;
 
-const METRIC_SPARKLINE_PATHS = [
-  'M0 42 C16 40 20 23 36 27 S58 38 72 20 S98 9 120 14',
-  'M0 36 C14 29 24 34 38 23 S61 14 76 22 S101 15 120 7',
-  'M0 39 C12 34 26 36 40 30 S61 9 76 17 S99 31 120 18',
-  'M0 43 C17 42 23 25 39 29 S62 37 78 23 S105 19 120 8',
-] as const;
-
-/** Decorative background curves retained from the original share cards. */
-function MetricSparklineBackground({ color, index }: { color: string; index: number }) {
-  const path = METRIC_SPARKLINE_PATHS[index] ?? METRIC_SPARKLINE_PATHS[0];
+function MetricSparklineBackground({ color, path }: { color: string; path: string }) {
   return (
     <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 120 52" style={{ position: 'absolute', left: 0, bottom: 0, width: '100%', height: 44, pointerEvents: 'none' }}>
       <path d={`${path} L120 52 L0 52 Z`} fill={color} fillOpacity="0.06" />
@@ -101,10 +93,10 @@ export function ShareCardArtwork({
   const models = [...modelTotals].filter(([, tokens]) => tokens > 0).sort((a, b) => b[1] - a[1]);
   const modelTotal = models.reduce((sum, [, tokens]) => sum + tokens, 0);
   const metrics = [
-    { label: cost.kind === 'partial' ? text('island.share.partialCost') : text('share.poster.estimatedCost'), value: cost.value === null ? '—' : formatUsd(cost.value) },
-    { label: text('share.poster.totalTokens'), value: summary ? formatTokens(summary.totalTokens) : '—' },
-    { label: text('share.poster.inputTokens'), value: summary ? formatTokens(summary.inputTokens) : '—' },
-    { label: text('share.poster.outputTokens'), value: summary ? formatTokens(summary.outputTokens) : '—' },
+    { label: cost.kind === 'partial' ? text('island.share.partialCost') : text('share.poster.estimatedCost'), value: formatUsd(cost.value, locale, { lowerBound: cost.kind === 'partial' }), path: cost.kind === 'complete' && shareSparkline(details?.trend?.costUsd, cost.value) },
+    { label: text('share.poster.totalTokens'), value: summary ? formatTokens(summary.totalTokens, undefined, locale) : '—', path: shareSparkline(details?.trend?.totalTokens, summary?.totalTokens ?? null) },
+    { label: text('share.poster.inputTokens'), value: summary ? formatTokens(summary.inputTokens, undefined, locale) : '—', path: shareSparkline(details?.trend?.inputTokens, summary?.inputTokens ?? null) },
+    { label: text('share.poster.outputTokens'), value: summary ? formatTokens(summary.outputTokens, undefined, locale) : '—', path: shareSparkline(details?.trend?.outputTokens, summary?.outputTokens ?? null) },
   ];
   const surface: CSSProperties = {
     position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', height: '100%',
@@ -150,7 +142,7 @@ export function ShareCardArtwork({
           const valueColor = index === 0 ? palette.cost : palette.foreground;
           return (
             <div key={metric.label} style={{ position: 'relative', isolation: 'isolate', overflow: 'hidden', minWidth: 0, padding: 8, border: `1px solid ${rule}`, borderRadius: 10, background: palette.metricBackground }}>
-              <MetricSparklineBackground color={valueColor} index={index} />
+              {metric.path && <MetricSparklineBackground color={valueColor} path={metric.path} />}
               <dt style={{ position: 'relative', zIndex: 1, fontSize: 10, lineHeight: 1.4, color: palette.muted }}>{metric.label}</dt>
               <dd style={{ position: 'relative', zIndex: 1, margin: '6px 0 0', fontFamily: SHARE_CARD_MONO_FONT_FAMILY, fontSize: 18, lineHeight: 4 / 3, fontWeight: 700, color: valueColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{metric.value}</dd>
             </div>
@@ -158,13 +150,13 @@ export function ShareCardArtwork({
         })}
       </dl>
       <section style={{ marginTop: square ? 8 : customName ? 10 : 24 }} aria-label={text('share.poster.modelRanking')}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, paddingBottom: 6, borderBottom: `1px solid ${rule}` }}><span>{text('share.poster.modelList')}</span><span>TOP 03</span></div>
+        {models.length > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, paddingBottom: 6, borderBottom: `1px solid ${rule}` }}><span>{text('share.poster.modelList')}</span><span>TOP {String(Math.min(3, models.length)).padStart(2, '0')}</span></div>}
         {models.slice(0, 3).map(([model, tokens], index) => (
           <div key={model} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: square ? '3px 0' : '6px 0', borderBottom: `1px solid ${rule}`, fontSize: 10, lineHeight: 1.5 }}>
             <span style={{ color: palette.rankAccent, fontFamily: SERIF, fontStyle: 'italic' }}>{String(index + 1).padStart(2, '0')}</span>
             <span style={{ flex: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{model}</span>
             <span style={{ fontFamily: SHARE_CARD_MONO_FONT_FAMILY }}>{formatTokens(tokens)}</span>
-            <span style={{ fontSize: 8, opacity: 0.75 }}>{Math.round(tokens / modelTotal * 100)}%</span>
+            <span style={{ fontSize: 8, opacity: 0.75 }}>{tokens / modelTotal < 0.01 ? '<1%' : Math.round(tokens / modelTotal * 100) + '%'}</span>
           </div>
         ))}
         {!models.length && <p style={{ fontSize: 10, opacity: 0.75 }}>{text('share.poster.noModels')}</p>}

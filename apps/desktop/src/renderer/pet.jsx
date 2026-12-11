@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { formatTokens, formatUsd } from "../../../../packages/dashboard/src/lib/format";
+import { useTokenUnitMode } from "../../../../packages/dashboard/src/hooks/useTokenUnitMode";
 import {
   buildQuipPool,
   buildPetLimitSummaries,
-  formatCompactTokens as formatTokens,
   getPetLimitDisplay,
   formatPetLimitSummary,
   normalizePetLocale,
@@ -109,21 +110,8 @@ function readPetConnected() {
   return window.__ttPetConnected !== false;
 }
 
-function readPetCurrency() {
-  const c = typeof window !== "undefined" ? window.__ttPetCurrency : null;
-  const rate = Number(c?.rate);
-  return {
-    symbol: c?.symbol || "$",
-    rate: Number.isFinite(rate) && rate > 0 ? rate : 1,
-  };
-}
-
 function readPetLocale() {
   return normalizePetLocale(typeof window !== "undefined" ? window.__ttPetLocale : null);
-}
-
-function readPetUnitSystem() {
-  return typeof window !== "undefined" && window.__ttPetTokenUnitSystem === "chinese" ? "chinese" : "western";
 }
 
 function readPetCharacter() {
@@ -516,9 +504,8 @@ function Pet() {
   const [today, setToday] = useState(readPetUsage);
   const [limitSummaries, setLimitSummaries] = useState(readPetLimitSummaries);
   const [connected, setConnected] = useState(readPetConnected);
-  const [currency, setCurrency] = useState(readPetCurrency);
   const [locale, setLocale] = useState(readPetLocale);
-  const [unitSystem, setUnitSystem] = useState(readPetUnitSystem);
+  const [unitSystem] = useTokenUnitMode();
   const [character, setCharacter] = useState(readPetCharacter);
   const [botColor, setBotColor] = useState(readPetBotColor);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -616,22 +603,9 @@ function Pet() {
     return () => window.removeEventListener("pet:connected", update);
   }, []);
 
-  // Currency + locale pushed by the main process.
-  useEffect(() => {
-    const update = () => setCurrency(readPetCurrency());
-    update();
-    window.addEventListener("pet:currency", update);
-    return () => window.removeEventListener("pet:currency", update);
-  }, []);
+  // Locale pushed by the main process.
   useEffect(() => {
     const update = () => setLocale(readPetLocale());
-    update();
-    window.addEventListener("pet:locale", update);
-    return () => window.removeEventListener("pet:locale", update);
-  }, []);
-  useEffect(() => {
-    // PushContext dispatches pet:locale on every push, so it also carries unit changes.
-    const update = () => setUnitSystem(readPetUnitSystem());
     update();
     window.addEventListener("pet:locale", update);
     return () => window.removeEventListener("pet:locale", update);
@@ -820,13 +794,13 @@ function Pet() {
     // tokens/cost, 7d/30d rolling, streak, top model, conversations — with personality
     // lines as a natural minority.
     const s = readPetStats();
-    const costValue = s.todayCostUsd * currency.rate;
+    const costValue = s.todayCostUsd;
     const pool = buildQuipPool(locale, {
       ...s,
       tokens: s.todayTokens,
-      tokensText: formatTokens(s.todayTokens, { unitSystem }),
+      tokensText: formatTokens(s.todayTokens, unitSystem, locale),
       unitSystem,
-      costText: `${currency.symbol}${costValue.toFixed(2)}`,
+      costText: formatUsd(costValue, locale),
       costValue,
       limitText: formatPetLimitSummary(locale, limitSummaries[0] || null),
       isSyncing,
@@ -838,7 +812,7 @@ function Pet() {
       setTapState(null);
       setSpeech(null);
     }, TAP_HOLD_MS);
-  }, [locale, unitSystem, currency.symbol, currency.rate, isSyncing, limitSummaries]);
+  }, [locale, unitSystem, isSyncing, limitSummaries]);
 
   // Distinguish a tap from a drag before asking the main process to move the window.
   const onMouseDown = useCallback((e) => {
@@ -906,7 +880,7 @@ function Pet() {
     };
   }).filter(Boolean);
   const tokenUsageText = today.tokens > 0
-    ? `${L.today} ${formatTokens(today.tokens, { unitSystem })} · ${currency.symbol}${(today.costUsd * currency.rate).toFixed(2)}`
+    ? `${L.today} ${formatTokens(today.tokens, unitSystem, locale)} · ${formatUsd(today.costUsd, locale)}`
     : "";
   const usageText = isDisconnected
     ? L.offline
@@ -917,10 +891,10 @@ function Pet() {
   let bubbleText = speech;
   if (!bubbleText) {
     if (modelStatus) {
-      const costValue = modelStatus.costDelta * currency.rate;
+      const costValue = modelStatus.costDelta;
       // A host that can't attribute the increase to a model sends no name.
       const label = modelStatus.modelName || L.newUsage;
-      bubbleText = `${label} · +${formatTokens(modelStatus.tokensDelta, { unitSystem })} (${currency.symbol}${costValue.toFixed(3)})`;
+      bubbleText = `${label} · +${formatTokens(modelStatus.tokensDelta, unitSystem, locale)} (${formatUsd(costValue, locale)})`;
     } else if (hovering) {
       bubbleText = usageText;
     }
@@ -931,9 +905,9 @@ function Pet() {
   const hoverUsage = hovering && !speech && !modelStatus && !isDisconnected && !isSyncing
     && (today.tokens > 0 || limitItems.length > 0)
     ? {
-      tokenText: today.tokens > 0 ? formatTokens(today.tokens, { unitSystem }) : "",
+      tokenText: today.tokens > 0 ? formatTokens(today.tokens, unitSystem, locale) : "",
       costText: today.tokens > 0
-        ? `${currency.symbol}${(today.costUsd * currency.rate).toFixed(2)} · ${L.today}`
+        ? `${formatUsd(today.costUsd, locale)} · ${L.today}`
         : "",
       limits: limitItems,
       ariaLabel: [tokenUsageText, limitText].filter(Boolean).join(" · "),

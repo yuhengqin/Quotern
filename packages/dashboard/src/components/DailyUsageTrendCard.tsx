@@ -279,7 +279,7 @@ function DailyTrendTooltip({
             ? formatTokens(point.totalTokens)
             : costUnknown
               ? t('usage.common.unknown')
-              : formatUsd(point.costUsd)}
+              : formatUsd(point.costUsd, undefined, { lowerBound: costPartial })}
         </span>
       </div>
       {metric === 'cost' && costPartial ? (

@@ -13,6 +13,7 @@ import {
   CHART_TOOLTIP_SURFACE_CLASSNAME,
   type ChartConfig,
 } from './ChartPrimitives';
+import { formatPct } from '../lib/format';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
 import {
   formatDashboardMetric,
@@ -275,7 +276,7 @@ export function DistributionRowList({
                 {formatDashboardMetric(metric, row.value, locale)}
               </span>
               <span className="w-11 text-right text-muted tabular-nums">
-                {hidden || (unknownSharesAsDash && !Number.isFinite(row.value)) ? '—' : `${percentage.toFixed(1)}%`}
+                {hidden || (unknownSharesAsDash && !Number.isFinite(row.value)) ? '—' : formatPct(percentage)}
               </span>
             </Tooltip.Trigger>
             {showDetails ? (

@@ -1,10 +1,9 @@
-import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
-import { Activity, CircleDollarSign, History as RotateCcwClock, RefreshCw, Settings, Share2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { RefreshCw, Settings, Share2 } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
-import { AchievementEntry } from '../achievements/AchievementEntry';
+import { DashboardNavigation } from '../components/DashboardNavigation';
 import { useAppToastQueue } from './AppToastContext';
 import { CHROME_ICON_BUTTON_CLASS_NAME } from './chrome-action-styles';
 import { isCliBackend, triggerSync } from '@/lib/api';
@@ -14,10 +13,8 @@ import {
   shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '../lib/utils';
-import { createSessionPageSearch, type SessionScope } from '../lib/session-page';
+import type { SessionScope } from '../lib/session-page';
 import { isDemoMode } from '../lib/demo-runtime';
-import '../i18n/insights-messages';
-import { parsePerformanceSearch } from '../lib/performance-page';
 
 /**
  * Page actions and an always-available settings entry for browser preferences.
@@ -63,64 +60,37 @@ export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionSc
   };
 
   return (
-    <div className="flex items-center gap-1">
-      {cliBackend && <Tooltip closeDelay={80} delay={100}>
-        <Tooltip.Trigger aria-label={t('insights.performance')} className={CHROME_ICON_BUTTON_CLASS_NAME} render={props => <Link {...(props as ComponentPropsWithRef<'a'>)} role="link" to="/performance" search={parsePerformanceSearch({})} />}><Activity className="size-4" aria-hidden /></Tooltip.Trigger>
-        <Tooltip.Content placement="bottom"><p>{t('insights.performance')}</p></Tooltip.Content>
-      </Tooltip>}
-      {cliBackend && sessionScope && <Tooltip closeDelay={80} delay={100}>
-        <Tooltip.Trigger aria-label={t('usage.activity.pageTitle')} className={CHROME_ICON_BUTTON_CLASS_NAME} render={props => <Link {...(props as ComponentPropsWithRef<'a'>)} role="link" to="/sessions" search={createSessionPageSearch(sessionScope)} />}>
-          <RotateCcwClock className="size-4" aria-hidden />
-        </Tooltip.Trigger>
-        <Tooltip.Content placement="bottom"><p>{t('usage.activity.pageTitle')}</p></Tooltip.Content>
-      </Tooltip>}
-      <Tooltip closeDelay={80} delay={100}>
-        <Tooltip.Trigger
-          aria-label={t('shell.pricing')}
-          className={CHROME_ICON_BUTTON_CLASS_NAME}
-          render={(props) => (
-            <Link
-              {...(props as ComponentPropsWithRef<'a'>)}
-              role="link"
-              to="/pricing"
-              search={{ q: '' }}
-            />
-          )}
-        >
-          <CircleDollarSign className="size-4" aria-hidden />
-        </Tooltip.Trigger>
-        <Tooltip.Content placement="bottom">
-          <p>{t('shell.pricing')}</p>
-        </Tooltip.Content>
-      </Tooltip>
-      <AchievementEntry />
-      <ChromeAction
-        icon={<Share2 className="size-4" aria-hidden />}
-        label={t('shell.share')}
-        onPress={() => {
-          void shareCurrentPage();
-        }}
-      />
-      {cliBackend && !isDemoMode() ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <DashboardNavigation local={cliBackend} scope={sessionScope} />
+      <div className="ms-auto flex items-center gap-1 border-s border-separator ps-2">
         <ChromeAction
-          disabled={busy}
-          icon={
-            <RefreshCw
-              className={cn('size-4', busy && 'motion-safe:animate-spin')}
-              aria-hidden
-            />
-          }
-          label={refreshLabel}
+          icon={<Share2 className="size-4" aria-hidden />}
+          label={t('shell.share')}
           onPress={() => {
-            void refreshData();
+            void shareCurrentPage();
           }}
         />
-      ) : null}
-      <ChromeAction
-        icon={<Settings className="size-4" aria-hidden />}
-        label={t('shell.settings')}
-        onPress={() => dispatchOpenSettings()}
-      />
+        {cliBackend && !isDemoMode() ? (
+          <ChromeAction
+            disabled={busy}
+            icon={
+              <RefreshCw
+                className={cn('size-4', busy && 'motion-safe:animate-spin')}
+                aria-hidden
+              />
+            }
+            label={refreshLabel}
+            onPress={() => {
+              void refreshData();
+            }}
+          />
+        ) : null}
+        <ChromeAction
+          icon={<Settings className="size-4" aria-hidden />}
+          label={t('shell.settings')}
+          onPress={() => dispatchOpenSettings()}
+        />
+      </div>
     </div>
   );
 }

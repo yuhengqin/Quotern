@@ -173,7 +173,7 @@ export function PricingList({ groups, sort, hasUsage, onSortChange, currency, ex
     onCompare(row.dataset.pricingSelectable!);
   };
 
-  return <div ref={containerRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" data-pricing-layout={mobile ? 'mobile' : wide ? 'wide' : 'compact'} onPointerDownCapture={onRowPointerDown} onMouseDownCapture={onRowPointerDown} onClickCapture={onRowClick} onKeyDownCapture={onRowKeyDown}>
+  return <div ref={containerRef} className="min-h-60 min-w-0 flex-1 overflow-hidden" data-pricing-layout={mobile ? 'mobile' : wide ? 'wide' : 'compact'} onPointerDownCapture={onRowPointerDown} onMouseDownCapture={onRowPointerDown} onClickCapture={onRowClick} onKeyDownCapture={onRowKeyDown}>
     {groups.length === 0 ? <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 text-center">
       <p className="text-sm font-medium">{t('pricing.list.empty')}</p><p className="text-xs text-muted">{t('pricing.list.emptyHint')}</p>
     </div> : mobile ? <Virtualizer layout={ListLayout} layoutOptions={{ gap: 8, estimatedRowHeight: 180 }} shouldObserveItemSize>

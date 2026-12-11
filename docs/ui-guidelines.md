@@ -45,6 +45,8 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 模型单价 | [lib/pricing-display.ts](../packages/dashboard/src/lib/pricing-display.ts) 的 `formatPricingDisplayRate`，由 [PricingDetails](../packages/dashboard/src/components/PricingDetails.tsx) 等调用 | 只负责单价与币种换算，不作为累计费用格式化入口；Desktop 随共享价格组件复用 |
 | 价格场景总费用及差额 | 同文件 `formatPricingCost` 先换算再调用共享 `lib/format.ts` 的 `formatCost`；`formatUsd` 保持 USD 包装 | 金额和差额统一最多两位小数、极小非零阈值及未知值。单价继续使用上一行入口 |
 
+两端展示入口共用 [usage-numbers](../packages/i18n/src/usage-numbers.ts) 的纯格式化函数。桌面主窗口将当前 Token 单位同步给菜单栏和独立宠物，图集宠物通过 useTokenUnitMode 跟随同源设置。
+
 现有入口不适用时先扩展或组合公共能力；经典 DOM、主进程等运行环境不能直接导入 renderer 模块时，说明适配边界并保持同一展示契约，不能各自另定规则。审查新增格式化函数及其调用点时，同步核对这些入口与两端副本。
 
 `formatCompactTokenCount` 可通过第三个参数指定界面语言，仍默认读取同一个单位偏好；价格页上下文、场景摘要与个人用量、成就进度与分享均复用此入口。固定报价基准和可编辑输入的百万 Token 基准不随偏好改变。
@@ -83,6 +85,8 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 正常短指标与元信息 | 活动宽屏最多三列/窄屏两列；会话信息宽屏双列/窄屏单列 | 长标签可换行，长数值在紧凑视口跨列显示，避免拆散数字分组；不能以截断隐藏真实值 |
 | 单档 / 多档模型价格 | 每个模型行默认收起，展开后按未缓存输入、缓存读、缓存写、输出四项汇总；点击单价在相邻非模态 Popover 查看各档条件、用量、单价及费用。同价不同条件保留独立档位，TTL 缓存写在分档中区分；零用量项目保留一行 | 长上下文及 Fast/Flex 必须来自实际生效规则，不按金额反推；缺条件显示未记录。当前参考价仍进入价格页；费用来源、假设与未分配金额保留。仅有记录总额或旧 runtime 时不虚构分项费用 |
 
+两端总览的 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx) 共用文字导航，页面操作由各自的 FilterChromeActions 承接。会话和性能分析继承总览的时间与 Agent 范围。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
+
 ## 组件清单
 
 以下路径以仓库根为起点。清单覆盖现有主要 UI 入口，不代表所有业务组件都已通用化，也不代表独立副本逐字一致。
@@ -104,7 +108,7 @@ Desktop 系统通知由 `apps/desktop/src/main/notifications/` 统一管理。�
 | Token 单位订阅 | [useTokenUnitMode](../packages/dashboard/src/hooks/useTokenUnitMode.ts)，Dashboard 与 Desktop SettingsPanel 使用 | `useSyncExternalStore` 同步 `displayPreferencesChanged` 与跨窗口 `storage`，英语界面自动隐藏单位切换 | Desktop 直接引用共享 hook |
 | 用量占比与隐私设置 | [UsageDistributionCard](../packages/dashboard/src/components/UsageDistributionCard.tsx)、[AgentShareCard](../packages/dashboard/src/components/AgentShareCard.tsx)、[PrivacySettingsModal](../packages/dashboard/src/components/PrivacySettingsModal.tsx)、[TimeRangeControl](../packages/dashboard/src/components/TimeRangeControl.tsx) | 总览分布卡片与隐私设置复用同一浏览器组件，移除重复实现 | [Desktop re-export](../apps/desktop/src/renderer/components/AgentShareCard.tsx) 共用同一实现并登记 CSS `@source` |
 | 设置帮助说明 | [SettingsPanel](../packages/dashboard/src/components/SettingsPanel.tsx) 将 Token 数量格式说明放在标签旁的 HelpPopover 中 | 标题旁的独立信息按钮，悬停直接展示正文，省略重复设置名称，复用公共帮助浮层的深色紧凑样式；触发器不放入 Checkbox / Label 的点击区域。规则与背景可按需查看，实际状态、错误和操作反馈仍直接显示 | [SettingsHelpPopover](../apps/desktop/src/renderer/components/SettingsHelpPopover.tsx) 仅包装 Info 图标、设置名称和入口尺寸，复用 Dashboard HelpPopover 的完整行为与皮肤 |
-| 应用 Toast 队列与展示 | [AppToastContext](../packages/dashboard/src/components/AppToastContext.tsx) 提供队列；[AppToastRegion](../packages/dashboard/src/components/AppToastRegion.tsx) 与 [app-toast.css](../packages/dashboard/src/components/app-toast.css) 统一 AppShell、分享卡片和设置中的右上角提示 | `useAppToastQueue` 必须位于 Context Provider 内；短提示按内容收缩，长提示最多 24rem 且不超过视口减去两侧各 1rem，完整换行。保留 HeroUI 图标、加载、操作、关闭、堆叠与自动消失；局部队列可保留，价格页比较数量提示仍使用顶部居中 240px 的专用布局 | 直接引用共享 Context；`AppToastProvider` re-export 共享展示。main.tsx 在 document root 发布共享标题栏高度，index.css 将所有共享 Toast 放在标题栏下方 1rem，涵盖 body portal 中的分享/设置提示；托盘浮窗不预留标题栏 |
+| 应用 Toast 队列与展示 | [AppToastContext](../packages/dashboard/src/components/AppToastContext.tsx) 提供队列；[AppToastRegion](../packages/dashboard/src/components/AppToastRegion.tsx) 与 [app-toast.css](../packages/dashboard/src/components/app-toast.css) 统一 AppShell、分享卡片和设置中的右下角提示 | `useAppToastQueue` 必须位于 Context Provider 内；短提示按内容收缩，长提示最多 24rem 且不超过视口减去两侧各 1rem，完整换行。保留 HeroUI 图标、加载、操作、关闭、堆叠与自动消失；局部队列可保留，价格页比较数量提示仍使用顶部居中 240px 的专用布局 | 直接引用共享 Context；`AppToastProvider` re-export 共享展示。共享样式避开底部安全区，涵盖 body portal 中的分享和设置提示 |
 | 按需帮助 | [HelpPopover / HelpPopup](../packages/dashboard/src/components/HelpPopover.tsx)，总览、会话指标、费用、会话详情、价格与额度使用 | HelpPopover 默认不显示标题，使用 WeKnora Tooltip 的深灰底白字、14px/1.55、6px 圆角、4px/8px 内边距及最大 340px；嵌套文字跟随深色表面，保留列表与交互。只有补充信息的标题显式设 `showTitle`，如缓存公式标题、账单警告、图例单位；此时维持 WeKnora Sandbox Popup 的主题表面、13px 标题和 12px 正文。HelpPopup 接受自定义触发器且默认显示业务标题（如服务状态、重置日期），可设 `showTitle={false}`。React Aria PreviewTrigger 负责悬停/聚焦/长按及移入内容保持；不抢焦点、不锁页面滚动。祖先滚动/外部点击/Escape 关闭，内部滚动保留；不使用筛选菜单外壳 | Desktop re-export 公共实现；设置入口保留专用包装，两端导入共享 help-overlays.css 并登记 `@source` |
 | 简短提示 | [Tooltip](../packages/dashboard/src/components/Tooltip.tsx)，工具栏、导航、短操作说明与精确单价使用 | 参考 WeKnora Tooltip：深灰底白字、14px/1.55、6px 圆角、4px/8px 内边距、最大 340px，默认带箭头；沿用已有明确 placement。多段/列表/交互内容转入 HelpPopup，不放入 Tooltip | Desktop re-export；皮肤由同一 help-overlays.css 提供，图表数据 Tooltip 保留各自业务样式 |
 | 图表基础 | [ChartPrimitives](../packages/dashboard/src/components/ChartPrimitives.tsx)，TokenUsageTrendCard、UsageDistributionCard 等使用 | Recharts 容器、主题、Tooltip/Legend；数据转换与指标含义留在业务图表中 | 直接引用共享组件并登记 CSS `@source` |

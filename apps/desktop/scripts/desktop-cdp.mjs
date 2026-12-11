@@ -155,7 +155,7 @@ export async function connectPage(target, { waitForActionability = false } = {})
     },
     async fill(expression, text) {
       await this.click(expression);
-      await this.key('a', 'KeyA', 2);
+      await evaluate(`(${expression}).select()`);
       if (text) await call('Input.insertText', { text: String(text) });
       else await this.key('Backspace');
     },

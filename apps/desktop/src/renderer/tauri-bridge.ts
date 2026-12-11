@@ -1,3 +1,4 @@
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createTudApi } from '../preload';
 import { createTauriTransport } from '../preload/tauri-transport';
 
@@ -16,3 +17,9 @@ if (desktopWindow.__TAURI_INTERNALS__) {
 }
 
 export const desktopBridgeReady = ready;
+
+// The main window owns the persisted preference. Native surfaces only need its live value.
+export function publishTokenUnit(mode: import('quotern-i18n/usage-numbers').TokenUnitMode) {
+  const bridge = desktopWindow.__QUOTERN_TAURI_TRANSPORT__;
+  if (bridge && getCurrentWindow().label === 'main') bridge.transport.send('display:token-unit', mode);
+}

@@ -172,7 +172,7 @@ export function SessionModelBreakdown({ usage, format, pricingModels }: { usage:
         <Table.ScrollContainer tabIndex={0} role="region" aria-label={t('usage.detail.modelCosts')} className="max-w-full overflow-x-auto overscroll-x-contain">
           <Table.Content aria-label={t('usage.detail.modelCosts')} className="min-w-[50rem]">
             <Table.Header>
-              <Table.Column isRowHeader className="min-w-40">{t('usage.common.model')}</Table.Column>
+              <Table.Column isRowHeader className="sticky start-0 z-10 w-28 min-w-28 bg-surface-secondary sm:min-w-40">{t('usage.common.model')}</Table.Column>
               <Table.Column className="text-right">{t('usage.common.totalTokens')}</Table.Column>
               <Table.Column className="text-right">{t('usage.detail.uncachedInput')}</Table.Column>
               <Table.Column className="text-right">{t('usage.detail.cacheRead')}</Table.Column>
@@ -185,7 +185,7 @@ export function SessionModelBreakdown({ usage, format, pricingModels }: { usage:
             {usage.models.flatMap((model, index) => {
               const open = expanded.has(model.model), detailId = `${id}-model-${index}`;
               return [<Table.Row key={model.model} id={`model:${model.model}`} textValue={model.model}>
-              <Table.Cell className="max-w-52 break-words font-medium [overflow-wrap:anywhere]" textValue={model.model}><Button size="sm" variant="ghost" className="pressable-control h-auto min-h-8 max-w-full justify-start gap-1 px-0 text-left text-xs font-medium" aria-label={t('usage.detail.modelPricing', { model: model.model })} aria-expanded={open} aria-controls={open ? detailId : undefined} onPress={() => setExpanded(previous => { const next = new Set(previous); if (next.has(model.model)) next.delete(model.model); else next.add(model.model); return next; })}><ChevronRight className={`chevron-indicator size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{model.model}</span></Button>{visibleServiceTiers(model.serviceTiers).length > 0 && <span className="mt-1 block pl-4 text-xs font-normal text-muted">{visibleServiceTiers(model.serviceTiers).join(' / ')}</span>}</Table.Cell>
+              <Table.Cell className="sticky start-0 z-10 max-w-28 bg-surface sm:max-w-52 break-words font-medium [overflow-wrap:anywhere]" textValue={model.model}><Button size="sm" variant="ghost" className="pressable-control h-auto min-h-8 max-w-full justify-start gap-1 px-0 text-left text-xs font-medium" aria-label={t('usage.detail.modelPricing', { model: model.model })} aria-expanded={open} aria-controls={open ? detailId : undefined} onPress={() => setExpanded(previous => { const next = new Set(previous); if (next.has(model.model)) next.delete(model.model); else next.add(model.model); return next; })}><ChevronRight className={`chevron-indicator size-3.5 shrink-0 ${open ? 'rotate-90' : ''}`} aria-hidden /><span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{model.model}</span></Button>{visibleServiceTiers(model.serviceTiers).length > 0 && <span className="mt-1 block pl-4 text-xs font-normal text-muted">{visibleServiceTiers(model.serviceTiers).join(' / ')}</span>}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.input_tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(model.cached_input_tokens)}</Table.Cell>
@@ -196,7 +196,7 @@ export function SessionModelBreakdown({ usage, format, pricingModels }: { usage:
             </Table.Row>, ...(open ? [<Table.Row key={`${model.model}:pricing`} id={`pricing:${model.model}`} textValue={t('usage.detail.modelPricing', { model: model.model })} className="bg-surface-secondary/50"><Table.Cell colSpan={8} className="p-0"><div id={detailId} className="panel-arrival"><ModelPricing model={model} format={format} /></div></Table.Cell></Table.Row>] : [])];
             })}
             {showTotal && <Table.Row id="usage:total" className="[&>td]:border-t [&>td]:border-separator [&>td]:font-medium">
-              <Table.Cell>{t('usage.common.total')}</Table.Cell>
+              <Table.Cell className="sticky start-0 z-10 bg-surface">{t('usage.common.total')}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(usage.tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(parts.input_tokens)}</Table.Cell>
               <Table.Cell className="whitespace-nowrap text-right tabular-nums">{format.tokens(parts.cached_input_tokens)}</Table.Cell>

@@ -17,6 +17,7 @@
 @import "../../../../packages/dashboard/src/components/help-overlays.css";
 @import "../../../../packages/dashboard/src/components/interaction-motion.css";
 @source "../../../../packages/dashboard/src/components/DashboardFilter.tsx";
+@source "../../../../packages/dashboard/src/components/DashboardNavigation.tsx";
 @source "../../../../packages/dashboard/src/components/Tooltip.tsx";
 @source "../../../../packages/dashboard/src/components/ThemePreferenceControl.tsx";
 @source "../../../../packages/dashboard/src/components/chrome-action-styles.ts";
@@ -292,9 +293,5 @@
     z-index: 100010;
   }
 
-  /* Toast regions are portalled to body, including those inside share/settings. */
-  .toast-region.app-toast-region {
-    top: calc(var(--desktop-titlebar-height, 0px) + 1rem);
-  }
 }
 @source "../../../../packages/dashboard/src/components/UsageRowDetails.tsx";

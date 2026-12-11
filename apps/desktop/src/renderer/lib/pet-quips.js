@@ -17,7 +17,7 @@
  */
 
 import { copy } from "./pet-copy";
-import { formatChineseNumber } from "./pet-number-format";
+import { formatTokens } from "../../../../../packages/dashboard/src/lib/format";
 
 const QUIPS = {
   "en": {
@@ -286,18 +286,6 @@ function fillVars(tpl, vars) {
 /** Capitalize the first letter (matches macOS `String.capitalized` for single words). */
 function cap(s) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
-/**
- * Compact token formatter (1 decimal K/M/B) — matches the tray's UsagePoller.FormatTokens
- * and the macOS TokenFormatter.formatCompact so every surface reads the same number.
- */
-export function formatCompactTokens(n, { unitSystem } = {}) {
-  if (unitSystem === "chinese") return formatChineseNumber(n, { decimals: 1 });
-  if (n >= 1_000_000_000) return (n / 1_000_000_000).toFixed(1) + "B";
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + "K";
-  return String(n);
 }
 
 const PET_LIMIT_PROVIDER_NAMES = {
@@ -607,7 +595,7 @@ export function buildQuipPool(locale, ctx = {}) {
 
   // === 7-day / 30-day rolling ===
   if (last7dTokens > 0) {
-    out.push(fillVars(stats.sevenDayTotal, { tokens: formatCompactTokens(last7dTokens, { unitSystem }) }));
+    out.push(fillVars(stats.sevenDayTotal, { tokens: formatTokens(last7dTokens, unitSystem, loc) }));
     if (last7dActiveDays > 0) {
       // macOS prepends the 🗓️ at the call site, not in the string.
       out.push("🗓️ " + fillVars(stats.activeDaysThisWeek, { n: last7dActiveDays }));
@@ -615,9 +603,9 @@ export function buildQuipPool(locale, ctx = {}) {
     }
   }
   if (last30dTokens > 0) {
-    out.push(fillVars(stats.thirtyDayTotal, { tokens: formatCompactTokens(last30dTokens, { unitSystem }) }));
+    out.push(fillVars(stats.thirtyDayTotal, { tokens: formatTokens(last30dTokens, unitSystem, loc) }));
     if (last30dAvgPerDay > 0) {
-      out.push(fillVars(stats.averagingPerDay, { tokens: formatCompactTokens(last30dAvgPerDay, { unitSystem }) }));
+      out.push(fillVars(stats.averagingPerDay, { tokens: formatTokens(last30dAvgPerDay, unitSystem, loc) }));
     }
   }
 

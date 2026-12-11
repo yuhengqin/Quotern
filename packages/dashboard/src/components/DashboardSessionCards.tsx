@@ -38,7 +38,7 @@ export function DashboardSessionCards({ metrics, loading = false, error = false 
             : taskNote
           : partial ? t('usage.session.partialSources') : '';
         return (
-          <Card key={card.key} className="min-h-[6.25rem] min-w-0 rounded-2xl p-3">
+          <Card key={card.key} className="min-w-0 rounded-xl bg-surface-secondary/60 px-3 py-2 shadow-none">
             <Card.Content className="flex flex-col gap-1 p-0">
               <div className="flex items-center gap-0.5">
                 <p className="text-xs font-medium leading-5 text-muted">{label}</p>
@@ -54,7 +54,7 @@ export function DashboardSessionCards({ metrics, loading = false, error = false 
                 {loading && !metrics ? (
                   <div role="status" aria-label={t('usage.activity.loading')}><Skeleton aria-hidden="true" className="h-7 w-24 rounded-md" /></div>
                 ) : (
-                  <p aria-label={t(estimated ? 'usage.session.estimatedAria' : 'usage.session.valueAria', { label, value: formatted })} className="truncate text-xl font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={formatted}><span key={formatted} className="metric-reading">{formatted}</span></p>
+                  <p aria-label={t(estimated ? 'usage.session.estimatedAria' : 'usage.session.valueAria', { label, value: formatted })} className="break-words text-base font-medium leading-6 tracking-tight text-foreground tabular-nums" title={formatted}><span key={formatted} className="metric-reading">{formatted}</span></p>
                 )}
                 {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
               </div>

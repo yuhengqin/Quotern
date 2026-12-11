@@ -6,7 +6,7 @@ import { useTranslation } from 'quotern-i18n/react';
 import { normalizeLocale } from 'quotern-i18n';
 import { buildModelRibbonGeometry, buildModelTokenShare, type ModelRibbonRow } from '../lib/model-token-share';
 import { formatDashboardMetric } from '../lib/dashboard-metric-format';
-import { formatTokens, formatUsd } from '../lib/format';
+import { formatPct, formatTokens, formatUsd } from '../lib/format';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
 import { DistributionRowList } from './UsageDistributionCard';
 import './model-token-share.css';
@@ -106,7 +106,7 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
                   <span className="model-share-topline">
                     <span className="model-share-dot" style={{ backgroundColor: item.color }} aria-hidden="true" />
                     <span className="model-share-name">{name}</span>
-                    <span id={`${itemDescription}-share`} className="model-share-percentage tabular-nums">{item.hidden || (metric === 'cost' && !Number.isFinite(item.costUsd)) ? '—' : `${item.share.toFixed(1)}%`}</span>
+                    <span id={`${itemDescription}-share`} className="model-share-percentage tabular-nums">{item.hidden || (metric === 'cost' && !Number.isFinite(item.costUsd)) ? '—' : formatPct(item.share)}</span>
                   </span>
                   <span id={`${itemDescription}-metrics`} className="model-share-meta tabular-nums">
                     <span>{formatTokens(item.tokens)} Token</span><span aria-hidden="true">·</span>

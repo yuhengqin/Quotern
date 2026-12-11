@@ -13,3 +13,13 @@ export function shareCostState(evidence?: ShareCostEvidence | null): { kind: 'un
     || (evidence.tokens > 0 && evidence.unpricedTokens >= evidence.tokens)) return { kind: 'unknown', value: null };
   return { kind: evidence.unpricedTokens > 0 ? 'partial' : 'complete', value: evidence.knownCostUsd };
 }
+
+/** Never draw an older projection behind a newly refreshed or differently scoped total. */
+export function shareSparkline(values: readonly number[] | undefined, total: number | null) {
+  if (!values || values.length < 2 || total == null || !Number.isFinite(total) || total <= 0
+    || values.some(value => !Number.isFinite(value) || value < 0)) return null;
+  const sum = values.reduce((acc, value) => acc + value, 0);
+  if (Math.abs(sum - total) > total * 1e-8) return null;
+  const max = Math.max(...values);
+  return values.map((value, i) => `${i ? 'L' : 'M'}${120 * i / (values.length - 1)} ${48 - 40 * value / max}`).join(' ');
+}

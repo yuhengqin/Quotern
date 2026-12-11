@@ -41,9 +41,14 @@ export function SessionsPage() {
   const focused = useSessionActivity(search.days, null, dateRange, search.scopeSources, local && Boolean(target), target);
   const list = useSessionList(search, dateRange, local && !target);
   const { data, error, retry } = target ? focused : list;
+  const applied = target ? search : list.applied ?? search;
+  const previousScope = data && !target && !list.currentData ? [
+    data.range?.fromDate ?? applied.start, data.range?.toDate ?? applied.end, ...applied.scopeSources.map(sourceLabel), ...applied.sources.map(sourceLabel),
+    applied.project, applied.model, applied.q,
+  ].filter(Boolean).join(' · ') : '';
   const pageData = data && 'pagination' in data && 'facets' in data ? data as SessionListPage : undefined;
-  const rows = useMemo(() => data ? pageData ? data.sessions : sessionPageRows(data, search.group) : [], [data, pageData, search.group]);
-  const group = data?.billing.find(row => sessionAttributionKey(row) === search.group);
+  const rows = useMemo(() => data ? pageData ? data.sessions : sessionPageRows(data, applied.group) : [], [data, pageData, applied.group]);
+  const group = data?.billing.find(row => sessionAttributionKey(row) === applied.group);
   const update = (patch: Partial<SessionPageSearch>) => {
     void navigate({ to: '/sessions', search: previous => parseSessionPageSearch({ ...updateSessionPageSearch(parseSessionPageSearch(previous), patch) }, { firstPageOnly: demo }), replace: !('page' in patch), resetScroll: false });
   };
@@ -60,7 +65,9 @@ export function SessionsPage() {
     <header className="mb-5 min-w-0">
       {search.performanceReturn ? <Link to="/performance" search={search.performanceReturn} resetScroll={false} className="-ml-2 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-muted hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"><ArrowLeft size={14} aria-hidden />{t('insights.backToPerformance')}</Link> : <BackToUsageLink />}
       <div className="flex items-center gap-2"><RotateCcwClock className="size-6 text-accent" aria-hidden /><h1 className="text-2xl font-semibold tracking-tight">{t('usage.activity.pageTitle')}</h1></div>
-      {search.scopeSources.length > 0 && <p className="mt-2 text-xs text-muted">{t('usage.activity.overviewScope', { sources: new Intl.ListFormat(i18n.resolvedLanguage).format(search.scopeSources.map(sourceLabel)) })}</p>}
+      {!target && (search.scopeSources.length > 1 || (search.scopeSources.length === 1 && (search.sources.length > 0 || !data))) && <Button size="sm" variant="tertiary" className="mt-2 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
+        <span className="truncate">{t('usage.activity.overviewScope', { sources: new Intl.ListFormat(i18n.resolvedLanguage).format(search.scopeSources.map(sourceLabel)) })}</span> ×
+      </Button>}
     </header>
     {target ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs text-muted">{t(search.performanceReturn ? 'insights.performanceTarget' : target.period ? 'usage.detail.selectedRange' : 'usage.activity.notificationTarget')} · {sourceLabel(target.source)}</p>
@@ -69,7 +76,8 @@ export function SessionsPage() {
       <DashboardTimeRangeControl value={timeControl.value} customRange={timeControl.customRange} onChange={changeTimeRange} onCustomRangeChange={changeTimeRange} />
     </div>}
     {!local ? <p role="status" className="py-8 text-sm text-muted">{t('usage.activity.localOnly')}</p> : <>
-      {error && <div className="mb-4 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : t('usage.activity.unavailable')}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}
+      {error && <div className="mb-4 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : t('usage.activity.unavailable')} {previousScope}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}
+      {!error && previousScope && <p className="mb-3 text-xs text-muted" role="status">{t('usage.activity.staleReading')} {previousScope}</p>}
       {search.group && <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-secondary px-4 py-3 text-xs">
         <div className="flex min-w-0 items-center gap-1">
           <p className="font-medium">{t('usage.activity.relatedSessions')}{group && <> · <SessionAttributionSummary row={group} /></>}</p>
@@ -78,7 +86,7 @@ export function SessionsPage() {
         <Button size="sm" variant="tertiary" onPress={() => update({ group: undefined })}>{t('usage.activity.allSessions')}</Button>
       </div>}
       {!data ? !error && <p role="status" className="py-12 text-center text-sm text-muted">{t('usage.activity.loading')}</p> : <>
-        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
+        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} applied={applied} exportDisabled={!list.currentData || Boolean(error)} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
         <SessionCoverageNote snapshot={data} />
       </>}
     </>}

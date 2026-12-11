@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPerformanceReport, parsePerformanceSearch, sortPerformanceGroups } from './performance-page.ts';
+import { createPerformanceSearch, performanceQuery, loadPerformanceReport, parsePerformanceSearch, sortPerformanceGroups } from './performance-page.ts';
 import type { PerformanceReport } from 'quotern-core';
 import { parseSessionPageSearch } from './session-page.ts';
 
@@ -32,4 +32,20 @@ test('performance return context preserves allowlisted filters and bounded model
   assert.deepEqual(restored.performanceReturn, filters);
   assert.equal(parseSessionPageSearch({ performanceReturn: 'https://example.test' }).performanceReturn, undefined);
   assert.equal('redirect' in filters, false);
+});
+
+test('drilling into a group preserves comparison and exact inherited filters across return', () => {
+  const dateRange = { start: '2026-10-01', end: '2026-10-02', fromTime: '2026-10-01T12:00:00Z', toTime: '2026-10-02T12:00:00Z' };
+  const scope = { days: 1, dateRange, selectedDate: null, sources: ['codex', 'claude'] };
+  const search = { ...createPerformanceSearch(scope), compare: ['a', 'b'], sample: 'b' };
+  const params = (detail: boolean) => new URL(performanceQuery(search, detail), 'http://local').searchParams;
+  assert.equal(params(false).get('compareModels'), '["a","b"]');
+  assert.equal(params(false).get('model'), null);
+  assert.equal(params(true).get('model'), 'b');
+  assert.equal(params(true).get('compareModels'), null);
+  assert.equal(params(true).get('sources'), 'codex,claude');
+  assert.equal(params(true).get('fromTime'), dateRange.fromTime);
+  assert.equal(parseSessionPageSearch({ performanceReturn: search }).performanceReturn?.sample, 'b');
+  assert.deepEqual(createPerformanceSearch({ ...scope, selectedDate: dateRange.start }).period, { start: dateRange.start, end: dateRange.start });
+  assert.equal(createPerformanceSearch({ ...scope, days: 30, dateRange: null }).days, 30);
 });

@@ -21,10 +21,19 @@ test('existing usage snapshots produce localized statistics without calling esti
   for (const locale of ['zh-CN', 'en', 'ja', 'ko']) {
     const view = buildDshPetCompanion({ stats, connected: true, syncing: false, locale }, null);
     assert.match(view.hoverText, /tokens/);
-    assert.match(view.hoverText, /USD \$0.42/);
+    assert.match(view.hoverText, /\$0\.42/);
     assert.doesNotMatch(view.hoverText, /账单|bill|余额|balance/i);
     assert.ok(view.quips.some(text => text.includes('Model A')));
     assert.ok(view.quips.length > 6);
     assert.ok(view.labels?.settings);
   }
+});
+
+test('pet hints follow token preference and preserve small positive costs', () => {
+  const stats = toPetStats({ todayTokens: 3684765, todayCostUsd: 0.004 }, {}, {}, '2026-10-22');
+  const state = { stats, connected: true, syncing: false, locale: 'zh-CN' };
+  const local = buildDshPetCompanion(state, null, 'localized');
+  assert.match(local.hoverText, /368\.5万/);
+  assert.match(local.hoverText, /<\$0\.01/);
+  assert.match(buildDshPetCompanion(state, null, 'international').hoverText, /3\.7M/);
 });

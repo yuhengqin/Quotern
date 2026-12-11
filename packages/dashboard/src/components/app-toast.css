@@ -1,5 +1,6 @@
 @layer components {
   .toast-region.app-toast-region {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     width: var(--toast-width);
     min-width: 0;
   }
@@ -8,6 +9,13 @@
     inset-inline-start: auto;
     width: max-content;
     max-width: 100%;
+  }
+
+  .app-toast-region .toast[data-frontmost="true"] .toast__close-button {
+    opacity: 1;
+    pointer-events: auto;
+    width: 1.5rem;
+    height: 1.5rem;
   }
 
   .app-toast-region .toast__content {

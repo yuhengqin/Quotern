@@ -83,8 +83,12 @@ async function seed() {
 async function main() {
   const { dataDir, api, quota, failPriceUpdate } = await seed();
   let missingPriceJob = false;
+  let failComparison = false;
   let restoreResponseGate;
   ipcMain.handle('tud:api-request', async (_event, route, init) => {
+    if (failComparison && route.startsWith('/functions/tud-performance?') && route.includes('compareModels=')) {
+      return { status: 500, body: { success: false, message: 'COMPARISON_FAILURE' } };
+    }
     const response = await api.request(`http://tud.local${route}`, init);
     const result = await response.json();
     if (restoreResponseGate && route === '/functions/tud-local-admin/backup' && init?.method === 'POST') await restoreResponseGate;
@@ -119,13 +123,21 @@ async function main() {
   await client.click(button('清除筛选')); await until(async () => (await body()).includes('84 个样本'), 'clear filters');
   await client.click(`[...document.querySelectorAll('[role="columnheader"]')].find(el=>el.textContent.includes('首字时间 P95'))`);
   await until(() => client.evaluate(`Boolean(document.querySelector('[aria-sort="ascending"]'))`), 'metric sorting');
+  failComparison = true;
+  await client.click(`document.querySelector('input[aria-label="比较 openai/gpt-6.1-sol"]').closest('label')`);
+  await until(async () => (await body()).includes('以下保留上次读数。') && (await body()).includes('读取失败'), 'previous performance scope remains identifiable');
+  assert.equal(await client.evaluate("document.querySelectorAll('[data-performance-samples] a').length"), 0);
+  await client.click(button('清除比较'));
+  await until(async () => !(await body()).includes('读取失败') && (await body()).includes('84 个样本'), 'failed comparison can be cleared');
+  failComparison = false;
   for (const model of ['openai/gpt-6.1-sol', 'anthropic/claude-opus-4-8']) await client.click(`document.querySelector('input[aria-label="比较 ${model}"]').closest('label')`);
   await until(async () => (await body()).includes('已选 2 个模型') && (await body()).includes('模型首字时间 P50'), 'two model trends');
   await until(() => client.evaluate(`[...document.querySelectorAll('h2')].find(el=>el.textContent.includes('模型首字时间 P50'))?.closest('section').querySelectorAll('.recharts-line-dot').length === 2`), 'isolated model samples on different dates remain visible');
   await client.evaluate(`[...document.querySelectorAll('h2')].find(el=>el.textContent.includes('模型首字时间 P50')).scrollIntoView({block:'start'}); true`);
   await snapshot('desktop-performance-comparison');
   await client.click(`document.querySelector('button[aria-label="查看 openai/gpt-6.1-sol 的样本"]')`);
-  await until(async () => (await body()).includes('42 个样本'), 'model row filters samples');
+  await until(() => client.evaluate(`document.querySelectorAll('[data-performance-samples] tbody tr').length === 42 && [...document.querySelectorAll('[data-performance-samples] tbody tr')].every(row => row.textContent.includes('openai/gpt-6.1-sol'))`), 'model row filters samples');
+  assert.equal(await client.evaluate(`[...document.querySelectorAll('h2')].find(el=>el.textContent.includes('模型首字时间 P50'))?.closest('section').querySelectorAll('.recharts-line-dot').length`), 2, 'inspecting samples retains both comparison trends');
   await client.evaluate(`document.querySelector('a[href*=sessionId]').scrollIntoView({block:'center'}); true`);
   const returnHash = await client.evaluate('location.hash');
   const returnTop = await client.evaluate('document.querySelector("[data-dashboard-scroll-container]")?.scrollTop ?? window.scrollY');

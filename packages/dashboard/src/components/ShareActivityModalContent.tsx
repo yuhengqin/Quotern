@@ -63,6 +63,7 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
         inputTokens: report.summary.inputTokens, outputTokens: report.summary.outputTokens,
         cachedInputTokens: report.summary.cacheReadTokens, cacheCreationInputTokens: report.summary.cacheWriteTokens },
       details: {
+        trend: snapshot.details.trend,
         sources: [...new Set(report.breakdowns.models.flatMap(row => row.source ? [row.source] : []))],
         models: report.breakdowns.models.map(row => ({ model: row.model ?? row.label, tokens: row.tokens })),
       },
@@ -86,7 +87,7 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
   return (
     <>
       <Modal.Body className="px-0 pb-0 pt-0 sm:px-2">
-        <div className="flex flex-wrap items-center justify-center gap-2 pb-3" aria-label={t('share.filterGroup')}>
+        <div className="flex flex-wrap items-center justify-center gap-2 pb-3 pe-9 sm:ps-9" aria-label={t('share.filterGroup')}>
           <Select
             aria-label={t('share.dateRange')}
             className="w-fit text-xs"
@@ -130,7 +131,7 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
             onChange={(selectedSources) => setFilters((current) => ({ ...current, selectedSources }))}
           />
         </div>
-        <div className="mx-auto mb-3 grid max-w-xl grid-cols-2 items-end gap-2 px-4">
+        <div className="mx-auto mb-3 grid max-w-xl grid-cols-[minmax(5rem,2fr)_minmax(0,3fr)] items-end gap-2 px-1 sm:grid-cols-2 sm:px-4">
           <Select aria-label={t('island.share.aspect')} value={aspect} onChange={key => { if (key) setAspect(key as ShareAspect); }}>
             <Label>{t('island.share.aspect')}</Label><Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
             <FilterSelectPopover><ListBox>{['2:3', '1:1', '4:5', '9:16'].map(value => <ListBox.Item key={value} id={value} textValue={value}>{value}<ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></FilterSelectPopover>

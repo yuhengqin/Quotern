@@ -35,6 +35,7 @@ export async function createDesktopService(profile: string, emit: (channel: stri
   if (process.platform === 'darwin') {
     configureCursorKeychainPasswordStore(createSecurityCliCursorKeychainPasswordStore());
   }
+  let tokenUnit: import('quotern-i18n/usage-numbers').TokenUnitMode = 'localized';
   let pets: Awaited<ReturnType<typeof desktopPets>> | null = null;
   const prefs = await desktopPreferences(profile,(channel,...args)=>{
     emit(channel,...args);
@@ -89,7 +90,7 @@ export async function createDesktopService(profile: string, emit: (channel: stri
             else {
               const response = await localApiRequest('/functions/tud-usage-summary');
               const body = response.body as {success?:boolean;data?:{todayCostUsd?:number;todayTokens?:number}};
-              if (body.success && body.data) title = formatTrayUsage(body.data,mode);
+              if (body.success && body.data) title = formatTrayUsage(body.data, mode, tokenUnit, locale);
             }
           }
           const selection = await pets?.request('pet:selection:get',[]) as {enabled:boolean} | undefined;
@@ -101,6 +102,12 @@ export async function createDesktopService(profile: string, emit: (channel: stri
         if (channel === 'runtime:foreground') { notices.focus(value===true); if(value===true)pokeSyncOnForeground(); return; }
         if (channel === 'runtime:wake') { quota.wake(); await refreshLocalPricingIfStale(); return; }
         if (channel === 'runtime:theme' && typeof value === 'boolean') { prefs.systemTheme(value); return; }
+      }
+      if (channel === 'display:token-unit') {
+        if (window !== 'main' || (value !== 'localized' && value !== 'international')) throw Error('Invalid token unit');
+        tokenUnit = value;
+        pets?.setTokenUnit(value);
+        return;
       }
       const handler = prefs.channels.get(channel);
       if (handler) return channel === 'dashboard-range:set' ? handler(value, window) : handler(...args);

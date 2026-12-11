@@ -1,3 +1,6 @@
+import { publishTokenUnit } from '../tauri-bridge';
+import { useTokenUnitMode } from '../../../../../packages/dashboard/src/hooks/useTokenUnitMode';
+import { usePageTitle } from '../../../../../packages/dashboard/src/hooks/usePageTitle';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuotaNavigation } from '../hooks/useQuotaNavigation';
@@ -39,6 +42,9 @@ export function AppShell() {
   const pathname = useLocation({ select: (location) => location.pathname });
   // const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  usePageTitle(pathname, settingsOpen);
+  const [tokenUnit] = useTokenUnitMode();
+  useEffect(() => { publishTokenUnit(tokenUnit); }, [tokenUnit]);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>(getDefaultSettingsTab);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [hasScrolled, setHasScrolled] = useState(false);

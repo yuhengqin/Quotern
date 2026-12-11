@@ -1,6 +1,6 @@
 import { Toast, type ToastContentValue, type ToastQueue } from '@heroui/react';
 
-/** Shared presentation for application and local top-end feedback queues. */
+/** Shared presentation for application and local bottom-end feedback queues. */
 export function AppToastRegion({
   queue,
 }: {
@@ -9,7 +9,7 @@ export function AppToastRegion({
   return (
     <Toast.Provider
       className="app-toast-region"
-      placement="top end"
+      placement="bottom end"
       queue={queue}
       width="min(24rem, calc(100vw - 2rem))"
     />

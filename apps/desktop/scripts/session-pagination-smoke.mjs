@@ -272,6 +272,7 @@ async function exercise(window, client, mode) {
   failurePage = 2;
   await client.click(pageButton(2));
   await until(() => client.evaluate('document.body.innerText.includes("会话读数暂未更新")'), mode + ' failed page feedback');
+  assert.equal(await client.evaluate(`[...document.querySelectorAll('button')].find(el => el.textContent.includes('CSV'))?.disabled`), true, 'failed filters must not export different data');
   assert.equal(await client.evaluate(`(${pageButton(1)}).disabled`), false, 'a failed page must leave navigation enabled');
   assert.equal(await client.evaluate(`(location.search+location.hash).includes('page=2')`), true, 'old page must not normalize the failed URL');
   failurePage = 0;

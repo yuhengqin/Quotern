@@ -16,9 +16,7 @@ function applyState(state) {
   window.__ttPetTokens = stats.todayTokens || 0;
   window.__ttPetCostUsd = stats.todayCostUsd || 0;
   window.__ttPetConnected = state.connected;
-  window.__ttPetCurrency = { symbol: '$', rate: 1 };
   window.__ttPetLocale = state.locale || 'zh-CN';
-  window.__ttPetTokenUnitSystem = 'western';
   window.__ttPetCharacter = state.settings?.character || 'clawd';
   window.__ttPetBotColor = state.settings?.botColor || 'auto';
   window.__ttPetDark = state.dark;
@@ -35,7 +33,6 @@ function applyState(state) {
     ['usage', !previous || !sameContent(previous.stats, state.stats)],
     ['limits', !previous || !sameContent(previous.limits, state.limits)],
     ['connected', !previous || previous.connected !== state.connected],
-    ['currency', !previous],
     ['locale', !previous || previous.locale !== state.locale],
     ['character', !previous || previous.settings?.character !== state.settings?.character],
     ['botColor', !previous || previous.settings?.botColor !== state.settings?.botColor],

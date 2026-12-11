@@ -41,6 +41,7 @@ import { ThemePreferenceControl } from '../../../../../packages/dashboard/src/co
 import { AgentIntegrationSettings } from '../../../../../packages/dashboard/src/components/AgentIntegrationSettings';
 import { useTheme } from '@/hooks/useTheme';
 import { useTokenUnitMode } from '../../../../../packages/dashboard/src/hooks/useTokenUnitMode';
+import { useNarrowSettings } from '../../../../../packages/dashboard/src/hooks/useNarrowSettings';
 import { QuotaSettings } from './QuotaSettings';
 import { SettingsHelpPopover } from './SettingsHelpPopover';
 import { FilterSelectPopover } from './FilterMenu';
@@ -93,28 +94,32 @@ export function SettingsPanel({
     about: <AboutContent />,
   };
 
+  const { narrow, listRef } = useNarrowSettings(tab);
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
       <AppToastProvider queue={toastQueue} />
       <Tabs
-        orientation="vertical"
+        orientation={narrow ? 'horizontal' : 'vertical'}
         className="min-h-0 w-full flex-1 gap-0"
         selectedKey={tab}
         onSelectionChange={(key) => setTab(String(key) as DesktopSettingsTabId)}
       >
         <Tabs.List
+          ref={listRef}
           aria-label={t('settings.tabs.category')}
-          className="relative w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4"
+          className={narrow
+            ? 'relative w-full min-w-0 shrink-0 gap-1 overflow-x-auto overscroll-contain rounded-none border-b border-separator bg-surface-secondary/50 p-1'
+            : 'relative w-32 shrink-0 gap-2 overflow-y-auto overscroll-contain border-e border-separator bg-surface-secondary/50 p-2.5 sm:w-44 sm:py-4'}
         >
           {items.map(({ id, labelKey, Icon }) => (
             <Tabs.Tab
-              className="group h-auto min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default/60 hover:opacity-100 aria-selected:font-semibold aria-selected:text-foreground"
+              className="group h-auto min-h-10 max-sm:!w-auto sm:min-h-12 shrink-0 justify-start gap-2 rounded-lg px-2.5 py-2 text-start leading-snug text-foreground hover:bg-default/60 hover:opacity-100 aria-selected:font-semibold aria-selected:text-foreground"
               id={id}
               key={id}
             >
               <Tabs.Indicator className="rounded-lg bg-accent/10 shadow-none motion-reduce:transition-none" />
-              <Icon className="size-4 shrink-0 text-muted group-aria-selected:text-accent" aria-hidden="true" />
-              <span className="min-w-0 wrap-break-word">{t(labelKey)}</span>
+              <Icon className="hidden sm:block size-4 shrink-0 text-muted group-aria-selected:text-accent" aria-hidden="true" />
+              <span className="min-w-0 max-sm:whitespace-nowrap sm:wrap-break-word">{t(labelKey)}</span>
             </Tabs.Tab>
           ))}
         </Tabs.List>

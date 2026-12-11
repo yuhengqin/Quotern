@@ -78,6 +78,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'desktop.pet.importSelected': ['导入所选', 'Import selected', '選択したペットをインポート', '선택 항목 가져오기'],
 
   'desktop.tray.overview': ['用量概览', 'Usage overview', '使用状況の概要', '사용량 개요'],
+  'desktop.tray.syncUnavailable': ['无法读取同步状态', 'Sync status unavailable', '同期状態を取得できません', '동기화 상태를 확인할 수 없습니다'],
   'desktop.tray.lastSynced': ['最近同步：{{time}}', 'Last synced: {{time}}', '最終同期：{{time}}', '최근 동기화: {{time}}'],
   'desktop.tray.openMain': ['打开主窗口', 'Open main window', 'メインウィンドウを開く', '기본 창 열기'],
   'desktop.tray.never': ['从未', 'Never', '未同期', '동기화한 적 없음'],

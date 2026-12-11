@@ -143,10 +143,10 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
               {sourceLabel(row.source)}
             </span>
             <span
-              className="mt-0.5 block truncate text-[9px] text-muted tabular-nums sm:text-[11px]"
+              className="mt-0.5 block text-[11px] leading-4 text-muted tabular-nums"
               title={`${t('usage.common.modelCount', { count: row.modelCount })} · ${formatUsd(row.costUsd)}`}
             >
-              {t('usage.common.modelCount', { count: row.modelCount })} · {formatUsd(row.costUsd)}
+              {t('usage.common.modelCount', { count: row.modelCount })}<span className="hidden sm:inline"> · </span><span className="block whitespace-nowrap sm:inline">{formatUsd(row.costUsd)}</span>
             </span>
           </span>
         </div>

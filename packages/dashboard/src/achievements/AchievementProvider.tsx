@@ -36,6 +36,23 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
   const [detailIds, setDetailIds] = useState<string[]>([]);
   const [familyDetail, setFamilyDetail] = useState<AchievementFamily | null>(null);
   const [shareSelection, setShareSelection] = useState<AchievementShareSelection | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const rememberOpener = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest('[role="dialog"]')) {
+      opener.current = active;
+    }
+  }, []);
+  const hasOverlay = Boolean(familyDetail || detailIds.length || shareSelection);
+  useEffect(() => {
+    if (hasOverlay || !opener.current) return;
+    const target = opener.current;
+    opener.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (target.isConnected && document.activeElement === document.body) target.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hasOverlay]);
   const alive = useRef(true);
   const requestInOrder = useMemo(() => createAchievementRequestQueue(request), [request]);
   const inFlight = useRef<Promise<void> | null>(null);
@@ -47,12 +64,13 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
     return result;
   }, [requestInOrder, readOnly]);
   const openCelebration = useCallback((ids: string[], keepFamily = false) => {
+    rememberOpener();
     dismissTransientOverlays();
     if (!keepFamily) setFamilyDetail(null);
     setDetailIds(ids);
     const owned = ids.filter(id => snapshotRef.current?.earned.some(item => item.id === id));
     if (owned.length && !readOnly) void apply({ operation: 'seen', ids: owned }).catch(() => queue.add({ title: t('achievement.notice.seenFailed'), variant: 'warning' }));
-  }, [apply, queue, t, readOnly]);
+  }, [apply, queue, t, readOnly, rememberOpener]);
   const refresh = useCallback((): Promise<void> => {
     if (inFlight.current) return inFlight.current;
     const pending = (async () => {
@@ -99,9 +117,9 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
   }, [apply, queue, t]);
   const value = useMemo<AchievementContextValue>(() => ({
     snapshot, loading, busy, error, refresh, updatePreferences, updateProject, detailIds, openCelebration, familyDetail, readOnly,
-    openFamily: family => { setShareSelection(null); setDetailIds([]); setFamilyDetail(family); }, closeFamily: () => setFamilyDetail(null),
+    openFamily: family => { rememberOpener(); setShareSelection(null); setDetailIds([]); setFamilyDetail(family); }, closeFamily: () => setFamilyDetail(null),
     openDetails: id => openCelebration([id], true), closeDetails: () => setDetailIds([]), shareSelection,
-    share: selection => { setFamilyDetail(null); setDetailIds([]); setShareSelection(selection); }, closeShare: () => setShareSelection(null),
-  }), [snapshot, loading, busy, error, refresh, updatePreferences, updateProject, detailIds, openCelebration, shareSelection, familyDetail, readOnly]);
+    share: selection => { rememberOpener(); setFamilyDetail(null); setDetailIds([]); setShareSelection(selection); }, closeShare: () => setShareSelection(null),
+  }), [snapshot, loading, busy, error, refresh, updatePreferences, updateProject, detailIds, openCelebration, shareSelection, familyDetail, readOnly, rememberOpener]);
   return <AchievementContext.Provider value={value}>{children}</AchievementContext.Provider>;
 }

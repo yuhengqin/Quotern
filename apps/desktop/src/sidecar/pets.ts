@@ -25,6 +25,7 @@ export async function desktopPets(profile:string, native:NativeCall, emit:(chann
   catalog = new PetCatalogStore(join(profile,'pets')), logDataDir = resolveDataDir()) {
   const file=join(profile,'pet-settings.json'), root=join(profile,'dsh-pet'), runtime=join(__dirname,'dsh-pet');
   const assets=new DshPetAssetStore(root,runtime);
+  let tokenUnit: import('quotern-i18n/usage-numbers').TokenUnitMode = 'localized';
   let settings=DEFAULT_PET_SETTINGS;
   try{settings=normalizePetSettings(JSON.parse(await readFile(file,'utf8')));}catch(error){if ((error as NodeJS.ErrnoException).code!=='ENOENT' && !(error instanceof SyntaxError))throw error;}
   const state:PetState={currentKind:'builtin',settings,catalog:await catalog.list(),stats:toPetStats({}, {}, {}, localDateNow()),
@@ -43,7 +44,7 @@ export async function desktopPets(profile:string, native:NativeCall, emit:(chann
   const sync=async()=>{const r=await localApiRequest('/functions/tud-trigger-sync',{method:'POST',body:'{}'});if(r.status!==200)throw Error('Sync failed');};
   const fish:DshPetController=new DshPetController({root,runtimeRoot:runtime,getQuota:quota,refreshQuota:async()=>{await refreshQuota();},activity,
     nativeWindow:{open:async (pets,generation)=>{await native('dsh:window',true,pets[0],generation);},close:async()=>{await native('dsh:window',false);}},
-    onChanged:s=>emit('dsh-pet:changed',s),getCompanion:()=>buildDshPetCompanion(state,quota()),sync,
+    onChanged:s=>emit('dsh-pet:changed',s),getCompanion:()=>buildDshPetCompanion(state, quota(), tokenUnit),sync,
     showMainWindow:()=>{void native('host:open-main');},openSettings:()=>{void native('host:settings','pets');},
     openDirectory:async()=>{await native('host:fish-directory');},coordinateVisibility:(visible,fn)=>selection.run('dsh',visible,fn),
     getContextMenu:()=>menu('dsh'),onMenuCommand:id=>{void command(id,'dsh');},
@@ -101,6 +102,7 @@ export async function desktopPets(profile:string, native:NativeCall, emit:(chann
   const offSync=onLocalRuntimeSynced(()=>{if(settings.visible||fish.isEnabled())void refresh().catch(console.error);});
   const offActivity=onLocalRuntimeSyncActivity(active=>{if(state.syncing!==active){state.syncing=active;broadcast();}});
   return {
+    setTokenUnit(value: typeof tokenUnit) { tokenUnit = value; },
     fishWindowClosed:(generation: unknown)=>fish.nativeWindowClosed(generation),
     async start(){if(selection.currentKind==='dsh'&&fish.isEnabled())await fish.initialize();else if(settings.visible)await selection.setEnabled(true);},
     async request(channel:string,args:unknown[]){

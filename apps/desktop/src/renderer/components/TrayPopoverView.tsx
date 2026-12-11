@@ -110,6 +110,8 @@ export function TrayPopoverView() {
   const contentRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLElement>(null);
   const lastSentHeight = useRef(0);
+  const [syncStatus, setSyncStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const syncRequest = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -140,14 +142,21 @@ export function TrayPopoverView() {
   }, []);
 
   const reloadSyncStatus = useCallback(async () => {
+    const requestId = ++syncRequest.current;
     try {
       const status = await fetchSyncStatus();
-      setLastSyncAt(status.lastSyncAt);
-      setNow(Date.now());
+      if (requestId !== syncRequest.current) return;
+      if (status.lastSyncAt !== null && !Number.isFinite(Date.parse(status.lastSyncAt))) {
+        setSyncStatus('error');
+      } else {
+        setLastSyncAt(status.lastSyncAt);
+        setSyncStatus('ready');
+      }
     } catch {
-      // Keep the last known timestamp if a sync-status request fails.
-      setNow(Date.now());
+      if (requestId !== syncRequest.current) return;
+      setSyncStatus('error');
     }
+    setNow(Date.now());
   }, []);
 
   useEffect(() => {
@@ -356,9 +365,9 @@ export function TrayPopoverView() {
       const formatTokenMetric = (value: number) => formatTokens(value, undefined, locale);
       const formatExactTokenMetric = (value: number) =>
         Number.isFinite(value) ? Math.round(value).toLocaleString(locale) : '0';
-      const formatUsdMetric = (value: number) => formatUsd(value, locale);
+      const formatUsdMetric = (value: number) => formatUsd(value, locale, { lowerBound: costHasUnpriced });
 
-      const costLabel = t('usage.common.estimatedCost');
+      const costLabel = t(costHasUnpriced && !costUnknown ? 'usage.explorer.knownSubtotal' : 'usage.common.estimatedCost');
       const totalLabel = t('usage.common.totalTokens');
       const inputLabel = t('usage.common.inputTokens');
       const outputLabel = t('usage.common.outputTokens');
@@ -701,7 +710,7 @@ export function TrayPopoverView() {
                                 </div>
                               ) : metric.id === 'cost' && costUnknown ? (
                                 <div aria-label={t('usage.overview.costUnknown')} className="min-w-0 truncate text-lg font-semibold leading-7 tracking-tight text-foreground tabular-nums" title={t('usage.common.unknown')}>
-                                  {t('usage.common.unknown')}
+                                  —
                                 </div>
                               ) : (
                                 <MetricValue
@@ -771,20 +780,17 @@ export function TrayPopoverView() {
         ref={footerRef}
         className="tray-popover__footer flex items-center gap-1.5 px-4 py-2"
       >
-        <span
-          aria-hidden="true"
-          className="flex size-4 shrink-0 items-center justify-center text-success"
-        >
-          <Check className="size-3" />
-        </span>
-        <span
-          className="min-w-0 truncate text-xs text-muted"
-          title={lastSyncAt && Number.isFinite(new Date(lastSyncAt).getTime())
+        {syncStatus === 'ready' && lastSyncAt && <Check aria-hidden className="size-3 shrink-0 text-success" />}
+        <div role="status" className="min-w-0 text-xs text-muted">
+          {syncStatus === 'loading' && t('usage.page.loading')}
+          {syncStatus === 'error' && <p className="text-warning">{t('desktop.tray.syncUnavailable')}</p>}
+          {(lastSyncAt || syncStatus === 'ready') && <span title={lastSyncAt
             ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastSyncAt))
-            : undefined}
-        >
-          {t('desktop.tray.lastSynced', { time: formatLastSyncTime(lastSyncAt, now, locale) })}
-        </span>
+            : undefined}>
+            {t('desktop.tray.lastSynced', { time: formatLastSyncTime(lastSyncAt, now, locale) })}
+          </span>}
+        </div>
+        {syncStatus === 'error' && <Button size="sm" variant="tertiary" onPress={() => void reloadSyncStatus()}>{t('usage.detail.retry')}</Button>}
         <Button
           type="button"
           className="pressable-control ml-auto h-8 min-h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-xs"

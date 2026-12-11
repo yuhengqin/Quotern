@@ -14,6 +14,8 @@ const rows = {
   'experience.updateHooks': ['更新 hooks', 'Update hooks', 'hooksを更新', 'hooks 업데이트'],
   'experience.alertHelp': ['同一已验证账号的多个目录共用此规则；全局提醒开关仍生效。修改后从下一次新读数建立提醒基线。', 'Verified duplicate directories share this rule. Global alert switches still apply. A changed rule starts a new observation baseline.', '同じ確認済みアカウントの各ディレクトリで共有します。全体の通知設定も適用され、変更後に新たな観測基準を作成します。', '확인된 동일 계정의 디렉터리에 공유됩니다. 전역 알림 설정도 적용되며 변경 후 새 관측 기준이 설정됩니다.'],
   'experience.activity': ['会话活动', 'Session activity', 'セッションの活動', '세션 활동'],
+  'experience.refreshActivity': ['刷新活动', 'Refresh activity', '活動を更新', '활동 새로고침'],
+  'experience.openIntegrations': ['前往 Agent 集成', 'Open Agent integration', 'Agent 連携を開く', 'Agent 통합 열기'],
   'experience.activityHelp': ['来自已启用的 Agent hooks；仅表示最近观测，超过两分钟标为旧状态。工具结果不代表任务成功。Claude 安装更新后可观测工具；Codex 显示其实际提供的事件。', 'Observed by enabled Agent hooks, not a process check. After two minutes the state is stale. A tool result is not task success. Updated Claude hooks include tools; Codex shows only events it supplies.', '有効なAgent hooksの直近の観測です。2分後は古い状態として表示します。ツール結果はタスク成功を意味しません。更新したClaude hooksはツールも観測し、Codexは提供されたイベントのみ表示します。', '활성화된 Agent hooks의 최근 관측입니다. 2분 이후 오래된 상태로 표시합니다. 도구 결과는 작업 성공을 뜻하지 않습니다. 업데이트된 Claude hooks는 도구를 관측하며 Codex는 제공된 이벤트만 표시합니다.'],
   'experience.activityEmpty': ['暂无观测；在 Agent 集成中启用活动并安装 hooks。', 'No observations. Enable activity and install hooks in Agent integration.', '観測がありません。Agent連携で活動を有効にしてhooksを導入してください。', '관측값이 없습니다. Agent 통합에서 활동을 켜고 hooks를 설치하세요.'],
   'experience.unknownProject': ['项目未知', 'Unknown project', '不明なプロジェクト', '알 수 없는 프로젝트'],

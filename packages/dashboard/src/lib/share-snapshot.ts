@@ -1,3 +1,4 @@
+import { buildUsageMetricTrendValues } from 'quotern-core/dashboard-trend';
 import type { DashboardData } from './dashboard-model.ts';
 import { emptyDashboardData } from './dashboard-mock-data.ts';
 import type { SharePosterDetails } from '../components/SharePosterArtwork';
@@ -62,6 +63,7 @@ export function buildShareSnapshot(data: DashboardData, filters: ShareFilters, l
   });
   const summary = summarizeTrendRows({ ...rows, hourly });
   const details: SharePosterDetails = {
+    trend: buildUsageMetricTrendValues(hourly ? rows.hourlyRows : rows.dailyRows),
     sources: selectedSources.length > 0
       ? [...selectedSources]
       : view.toolModelUsage.filter((tool) => tool.tokens > 0).map((tool) => tool.source),

@@ -83,9 +83,15 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
 
   useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
   useEffect(() => {
-    const timeout = window.setTimeout(() => setDebouncedQuery(query), 160);
+    const timeout = window.setTimeout(() => {
+      setDebouncedQuery(query);
+      if (query !== initialQuery) void navigate({
+        to: '/pricing', search: previous => ({ ...parsePricingSearch(previous), q: query }),
+        replace: true, resetScroll: false,
+      });
+    }, 160);
     return () => window.clearTimeout(timeout);
-  }, [query]);
+  }, [query, initialQuery, navigate]);
   useEffect(() => {
     let cancelled = false;
     let sequence = 0;
@@ -245,7 +251,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
       </div>}
       {loading ? <div aria-label={t('pricing.loading')} className="min-h-0 flex-1 space-y-3 overflow-hidden">{Array.from({ length: 7 }, (_, i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}</div>
         : error ? <div className="flex flex-1 flex-col items-center justify-center gap-4"><StatusBanner tone="error" title={t('pricing.loadError')} /><Button variant="outline" onPress={() => setRetry(value => value + 1)}>{t('pricing.retry')}</Button></div>
-          : <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+          : <div className="flex min-h-60 min-w-0 flex-1 flex-col gap-1.5">
             {selectedGroups.length > 0 && <div role="group" aria-label={t('pricing.compare.operations')} className="chip-arrival flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 rounded-xl border border-accent/20 bg-accent-soft/30 px-2 py-1">
               <div role="status" aria-atomic="true" className="shrink-0 text-xs font-medium tabular-nums">
                 <span aria-hidden="true">{selectedGroups.length} / {MAX_COMPARISON_MODELS}</span>

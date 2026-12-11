@@ -61,7 +61,7 @@ export function DashboardFilter({
         ) : null}
       </div>
 
-      <div className="ml-auto shrink-0">
+      <div className="ml-auto min-w-0 max-w-full max-sm:w-full">
         <FilterChromeActions sessionScope={sessionScope} />
       </div>
     </div>

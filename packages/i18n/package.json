@@ -21,6 +21,11 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./usage-numbers": {
+      "types": "./dist/usage-numbers.d.ts",
+      "import": "./dist/usage-numbers.js",
+      "require": "./dist/usage-numbers.js"
+    },
     "./quota": {
       "types": "./dist/quota.d.ts",
       "import": "./dist/quota.js",

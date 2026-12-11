@@ -51,6 +51,7 @@ test('share Agent filter keeps totals, model ranking and badges in the same scop
   const before = structuredClone(data);
   const result = buildShareSnapshot(data, { rangeDays: 30, selectedDate: null, selectedSources: ['codex'] });
   assert.equal(result.summary.totalTokens, 2170);
+  assert.equal(result.details.trend?.totalTokens.reduce((sum, n) => sum + n, 0), 2170);
   assert.equal(result.summary.totalCostUsd, 21.7);
   assert.deepEqual(result.details.sources, ['codex']);
   assert.deepEqual(result.details.models.map(({ model, tokens }) => ({ model, tokens })), [{ model: 'gpt-5', tokens: 2170 }]);

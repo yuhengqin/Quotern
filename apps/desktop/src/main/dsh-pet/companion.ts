@@ -1,3 +1,4 @@
+import { formatTokenCount, formatUsd, type TokenUnitMode } from 'quotern-i18n/usage-numbers';
 import type { PetState } from '../../shared/pet.js';
 import type { QuotaState } from '../../shared/quota.js';
 
@@ -17,17 +18,17 @@ const messages = {
 } as const;
 
 /** Consume the existing collector snapshot. No new collector, model client or quota request. */
-export function buildDshPetCompanion(state: Pick<PetState, 'stats' | 'connected' | 'syncing' | 'locale'> | null | undefined, quota: QuotaState | null): DshPetCompanion {
+export function buildDshPetCompanion(state: Pick<PetState, 'stats' | 'connected' | 'syncing' | 'locale'> | null | undefined, quota: QuotaState | null, unit: TokenUnitMode = 'localized'): DshPetCompanion {
   const locale = state?.locale ?? 'zh-CN';
   const key = locale.startsWith('en') ? 'en' : locale.startsWith('ja') ? 'ja' : locale.startsWith('ko') ? 'ko' : 'zh-CN';
   const m = messages[key], labels = { sync: m[11], settings: m[12], failed: m[13] };
   const syncing = state?.syncing === true;
   if (!state?.connected) return { connected: false, syncing, hoverText: m[8], quips: [m[8]], labels };
-  const number = (n: number) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  const number = (n: number) => formatTokenCount(n, unit, key);
   const s = state.stats;
   const tokens = `${m[0]} ${number(s.todayTokens)} tokens`;
   // This aggregate includes estimates; never describe it as a bill or account balance.
-  const cost = `${m[1]} USD $${s.todayCostUsd.toFixed(2)}`;
+  const cost = `${m[1]} ${formatUsd(s.todayCostUsd, key)}`;
   const limits = (quota?.providers ?? []).filter(provider => provider.status === 'ready' && !provider.stale)
     .flatMap(provider => provider.windows.filter(window => window.analysisEligible !== false && Number.isFinite(window.usedPercent))
       .map(window => `${provider.label} · ${[window.groupLabel, window.label].filter(Boolean).join(' ')} ${m[10]} ${Math.round(window.usedPercent)}%`));

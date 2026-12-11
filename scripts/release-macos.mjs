@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { hashFile, refreshMetadata, releaseLayout, verifyPlatform } from './release-artifacts.mjs';
-import { macosTauriArgs, macosBuildEnvironment, macosReleasePolicy } from './macos-release-policy.mjs';
+import { assertMacosProof, macosTauriArgs, macosBuildEnvironment, macosReleasePolicy } from './macos-release-policy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DESKTOP = join(ROOT, 'apps/desktop');
@@ -244,13 +244,22 @@ export async function verifyMacosArtifacts({ dir, version, commit, mode, credent
   }
   const temporary = await mkdtemp(join(tmpdir(), 'quotern-macos-verify-'));
   const submissions = {};
+  let nativeSession;
   try {
     for (const architecture of ['x64', 'arm64']) {
       const zip = join(dir, `Quotern-${version}-mac-${architecture}.zip`);
+      const snapshot = join(temporary, `Quotern-${version}-mac-${architecture}.zip`);
+      await copyFile(zip, snapshot);
       const extracted = join(temporary, architecture);
       await mkdir(extracted);
-      await command('ditto', ['-x', '-k', zip, extracted]);
-      await verifyApp(join(extracted, 'Quotern.app'), architecture, version, mode, credentials, command);
+      await command('ditto', ['-x', '-k', snapshot, extracted]);
+      const app = join(extracted, 'Quotern.app');
+      await verifyApp(app, architecture, version, mode, credentials, command);
+      if (architecture === process.arch) {
+        const smoke = join(ROOT, 'scripts/macos-packaged-session.mjs');
+        const result = await command(process.execPath, ['--experimental-strip-types', smoke, app]);
+        nativeSession = { ...JSON.parse(result.stdout), archive: `Quotern-${version}-mac-${architecture}.zip`, sha256: await hashFile(snapshot, 'sha256', 'hex') };
+      }
       const dmg = join(dir, `Quotern-${version}-mac-${architecture}.dmg`);
       if (mode === 'signed') {
         await command('codesign', ['--verify', '--strict', '--verbose=2', dmg]);
@@ -274,10 +283,18 @@ export async function verifyMacosArtifacts({ dir, version, commit, mode, credent
     await rm(temporary, { recursive: true, force: true });
   }
   const files = await Promise.all(releaseLayout(version, 'mac', mode).downloads.map(async name => ({ name, sha512: await hashFile(join(dir, name)) })));
-  await writeFile(join(dir, 'macos-verification.json'), `${JSON.stringify({ schemaVersion: 2, platform: 'darwin', passed: true, version, commit, mode, updatePolicy: policy.updatePolicy, notarized: policy.notarized, teamId: credentials?.teamId ?? null, checks: policy.checks, submissions, files }, null, 2)}\n`);
+  const proof = { schemaVersion: 3, platform: 'darwin', passed: true, version, commit, mode, updatePolicy: policy.updatePolicy, notarized: policy.notarized, teamId: credentials?.teamId ?? null, checks: policy.checks, submissions, files, nativeSession };
+  assertMacosProof(proof, { mode, version, commit });
   // Stapling changes DMG bytes. Generate metadata and blockmaps only after final acceptance.
   await refreshMetadata({ dir, platform: 'mac', version, macosMode: mode });
-  await verifyPlatform({ dir, platform: 'mac', version, commit, macosMode: mode, writeManifest: true });
+  try {
+    await writeFile(join(dir, 'macos-verification.json'), `${JSON.stringify(proof, null, 2)}\n`);
+    await verifyPlatform({ dir, platform: 'mac', version, commit, macosMode: mode, writeManifest: true });
+  } catch (error) {
+    await rm(join(dir, 'macos-verification.json'), { force: true });
+    await rm(join(dir, 'mac-artifacts.json'), { force: true });
+    throw error;
+  }
   console.log(`Verified ${mode} macOS release files without uploading: ${dir}`);
 }
 

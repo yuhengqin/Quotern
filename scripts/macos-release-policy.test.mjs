@@ -43,11 +43,19 @@ test('ad-hoc builder cannot import signing credentials or search the caller keyc
 
 test('ad-hoc evidence cannot claim notarization or pass a signed assembly request', () => {
   const context = { mode: 'adhoc', version: '0.1.13', commit: 'a'.repeat(40) };
-  const proof = { schemaVersion: 2, platform: 'darwin', passed: true, mode: 'adhoc', updatePolicy: 'manual', notarized: false, version: context.version, commit: context.commit, teamId: null,
-    checks: ['codesign', 'adhoc-signature', 'architecture', 'version', 'update-policy', 'zip-extracted', 'dmg-mounted'] };
+  const nativeSession = { architecture: 'arm64', systemVersion: '26.1', archive: 'Quotern-0.1.13-mac-arm64.zip', sha256: 'a'.repeat(64), sessionId: 'seed-codex-1', homeTokens: 60, reopenedTokens: 60, detailTokens: 60, cleanExit: true, hostPid: 120, sidecarPid: 121, processGroup: [120, 121] };
+  const proof = { schemaVersion: 3, platform: 'darwin', passed: true, mode: 'adhoc', updatePolicy: 'manual', notarized: false, version: context.version, commit: context.commit, teamId: null, nativeSession,
+    checks: ['codesign', 'adhoc-signature', 'architecture', 'version', 'update-policy', 'zip-extracted', 'dmg-mounted', 'native-session'] };
   assertMacosProof(proof, context);
   assert.throws(() => assertMacosProof({ ...proof, notarized: true }, context), /notar|policy/i);
   assert.throws(() => assertMacosProof(proof, { ...context, mode: 'signed' }), /mode|policy/i);
   assert.throws(() => assertMacosProof({ ...proof, checks: [...proof.checks, 'stapler'] }, context), /notar|checks/i);
   assert.throws(() => assertMacosProof({ ...proof, checks: [] }, context), /checks/i);
+  for (const change of [{ cleanExit: false }, { detailTokens: 61 }, { homeTokens: 0 }, { reopenedTokens: undefined }, { reopenedTokens: 61 }, { architecture: 'x64' }, { sha256: '' }]) {
+    assert.throws(() => assertMacosProof({ ...proof, nativeSession: { ...nativeSession, ...change } }, context), /native session/i);
+  }
+  for (const change of [{ processGroup: undefined }, { processGroup: [120] }, { sidecarPid: 120 }]) {
+    assert.throws(() => assertMacosProof({ ...proof, nativeSession: { ...nativeSession, ...change } }, context), /process/i);
+  }
+  assert.throws(() => assertMacosProof({ ...proof, schemaVersion: 2, nativeSession: undefined }, context), /evidence/i);
 });

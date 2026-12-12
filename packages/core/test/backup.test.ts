@@ -196,3 +196,25 @@ test('Desktop backup retains its separate quota store without replacing CLI quot
   assert.equal(await readFile(join(restored, 'quota/history.json'), 'utf8'), '{}');
   assert.equal(verifyDataBackup(await createDataBackup(restored)).fileCount, 5);
 }));
+
+for (const suffix of ['\n{"incomplete":', '', '\n{"text":"' + 'x'.repeat(70_000)]) {
+  test('backup after pending append preserves valid rows with tail length ' + suffix.length, async () => fixture(async (root, dir) => {
+    const path = join(dir, 'queue/2026-11.jsonl');
+    const fresh = { ...row, input_tokens: 100, total_tokens: 100 };
+    const other = { ...row, project: 'other' };
+    await writeFile(path, [row, other].map(v => JSON.stringify(v)).join('\n') + suffix);
+    await writeFile(join(dir, '.pending-usage.json'), JSON.stringify({ version: 1, rows: [fresh] }));
+    await writeFile(join(dir, '.next-cursors.json'), JSON.stringify({ codex: { files: {} } }));
+    const backup = await createDataBackup(dir);
+    verifyDataBackup(backup);
+    const target = join(root, 'restored');
+    await restoreDataBackup(backup, target);
+    const { loadRecentBuckets } = await import('../src/queue/index.js');
+    for (const folder of [dir, target]) {
+      const rows = await loadRecentBuckets(folder, '2026-01-01');
+      assert.equal(rows.length, 2);
+      assert.equal(rows.find(r => r.project === row.project)?.total_tokens, 100);
+      assert.equal(rows.find(r => r.project === 'other')?.total_tokens, 10);
+    }
+  }));
+}

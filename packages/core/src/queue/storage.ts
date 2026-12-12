@@ -1,5 +1,5 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, appendFile, mkdir, unlink, stat } from 'node:fs/promises';
+import { open, readdir, readFile, appendFile, mkdir, unlink, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { renameReplacing, writeFileAtomicReplacing, type AtomicWriteIo } from '../atomic-file.js';
@@ -54,6 +54,41 @@ export async function listQueueMonths(dataDir: string): Promise<string[]> {
     .sort();
 }
 
+// Only a pending append authorizes tail repair. Never discard a complete
+// final record without a newline or skip corruption in earlier records.
+async function repairAppendTail(file: string): Promise<void> {
+  const handle = await open(file, 'r+').catch(error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!handle) return;
+  try {
+    const { size } = await handle.stat();
+    let end = size;
+    const parts: Buffer[] = [];
+    while (end > 0) {
+      const start = Math.max(0, end - 65536);
+      const part = Buffer.alloc(end - start);
+      const { bytesRead } = await handle.read(part, 0, part.length, start);
+      if (bytesRead !== part.length) throw new Error('Queue changed during recovery');
+      const newline = part.lastIndexOf(10);
+      parts.push(part.subarray(newline + 1));
+      end = start + newline + 1;
+      if (newline >= 0) break;
+    }
+    if (end === size) return;
+    const tail = Buffer.concat(parts.reverse()).toString('utf8');
+    try {
+      JSON.parse(tail);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      await handle.truncate(end);
+      return;
+    }
+    await handle.write('\n', size);
+  } finally { await handle.close(); }
+}
+
 export async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucket[], recover = false): Promise<void> {
   if (buckets.length === 0) return;
   const byMonth = new Map<string, QueueBucket[]>();
@@ -66,7 +101,8 @@ export async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucke
     const file = join(queueDir(dataDir), `${month}.jsonl`);
     await mkdir(queueDir(dataDir), { recursive: true });
     const lines = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-    await appendFile(file, recover ? '\n' + lines : lines, 'utf8');
+    if (recover) await repairAppendTail(file);
+    await appendFile(file, lines, 'utf8');
   }
   await updateManifest(dataDir, Array.from(byMonth.keys()), byMonth);
 }

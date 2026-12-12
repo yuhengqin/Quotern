@@ -4,6 +4,7 @@ import {
   DEFAULT_DATA_DIR,
   DEFAULT_PORT,
   getRunningOwner,
+  stopRuntimeOwner,
   loadConfig,
   saveConfig,
   touchStatsSince,
@@ -15,7 +16,6 @@ import {
   clearPid,
   daemonLogPath,
   readDaemonLogTail,
-  stopPid,
   waitForServiceReady,
 } from './daemon.js';
 import { DEFAULT_HOST, formatListenUrl } from './args.js';
@@ -128,10 +128,16 @@ async function cmdServiceStartBody(
   await touchStatsSince(dir, config, daysAgo != null ? { daysAgo } : undefined);
   if (listen?.port != null) config.serverPort = listen.port;
   if (listen?.host != null) config.serverHost = listen.host;
+  const existing = await getRunningOwner(dir);
+  if (existing?.kind === 'cli') {
+    const ready = await waitForServiceReady(dir, config.serverPort || DEFAULT_PORT, config.serverHost || DEFAULT_HOST);
+    if (!ready.health || ready.pid !== existing.pid) {
+      throw userError(locale, 'service.startTimeout', { path: daemonLogPath(dir) });
+    }
+  }
   if (listen?.port != null || listen?.host != null) {
     await saveConfig(dir, config);
   }
-  const existing = await getRunningOwner(dir);
 
   if (existing != null) {
     // Already running: still ensure autostart is registered.
@@ -192,7 +198,7 @@ export async function cmdServiceStop(locale: SupportedLocale = systemCliLocale()
       console.log(cliT(locale, 'service.stopDesktop', { pid: owner.pid }));
       return;
     }
-    const stopped = await stopPid(owner.pid);
+    const stopped = await stopRuntimeOwner(dir, owner);
     if (!stopped) {
       throw userError(locale, 'service.stopPidFailed', { pid: owner.pid });
     }

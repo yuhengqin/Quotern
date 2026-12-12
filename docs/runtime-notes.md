@@ -16,7 +16,7 @@
 
 正式运行统一使用 `~/.quotern/`，不提供其他目录名称的识别、自动迁移或兼容入口。隔离开发继续使用当前 worktree 的 `.quotern-dev/data`。
 
-同一数据目录的常驻采集由一个 owner 管理，`tud.pid` 记录 `{ pid, kind }`。Desktop 启动时先处理 CLI 自启，再停止 CLI 并接管；macOS / Windows 有对应的 CLI 自启撤销实现。Linux 的撤销分支没有实现，不能据其他平台行为作保证。
+同一数据目录的常驻采集由一个 owner 管理，`tud.pid` 记录 PID、类型、进程启动时间、实例标识与数据目录指纹。接管和停止前会核对目录与存活进程，缺少归属证明的旧版进程需先自行退出。CLI 服务就绪还要求 `/health` 响应头 `X-Quotern-Instance` 与同目录 owner 的实例标识一致。Desktop 启动时先处理 CLI 自启，再停止 CLI 并接管；macOS / Windows 有对应的 CLI 自启撤销实现。Linux 的撤销分支没有实现，不能据其他平台行为作保证。
 
 Desktop 已运行时，另开 `quotern start` 会作为 observer 提供浏览器面板，通过同步完成信号刷新读数，不建立自己的常驻采集调度。`quotern service stop` 停止 CLI 服务时应保留 Desktop owner。
 

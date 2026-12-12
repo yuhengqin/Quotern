@@ -50,12 +50,13 @@ async function readLivePid(dataDir: string): Promise<number | null> {
 export async function probeLocalHealth(
   port: number,
   host = DEFAULT_HOST,
+  instance?: string,
 ): Promise<boolean> {
   try {
     const res = await fetch(`${formatListenUrl(host, port)}/health`, {
-      signal: AbortSignal.timeout(400),
+      signal: AbortSignal.timeout(400), redirect: 'error',
     });
-    if (!res.ok) return false;
+    if (!res.ok || (instance && res.headers.get('X-Quotern-Instance') !== instance)) return false;
     const body = (await res.json()) as { ok?: unknown };
     return body.ok === true;
   } catch {
@@ -90,9 +91,10 @@ export async function waitForServiceReady(
 ): Promise<ServiceReady> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const pid = await readLivePid(dataDir);
-    if (pid != null && await probeLocalHealth(port, host) && await readLivePid(dataDir) === pid) {
-      return { pid, health: true };
+    const owner = await getRunningOwner(dataDir);
+    if (owner?.kind === 'cli' && owner.instance && await probeLocalHealth(port, host, owner.instance)) {
+      const current = await getRunningOwner(dataDir);
+      if (current?.pid === owner.pid && current.instance === owner.instance) return { pid: owner.pid, health: true };
     }
     await new Promise((r) => setTimeout(r, 200));
   }

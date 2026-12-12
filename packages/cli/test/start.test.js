@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
@@ -94,4 +94,32 @@ test('a healthy port without a matching directory owner cannot register a servic
   t.after(async () => { other.close(); await rm(dir, { recursive: true, force: true }); });
   assert.deepEqual(await waitForServiceReady(dir, other.address().port, '127.0.0.1', 100), { pid: null, health: false });
   await assert.rejects(readFile(join(dir, 'tud.pid')), { code: 'ENOENT' });
+});
+
+test('service readiness requires this directory’s CLI instance on the probed port', async t => {
+  const { waitForServiceReady } = await import(new URL('./daemon.js', pathToFileURL(entry)));
+  const root = await mkdtemp(join(tmpdir(), 'quotern-instance-'));
+  const dir = join(root, 'data');
+  await mkdir(dir);
+  const other = createServer((_request, response) => response.end('{"ok":true}'));
+  other.listen(0, '127.0.0.1'); await once(other, 'listening');
+  const spare = createServer();
+  spare.listen(0, '127.0.0.1'); await once(spare, 'listening');
+  const port = spare.address().port;
+  await new Promise(resolve => spare.close(resolve));
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ deviceId: '00000000-0000-4000-8000-000000000001',
+    serverHost: '127.0.0.1', serverPort: port, pricing: { url: 'http://127.0.0.1:' + other.address().port + '/prices' } }));
+  const child = spawn(process.execPath, [entry, 'start'], { stdio: 'ignore', env: {
+    ...process.env, HOME: root, USERPROFILE: root, CODEX_HOME: join(root, '.codex'), CLAUDE_CONFIG_DIR: join(root, '.claude'),
+    QUOTERN_DEV_ISOLATED: '1', QUOTERN_DATA_DIR: dir, QUOTERN_CONFIG_HOME: join(root, 'config'),
+    XDG_CONFIG_HOME: join(root, 'xdg'), XDG_DATA_HOME: join(root, 'local'), NO_PROXY: '127.0.0.1,localhost',
+  } });
+  t.after(async () => {
+    if (child.exitCode === null && !child.signalCode) {
+      const exit = once(child, 'exit'); child.kill(); await exit;
+    }
+    other.close(); await rm(root, { recursive: true, force: true });
+  });
+  assert.deepEqual(await waitForServiceReady(dir, port, '127.0.0.1', 15_000), { pid: child.pid, health: true });
+  assert.deepEqual(await waitForServiceReady(dir, other.address().port, '127.0.0.1', 200), { pid: null, health: false });
 });

@@ -113,6 +113,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
   }
 
   app.get('/health', (c) => {
+    if (deps.cliInstance) c.header('X-Quotern-Instance', deps.cliInstance);
     if (process.env.QUOTERN_DEV_ISOLATED === '1' && process.env.QUOTERN_DEV_INSTANCE_ID) {
       c.header('X-Quotern-Dev-Instance', process.env.QUOTERN_DEV_INSTANCE_ID);
     }

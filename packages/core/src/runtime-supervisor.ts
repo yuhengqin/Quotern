@@ -8,7 +8,7 @@ import {
   clearPid,
   isPidAlive,
   readRuntimeOwner,
-  stopPid,
+  stopRuntimeOwner,
   type RuntimeKind,
 } from './runtime-pid.js';
 
@@ -211,9 +211,8 @@ export function listRuntimePids(kind: RuntimeKind): number[] {
 }
 
 /**
- * Stop every live process that looks like `kind`, except this process session
- * (ancestors + their descendants, so Vite / electron-vite are not killed).
- * Clears `tud.pid` when it pointed at a killed pid.
+ * Only the verified owner of this directory is eligible for eviction.
+ * Keep this session and its descendants protected.
  */
 export async function evictRuntimeKind(
   kind: RuntimeKind,
@@ -226,18 +225,19 @@ export async function evictRuntimeKind(
   const protectedPids = protectedSessionPids(snapshots, exceptPid);
   const stopped: number[] = [];
 
+  const owner = await readRuntimeOwner(dataDir);
   for (const row of snapshots) {
+    if (!owner || owner.kind !== kind || row.pid !== owner.pid) continue;
     if (row.pid === exceptPid || protectedPids.has(row.pid)) continue;
     if (!argsMatchRuntimeKind(row.args, kind)) continue;
-    if (await stopPid(row.pid)) stopped.push(row.pid);
+    if (await stopRuntimeOwner(dataDir, owner)) stopped.push(row.pid);
   }
 
-  const owner = await readRuntimeOwner(dataDir);
   if (
     owner != null &&
     owner.pid !== exceptPid &&
     !protectedPids.has(owner.pid) &&
-    (owner.kind === kind || !isPidAlive(owner.pid))
+    !isPidAlive(owner.pid)
   ) {
     await clearPid(dataDir, owner);
   }

@@ -67,7 +67,7 @@ PR / 分支命名 / 本地开发：[CONTRIBUTING.md](CONTRIBUTING.md)。Desktop 
 
 数据目录 `~/.quotern/`（`packages/core/src/paths.ts`），日志 `~/.quotern/logs/`。
 
-每个数据目录的 `tud.pid`（`{pid,kind}`，`kind` ∈ `{cli,desktop}`）互斥：Desktop 启动停同一数据目录的 CLI 并抢 owner；之后 CLI `start` 只开面板（observer），不创建常驻采集调度。
+每个数据目录的 `tud.pid`（含 PID、类型、启动时间、实例标识与目录指纹，`kind` ∈ `{cli,desktop}`）互斥：Desktop 启动停同一数据目录的 CLI 并抢 owner；之后 CLI `start` 只开面板（observer），不创建常驻采集调度。
 
 ## Dashboard 进 CLI 包
 

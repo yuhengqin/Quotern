@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -303,39 +304,29 @@ test('stopPid refuses to signal the current process', async () => {
   assert.equal(await stopPid(0), true);
 });
 
-test('claimRuntimeOwner force takes over a live owner', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'quotern-pid-'));
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
-    stdio: 'ignore',
+test('desktop takes over the same directory but cannot signal an owner copied from elsewhere', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-pid-a-'));
+  const other = await mkdtemp(join(tmpdir(), 'quotern-pid-b-'));
+  const entry = new URL('../src/runtime-pid.js', import.meta.url).href;
+  const child = spawn(process.execPath, ['--input-type=module', '-e',
+    'import {claimRuntimeOwner} from ' + JSON.stringify(entry) + '; await claimRuntimeOwner(process.argv[1]); console.log("ready"); setTimeout(()=>{},60000)', dir]);
+  t.after(async () => {
+    if (!child.signalCode && child.exitCode === null) child.kill();
+    await Promise.all([dir, other].map(path => rm(path, { recursive: true, force: true })));
   });
-  assert.ok(child.pid);
-  await writeRuntimeOwner({ pid: child.pid, kind: 'cli' }, dir);
-  const claim = await claimRuntimeOwner(dir, {
-    pid: process.pid,
-    kind: 'desktop',
-    force: true,
-  });
-  assert.equal(claim.role, 'owner');
-  if (claim.role === 'owner') {
-    assert.equal(claim.kind, 'desktop');
-    assert.equal(claim.pid, process.pid);
-  }
-  const deadline = Date.now() + 8_000;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(child.pid!, 0);
-      await new Promise((r) => setTimeout(r, 50));
-    } catch {
-      break;
-    }
-  }
-  try {
-    process.kill(child.pid!, 0);
-    assert.fail('child process should have been stopped');
-  } catch {
-    // expected
-  }
-  await releaseRuntimeOwner(dir, process.pid);
+  await once(child.stdout, 'data', { signal: AbortSignal.timeout(30_000) });
+  const options = { kind: 'desktop', force: true, onlyReplace: 'cli' } as const;
+  await copyFile(pidFilePath(dir), pidFilePath(other));
+  const foreign = await claimRuntimeOwner(other, options);
+  assert.equal(child.signalCode, null);
+  assert.equal(child.exitCode, null);
+  assert.equal((await getRunningOwner(dir))?.pid, child.pid);
+  assert.equal(foreign.role, 'owner');
+  const exit = once(child, 'exit');
+  const local = await claimRuntimeOwner(dir, options);
+  assert.equal(local.role, 'owner');
+  await exit;
+  assert.equal((await getRunningOwner(dir))?.kind, 'desktop');
 });
 
 test('heartbeat freshness expires after stale window or dead pid', async () => {

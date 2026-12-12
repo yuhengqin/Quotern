@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { lock } from 'proper-lockfile';
 import { writeFileAtomicReplacing } from './atomic-file.js';
 import { withDataTransaction } from './data-transaction.js';
-import { mkdir, readFile, unlink } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { resolveDataDir } from './paths.js';
@@ -20,6 +21,9 @@ export interface RuntimeOwner {
    * written. Detects PID reuse after the original owner exited.
    */
   startedAt?: string;
+  /** Public launch identifier, separate from the private sync channel. */
+  instance?: string;
+  directory?: string;
 }
 
 export function pidFilePath(dataDir = resolveDataDir()): string {
@@ -343,6 +347,8 @@ export function parseRuntimeOwner(raw: string): RuntimeOwner | null {
         pid?: unknown;
         kind?: unknown;
         startedAt?: unknown;
+        instance?: unknown;
+        directory?: unknown;
       };
       const pid = Number(parsed.pid);
       if (!Number.isInteger(pid) || pid <= 0 || !isRuntimeKind(parsed.kind)) {
@@ -352,7 +358,12 @@ export function parseRuntimeOwner(raw: string): RuntimeOwner | null {
         typeof parsed.startedAt === 'string' && parsed.startedAt.trim()
           ? parsed.startedAt.trim()
           : undefined;
-      return startedAt ? { pid, kind: parsed.kind, startedAt } : { pid, kind: parsed.kind };
+      const owner: RuntimeOwner = { pid, kind: parsed.kind, ...(startedAt ? { startedAt } : {}) };
+      if (typeof parsed.instance === 'string' && typeof parsed.directory === 'string') {
+        owner.instance = parsed.instance;
+        owner.directory = parsed.directory;
+      }
+      return owner;
     } catch {
       return null;
     }
@@ -364,6 +375,12 @@ export function parseRuntimeOwner(raw: string): RuntimeOwner | null {
   return { pid, kind: 'cli' };
 }
 
+async function ownerDirectory(dataDir: string, owner: RuntimeOwner): Promise<string> {
+  return createHash('sha256').update(JSON.stringify([
+    await realpath(dataDir), owner.pid, owner.kind, owner.startedAt, owner.instance,
+  ])).digest('hex');
+}
+
 export async function readRuntimeOwner(
   dataDir = resolveDataDir(),
 ): Promise<RuntimeOwner | null> {
@@ -371,7 +388,9 @@ export async function readRuntimeOwner(
   if (!existsSync(path)) return null;
   try {
     const raw = await readFile(path, 'utf8');
-    return parseRuntimeOwner(raw);
+    const owner = parseRuntimeOwner(raw);
+    if (owner?.instance && owner.directory !== await ownerDirectory(dataDir, owner)) return null;
+    return owner;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return null;
@@ -403,11 +422,12 @@ async function writeOwnerUnlocked(
 ): Promise<void> {
   await mkdir(dataDir, { recursive: true });
   const startedAt = owner.startedAt ?? (await readProcessIdentity(owner.pid)).startedAt ?? undefined;
-  const payload = JSON.stringify({
-    pid: owner.pid,
-    kind: owner.kind,
-    ...(startedAt ? { startedAt } : {}),
-  });
+  const record: RuntimeOwner = { pid: owner.pid, kind: owner.kind, ...(startedAt ? { startedAt } : {}) };
+  if (owner.pid === process.pid) {
+    record.instance = randomUUID();
+    record.directory = await ownerDirectory(dataDir, record);
+  }
+  const payload = JSON.stringify(record);
   await writeFileAtomicReplacing(pidFilePath(dataDir), `${payload}\n`);
 }
 
@@ -454,10 +474,11 @@ export type RuntimeClaimResult =
  * Soft then hard kill. Returns true if the process is gone.
  * Never signals the current process.
  */
-export async function stopPid(pid: number, timeoutMs = 5000): Promise<boolean> {
+export async function stopPid(pid: number, timeoutMs = 5000, confirm?: () => Promise<boolean>): Promise<boolean> {
   if (pid === process.pid) return false;
   if (!isPidAlive(pid)) return true;
 
+  if (confirm && !await confirm()) return !isPidAlive(pid);
   try {
     process.kill(pid, 'SIGTERM');
   } catch {
@@ -472,6 +493,7 @@ export async function stopPid(pid: number, timeoutMs = 5000): Promise<boolean> {
 
   if (!isPidAlive(pid)) return true;
 
+  if (confirm && !await confirm()) return !isPidAlive(pid);
   try {
     if (process.platform === 'win32') {
       spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
@@ -487,6 +509,18 @@ export async function stopPid(pid: number, timeoutMs = 5000): Promise<boolean> {
 
   await new Promise((r) => setTimeout(r, 200));
   return !isPidAlive(pid);
+}
+
+// A legacy record is enough to avoid double collection, never to authorize
+// a signal. Re-check the launch and directory even before escalating to kill.
+export async function stopRuntimeOwner(dir: string, expected: RuntimeOwner): Promise<boolean> {
+  if (!expected.instance || !expected.startedAt) return false;
+  return stopPid(expected.pid, 5000, async () => {
+    const identity = await readProcessIdentity(expected.pid, true);
+    if (identity.startedAt !== expected.startedAt) return false;
+    const current = await readRuntimeOwner(dir);
+    return current?.instance === expected.instance && current?.pid === expected.pid && current.kind === expected.kind;
+  });
 }
 
 /**
@@ -514,7 +548,8 @@ export async function claimRuntimeOwner(
   if (result.role === 'owner' || !opts.force || (opts.onlyReplace && opts.onlyReplace !== result.ownerKind)) return result;
   const current = await getRunningOwner(dataDir);
   if (current?.pid === result.ownerPid && current.kind === result.ownerKind) {
-    if (!await stopPid(current.pid) && isPidAlive(current.pid)) {
+    if (!current.instance) throw new Error('无法确认旧版采集进程的数据目录，请先退出该进程再重试');
+    if (!await stopRuntimeOwner(dataDir, current) && isPidAlive(current.pid)) {
       throw new Error('无法结束占用进程 ' + runtimeKindLabel(current.kind) + ' pid ' + current.pid);
     }
   }

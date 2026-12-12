@@ -32,8 +32,9 @@ async function inspect(pid: number): Promise<ProcessIdentity> {
 }
 
 /** Cache only successful, short-lived probes; concurrent callers share one query. */
-export async function readProcessIdentity(pid: number): Promise<ProcessIdentity> {
+export async function readProcessIdentity(pid: number, fresh = false): Promise<ProcessIdentity> {
   if (!Number.isInteger(pid) || pid <= 0) return { args: null, startedAt: null };
+  if (fresh) return inspect(pid);
   const hit = cache.get(pid);
   if (hit && Date.now() - hit.at < 2000) return hit.value;
   let operation = pending.get(pid);

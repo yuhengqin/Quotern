@@ -296,7 +296,9 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
   // CLI owns its quota history; Electron keeps its existing userData store.
   quotaRuntime = await createQuotaRuntime({ directory: join(dir, 'quota'), snapshot: { directory: dir, runtime: 'cli' } });
 
+  const owner = isObserver ? null : await getRunningOwner(dir);
   const app = createLocalApiApp({
+    cliInstance: owner?.pid === process.pid && owner.kind === 'cli' ? owner.instance : undefined,
     quota: quotaRuntime,
     forwardRange: isObserver ? async (days, custom) => {
       const reply = await requestOwnerSync(dir, { days, custom });

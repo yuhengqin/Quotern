@@ -143,7 +143,7 @@ npm 不支持跨包原子发布。某个包已上传而后续步骤失败时，�
 [Desktop 安装升级验收](.github/workflows/desktop-upgrade.yml) 仅在 Actions 手动运行。它在 GitHub 托管的 macOS Apple Silicon、Intel 和 Windows x64、ARM64 环境中，先核对固定基线 v1.1.2 的安装包 SHA-256，再实际运行旧版与本次构建。只读仓库内容，不使用签名凭据，不上传安装包或创建 Release。
 
 - macOS 验证 ad-hoc 应用原位替换、历史延续、增量采集和进程恢复，使用下文的打包升级测试。
-- Windows 先安装当前用户版并核对旧版用量，再构建候选包。验证 NSIS 更新、安装位置与文件摘要、重启和便携版。每次启动使用独立的 WebView2 数据目录，核对首页与会话用量，退出后检查进程状态及采集文件。
+- Windows 先安装当前用户版并核对旧版用量，再构建候选包。验证 NSIS 更新、安装位置与文件摘要、重启和便携版。托管运行器在临时目录编译[测试启动器](scripts/windows-upgrade-launch.c)，以当前账号的普通权限运行客户端，避免高权限进程忽略 WebView2 环境参数。启动器不进入产品包，不改机器策略。每次启动使用独立的 WebView2 数据目录，核对首页与会话用量，退出后检查进程状态及采集文件。
 - 运行器结果只覆盖上述路径。交互式安装向导、全用户安装、Electron 迁移、签名自动更新和实体设备休眠仍需单独验收。更换基线时同时复核[校验值和启动参数](scripts/desktop-upgrade-ci.mjs)。
 
 入口为 [release-desktop.yml](./.github/workflows/release-desktop.yml)。`v*` tag push 和 Actions 手动运行默认只验证，不上传 GitHub Release。Windows、macOS、源码归档三个任务全部成功后，汇总任务再次校验实际文件、更新清单、blockmap、版本和 commit，生成 `desktop-release-verified` artifact 及 `checksums-sha256.txt`。

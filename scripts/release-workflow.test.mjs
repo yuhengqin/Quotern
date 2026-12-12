@@ -37,6 +37,10 @@ test('安装升级验收只允许手动执行，覆盖四种原生运行器，�
   const upgrade = script.indexOf("await readUsage(exe, 'upgrade'");
   assert.ok(previous >= 0 && previous < build && build < upgrade);
   assert.doesNotMatch(JSON.stringify(workflow), /build:desktop:win/);
+  const launcher = job.steps.find(step => step.run?.includes('windows-upgrade-launch.c'));
+  assert.equal(launcher.if, "runner.os == 'Windows'");
+  assert.match(launcher.run, /Set-Location \$env:RUNNER_TEMP/);
+  assert.match(script, /launchProbe\(launcher,/);
 });
 
 test('WebView2 discovery waits for the isolated profile and omits query details on failure', async () => {

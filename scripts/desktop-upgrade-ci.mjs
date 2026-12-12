@@ -85,8 +85,9 @@ async function windows(work, oldSetup) {
 
   async function readUsage(executable, stage, expected) {
     const webview = join(work, stage, 'webview');
-    const probe = await launchProbe(executable, join(work, stage), {
-      webview2: true,
+    const launcher = join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
+    const probe = await launchProbe(launcher, join(work, stage), {
+      webview2: true, args: [executable],
       prepare(env) {
         delete env.PORTABLE_EXECUTABLE_FILE;
         // This is an empty hosted Windows account. Let the OS locate its installed
@@ -174,6 +175,6 @@ assert.ok(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMEN
   '仅允许在 GitHub 托管的临时运行器上安装和替换历史版本');
 assert.ok(['darwin', 'win32'].includes(process.platform));
 assert.equal(process.arch, process.env.RUNNER_ARCH?.toLowerCase(), '需要本机架构的 Node');
-const work = await mkdtemp(join(process.env.RUNNER_TEMP, 'quotern-upgrade-'));
+const work = await mkdtemp(join(process.platform === 'win32' ? process.env.LOCALAPPDATA : process.env.RUNNER_TEMP, 'quotern-upgrade-'));
 console.log(JSON.stringify({ platform: process.platform, arch: process.arch, commit: process.env.GITHUB_SHA, baseline }));
 await (process.platform === 'win32' ? windows : macOS)(work, await previousPackage(work));

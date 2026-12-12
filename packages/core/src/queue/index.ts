@@ -76,14 +76,29 @@ export async function clearCursors(dataDir: string): Promise<void> {
   return withDataTransaction(dataDir, () => clearCursorsUnlocked(dataDir));
 }
 async function clearCursorsUnlocked(dataDir: string): Promise<void> {
-  await writeFileAtomic(join(dataDir, 'cursors.json'), '{}\n');
+  // A wider scan replaces precise rows, but must still be able to retract
+  // the old ledger's provisional rows, including those in another month.
+  const { codex } = await loadCursors(dataDir);
+  const gaps = codex?.ledgerGaps;
+  const next: CursorsFile = {};
+  if (codex && gaps && Object.keys(gaps).length) {
+    const ids = new Set(Object.values(gaps).flat().map(item => item.threadId));
+    next.codex = {
+      files: {}, ledgerRescan: true, ledgerGaps: gaps,
+      ledgerTotals: Object.fromEntries(Object.entries(codex.ledgerTotals ?? {}).filter(([id]) => ids.has(id))),
+      ledgerReadings: Object.fromEntries(Object.entries(codex.ledgerReadings ?? {}).filter(([id]) => ids.has(id))),
+    };
+  }
+  await writeFileAtomic(join(dataDir, 'cursors.json'), JSON.stringify(next) + '\n');
   resetCursorsCache(dataDir);
 }
 
 /** Reset incremental cursors + local queue so the next sync can re-collect. */
 export async function resetLocalUsageCache(dataDir: string): Promise<void> {
   await withDataTransaction(dataDir, async () => {
-    await clearCursors(dataDir); await clearQueueBuckets(dataDir);
+    await writeFileAtomic(join(dataDir, 'cursors.json'), '{}\n');
+    resetCursorsCache(dataDir);
+    await clearQueueBuckets(dataDir);
     await unlink(join(dataDir, RECOVERY_FILE)).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; });
   });
 }

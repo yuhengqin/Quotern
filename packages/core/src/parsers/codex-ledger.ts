@@ -61,6 +61,8 @@ export interface CodexLedgerThread {
 
 /** A provisional amount that later JSONL evidence can replace. */
 export interface LedgerGap {
+  /** Exclusive upper bound of this provisional interval, before later ledger advances. */
+  endTokens?: number;
   timestampMs: number;
   threadId: string;
   row: QueueBucket;
@@ -196,6 +198,8 @@ export function loadCodexLedgerThreads(opts: LoadCodexLedgerOptions): LoadCodexL
       let mtimeMs = 0;
       try {
         mtimeMs = statSync(dbPath).mtimeMs;
+        const wal = statSync(dbPath + '-wal', { throwIfNoEntry: false });
+        if (wal?.size) mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
       } catch (err) {
         if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') continue;
         throw err;
@@ -333,7 +337,7 @@ export function reconcileCodexLedgerThread(
       );
       wrote = true;
       opts.onGap?.(thread.id, gap, {
-        threadId: thread.id, timestampMs: thread.timestampMs,
+        threadId: thread.id, timestampMs: thread.timestampMs, endTokens: thread.tokensUsed,
         row: { ...totals, source: 'codex', collector: CODEX_LEDGER_COLLECTOR, model: thread.model || UNKNOWN_MODEL,
           project: normalizeProjectName(thread.cwd ? resolveProjectName(thread.cwd) : UNKNOWN_MODEL), hour_start: hourStart },
       });
@@ -345,6 +349,7 @@ export function reconcileCodexLedgerThread(
 }
 
 export interface ApplyCodexLedgerOptions {
+  loaded?: LoadCodexLedgerResult;
   dbMtimes: Record<string, number>;
   ledgerTotals: Record<string, { tokens: number }>;
   ledgerReadings?: Record<string, number>;
@@ -375,7 +380,7 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
   const needsRead = [...opts.scans.values()].some(
     (scan) => scan.emitted > 0 && (!scan.sessionId || opts.ledgerTotals[scan.sessionId] == null),
   );
-  const loaded = loadCodexLedgerThreads({
+  const loaded = opts.loaded ?? loadCodexLedgerThreads({
     dbMtimes: opts.dbMtimes,
     force: needsRead,
   });

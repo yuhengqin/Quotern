@@ -30,7 +30,7 @@ import {
   type BucketAccumulator,
 } from './shared.js';
 import {
-  applyCodexLedger,
+  applyCodexLedger, loadCodexLedgerThreads,
   codexLedgerDbPaths,
   type CodexRolloutScan, type LedgerGap,
 } from './codex-ledger.js';
@@ -228,6 +228,7 @@ function findMovedCodexCursor(
 }
 
 export interface ParseCodexResult {
+  fullRescan?: boolean;
   ledgerReversals?: QueueBucket[];
   error?: string;
   buckets: QueueBucket[];
@@ -259,6 +260,46 @@ export async function parseCodexIncremental(
   const bucketState: BucketAccumulator = new Map();
   const ledgerReversals: QueueBucket[] = [];
   const gaps: Record<string, LedgerGap[]> = codexCursor.ledgerGaps ?? {};
+  const rebuilding = codexCursor.ledgerRescan === true;
+  delete codexCursor.ledgerRescan;
+  // Detect a ledger reset before any late detail can consume old credit.
+  // Reuse this read for final reconciliation, including WAL-only updates.
+  let loaded: ReturnType<typeof loadCodexLedgerThreads> | undefined;
+  function prepareCredits(session: string) {
+    if (loaded || !Object.hasOwn(gaps, session)) return;
+    loaded = loadCodexLedgerThreads({ dbMtimes: codexCursor.dbMtimes ??= {} });
+    if (loaded.error) throw new Error(loaded.error);
+    const readings = new Map(loaded.threads.map(t => [t.id, t.tokensUsed]));
+    for (const [id, items] of Object.entries(gaps)) {
+      gaps[id] = items.filter(({ threadId }) => {
+        const now = readings.get(threadId);
+        return !now || now >= (codexCursor.ledgerReadings?.[threadId] ?? 0);
+      });
+      if (!gaps[id]!.length) delete gaps[id];
+    }
+  }
+
+  function retract(session: string | null, tokens: number, cumulative: number, timestamp: string): number {
+    if (!session || !Object.hasOwn(gaps, session)) return 0;
+    const items = gaps[session]!;
+    let removed = 0;
+    for (const { row, timestampMs, threadId, endTokens } of items) {
+      const end = endTokens ?? codexCursor.ledgerTotals?.[threadId]?.tokens ?? 0;
+      const overlap = cumulative > 0
+        ? Math.min(end, cumulative) - Math.max(end - row.total_tokens, cumulative - tokens)
+        : Date.parse(timestamp) <= timestampMs ? tokens : 0;
+      const amount = Math.min(tokens - removed, overlap, row.total_tokens);
+      if (amount <= 0) continue;
+      row.input_tokens -= amount;
+      row.total_tokens -= amount;
+      ledgerReversals.push({ ...row, input_tokens: amount, total_tokens: amount,
+        conversation_count: row.total_tokens ? 0 : row.conversation_count });
+      removed += amount;
+    }
+    gaps[session] = items.filter(item => item.row.total_tokens > 0);
+    if (!gaps[session]!.length) delete gaps[session];
+    return removed;
+  }
   // Basenames already counted before this round. A file scanned now is not
   // "already counted" — that would seed away a same-round ledger tail.
   const priorRolloutNames = new Set(Object.keys(codexCursor.files).map((p) => basename(p)));
@@ -397,6 +438,7 @@ export async function parseCodexIncremental(
       continue;
     }
 
+    if (meta.sessionId) prepareCredits(meta.sessionId);
     const scan: CodexRolloutScan = {
       emitted: 0,
       lifetime: null,
@@ -569,7 +611,13 @@ export async function parseCodexIncremental(
           if (totalUsage) prevTotalMap.set(modelKey, { ...totalUsage });
           lastUsageSnapshot = snapshot;
           const skipped = normalizeCodexUsage(rawUsage);
-          if (skipped) scan.observed += skipped.total_tokens;
+          if (skipped && !repeated) {
+            scan.observed += skipped.total_tokens;
+            if (tokenCountSeen > alreadyCountedRecords && tokenEvent.timestamp) {
+              const amount = retract(sessionUuid, skipped.total_tokens, cumulative || (rebuilding ? scan.observed : 0), tokenEvent.timestamp);
+              if (!rebuilding) scan.observed -= amount;
+            }
+          }
         }
         continue;
       }
@@ -649,26 +697,9 @@ export async function parseCodexIncremental(
       );
       // Replace provisional amounts in their original buckets. A later request
       // without cumulative evidence cannot be assumed to explain an older gap.
-      let net = delta.total_tokens;
-      const credits = sessionUuid && Object.hasOwn(gaps, sessionUuid) ? gaps[sessionUuid] : undefined;
-      if (credits && sessionUuid && !pending) {
-        for (const { row, timestampMs, threadId } of credits) {
-          const ceiling = codexCursor.ledgerTotals?.[threadId]?.tokens ?? 0;
-          const overlap = cumulative > 0 ? Math.max(0, ceiling - cumulative + net)
-            : Date.parse(ts) <= timestampMs ? net : 0;
-          const amount = Math.min(net, overlap, row.total_tokens);
-          if (!amount) continue;
-          row.input_tokens -= amount;
-          row.total_tokens -= amount;
-          ledgerReversals.push({ ...row, input_tokens: amount, total_tokens: amount,
-            conversation_count: row.total_tokens ? 0 : row.conversation_count });
-          net -= amount;
-          scan.observed -= amount;
-        }
-        gaps[sessionUuid] = credits.filter(item => item.row.total_tokens > 0);
-        if (!gaps[sessionUuid]!.length) delete gaps[sessionUuid];
-      }
-      scan.emitted += net;
+      const removed = retract(sessionUuid, delta.total_tokens, cumulative || (rebuilding ? scan.observed : 0), ts);
+      if (!rebuilding) scan.observed -= removed;
+      scan.emitted += delta.total_tokens - removed;
       eventsParsed += 1;
     }
 
@@ -691,6 +722,12 @@ export async function parseCodexIncremental(
       eventsParsed++;
     }
     if (sessionUuid && scan.lifetime !== null) scan.lifetime += compactionLifetime(compactions, sessionUuid);
+
+    if (rebuilding && sessionUuid && codexCursor.ledgerTotals?.[sessionUuid]) {
+      // This scan re-emits the entire precise history, not a new increment.
+      scan.lifetime ??= scan.observed;
+      scan.emitted = 0;
+    }
 
     const prevTotalSave: CodexFileCursor['prevTotal'] = {};
     for (const [k, v] of prevTotalMap.entries()) {
@@ -730,6 +767,7 @@ export async function parseCodexIncremental(
     if (!codexCursor.dbMtimes) codexCursor.dbMtimes = {};
     if (!codexCursor.ledgerReadings) codexCursor.ledgerReadings = {};
     const ledger = applyCodexLedger({
+      loaded,
       dbMtimes: codexCursor.dbMtimes,
       ledgerTotals: codexCursor.ledgerTotals,
       ledgerReadings: codexCursor.ledgerReadings,
@@ -753,9 +791,10 @@ export async function parseCodexIncremental(
 
   const buckets = bucketsFromState(bucketState, 'codex');
   if (Object.keys(gaps).length) codexCursor.ledgerGaps = gaps;
+  else delete codexCursor.ledgerGaps;
   originalCursors.codex = codexCursor;
   return {
-    result: { buckets, eventsParsed, filesProcessed, ...(ledgerError ? { error: ledgerError } : {}), ...(ledgerReversals.length ? { ledgerReversals } : {}) },
+    result: { buckets, eventsParsed, filesProcessed, ...(rebuilding ? { fullRescan: true } : {}), ...(ledgerError ? { error: ledgerError } : {}), ...(ledgerReversals.length ? { ledgerReversals } : {}) },
     cursors: originalCursors,
   };
 }

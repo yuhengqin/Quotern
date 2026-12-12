@@ -254,7 +254,7 @@ async function syncSourceBuckets(
   }
 
   // No new buckets → skip queue merge/IO entirely (source fingerprint unchanged).
-  if (result.buckets.length === 0) {
+  if (result.buckets.length === 0 && !result.ledgerReversals?.length) {
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
@@ -301,7 +301,8 @@ async function syncSourceBuckets(
     const key = bucketKey(delta);
     const prev = working.get(key);
     const replaceBucket =
-      snapshot || Boolean(delta.collector && options?.snapshotCollectors?.has(delta.collector));
+      (snapshot && !(source === 'codex' && result.fullRescan && delta.collector === 'codex-ledger')) ||
+      Boolean(delta.collector && options?.snapshotCollectors?.has(delta.collector));
     working.set(key, replaceBucket ? delta : prev ? mergeBuckets(prev, delta) : delta);
   }
   const touched = new Set(affected.map((bucket) => unknownAlignGroupKey(bucket)));

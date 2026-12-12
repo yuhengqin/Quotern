@@ -165,6 +165,7 @@ export interface CursorsFile {
     ledgerTotals?: Record<string, { tokens: number }>;
     /** Actual ledger readings, separate from the combined reported watermark. */
     ledgerReadings?: Record<string, number>;
+    ledgerRescan?: boolean;
     ledgerGaps?: Record<string, import('./parsers/codex-ledger.js').LedgerGap[]>;
     /** mtimeMs of each `state_*.sqlite` last read. */
     dbMtimes?: Record<string, number>;

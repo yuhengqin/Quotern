@@ -1048,3 +1048,66 @@ test('late precise usage replaces provisional ledger tokens across rounds and bu
     }
   });
 });
+
+for (const mode of ['pending', 'expand', 'fork', 'reset', 'replay-only', 'rescan'] as const) {
+  test('ledger chronology: ' + mode, async t => {
+    const home = await mkdtemp(join(tmpdir(), 'quotern-chronology-'));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    await withIsolatedCodexHome(home, async () => {
+      const { syncCodex } = await import('../src/sync/index.js');
+      const { loadRecentBuckets, resetCursorsCache, clearCursors } = await import('../src/queue/index.js');
+      const { loadConfig, daysAgoIso } = await import('../src/config.js');
+      const { createLocalApiApp } = await import('../src/server/local-api.js');
+      const { BucketStore } = await import('../src/server/state.js');
+      const dir = join(home, 'data');
+      const { config } = await loadConfig(dir);
+      config.localCollectSince = config.statsSince = daysAgoIso(7);
+      const file = ledgerRolloutPath(home, ROLLOUT_NAME);
+      const db = join(codexHome(home), 'state_5.sqlite');
+      const at = Date.now() - 86400_000;
+      const timestamp = new Date(at).toISOString();
+      const meta = (id: string, parent?: string) => JSON.stringify({ type: 'session_meta', payload: { id, forked_from_id: parent } });
+      const row = (input: number, cumulative: number) => tokenLine({ timestamp, input, cumulative });
+      const seed = row(60, 60);
+      const fork = mode === 'fork' || mode === 'replay-only';
+      await mkdir(join(file, '..'), { recursive: true });
+      if (fork) await writeFile(join(file, '..', 'parent.jsonl'), [meta('p'), seed, ''].join('\n'));
+      else if (mode !== 'reset') await writeFile(file, [meta('c'), seed, ''].join('\n'));
+      await createLedger(db, [{ id: 'c', rolloutPath: file, tokensUsed: 100, model: 'gpt-5.6-sol', recencyAtMs: at + 1500 }]);
+      const sync = async () => { resetCursorsCache(dir); await syncCodex(dir, config); };
+      const total = async () => sumTokens(await loadRecentBuckets(dir, config.statsSince));
+      await sync();
+      assert.equal(await total(), fork ? 160 : 100);
+      if (mode === 'reset') {
+        const sqlite = new DatabaseSync(db);
+        sqlite.exec('UPDATE threads SET tokens_used = 10');
+        sqlite.close(); resetSqliteQueryCache();
+        await writeFile(file, [meta('c'), row(10, 10), ''].join('\n'));
+      } else {
+        if (fork) await writeFile(file, [meta('c', 'p'), seed, ''].join('\n'));
+        if (mode === 'pending') await writeFile(file, JSON.stringify({ timestamp, type: 'token_usage_record',
+          payload: { response_id: 'r', usage: { input_tokens: 40, total_tokens: 40 } } }) + '\n', { flag: 'a' });
+        if (mode !== 'replay-only') await writeFile(file, row(40, 100) + '\n', { flag: 'a' });
+      }
+      const expected = mode === 'reset' ? 110 : 100;
+      if (mode === 'expand') {
+        const bucketStore = new BucketStore();
+        await bucketStore.reload(dir, config.statsSince);
+        const app = createLocalApiApp({ bucketStore, dataDir: dir, getConfig: () => config, runSyncViaRunner: async () => {
+          const r = await syncCodex(dir, config); bucketStore.apply(r.writtenBuckets); return [r];
+        } });
+        const reply = await app.request('/functions/tud-ensure-local-range', { method: 'POST', body: '{"days":30}' });
+        assert.equal((await reply.json()).data.sync.ok, true);
+        assert.equal((await (await app.request('/functions/tud-usage-summary')).json()).data.totalTokens, expected);
+      } else {
+        if (mode === 'rescan') await clearCursors(dir);
+        await sync();
+      }
+      assert.equal(await total(), expected);
+      await sync();
+      assert.equal(await total(), expected);
+      await clearCursors(dir); await sync();
+      assert.equal(await total(), expected, 'cursor reset preserves settled cycles');
+    });
+  });
+}

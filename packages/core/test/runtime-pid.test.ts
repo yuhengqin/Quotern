@@ -105,7 +105,7 @@ test('claimRuntimeOwner becomes owner when no pid', async () => {
   assert.equal(parsed.pid, process.pid);
   assert.equal(parsed.kind, 'cli');
   assert.ok(parsed.startedAt);
-  if (process.platform === 'win32') assert.equal(parsed.startedAt, readProcessStart(process.pid));
+  if (process.platform === 'win32') assert.equal(sameProcessStart(parsed.startedAt, readProcessStart(process.pid)), true);
   await releaseRuntimeOwner(dir, process.pid);
 });
 
@@ -376,7 +376,7 @@ test('Windows verifies a WMIC owner stamp against a CIM probe without losing mic
   });
   const [{ start, cachedMatch, cachedMismatch }] = await once(child, 'message', { signal: AbortSignal.timeout(30_000) });
   assert.match(start, /\.\d{6}0Z$/);
-  assert.equal(readProcessStart(child.pid!), start);
+  assert.equal(sameProcessStart(start, readProcessStart(child.pid!)), true);
   const mismatched = await readRuntimeOwner(other);
   assert.ok(mismatched?.instance);
   assert.equal(isStillSameRuntimeProcess(mismatched), false);

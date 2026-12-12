@@ -26,6 +26,8 @@ export function validSnapshot(row: QueueBucket): boolean {
     case 'cursor-export': return row.source === 'cursor';
     case 'trae-api':
     case 'trae-local-day': return row.source === 'trae' && ['trae-global-api', 'trae-ide', ''].includes(row.collector ?? '');
+    case 'codex-replay': return row.source === 'codex' && !row.collector;
+    case 'zcode-rescan': return row.source === 'zcode' && row.collector === 'zcode';
     default: return false;
   }
 }

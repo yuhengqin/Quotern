@@ -9,7 +9,7 @@ export type {
 
 /** Local evidence for an absolute replacement, never a billing identity. */
 export interface UsageSnapshotEvidence {
-  basis: 'cursor-export' | 'trae-api' | 'trae-local-day';
+  basis: 'cursor-export' | 'trae-api' | 'trae-local-day' | 'codex-replay' | 'zcode-rescan';
   accountRef?: string;
 }
 
@@ -319,6 +319,9 @@ export interface CursorsFile {
     >;
   };
   zcode?: {
+    cursorVersion?: number;
+    /** Old buckets absent from a rescan. Replace on first reappearance. */
+    deferredBuckets?: string[];
     messages?: Record<
       string,
       {

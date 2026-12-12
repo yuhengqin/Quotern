@@ -66,7 +66,7 @@ export function validateBackupSessions(value: ObjectValue, source: string): void
 export function validateBackupCursors(value: ObjectValue): void {
   const objectMaps = new Set(['files', 'fileOffsets', 'updateOffsets', 'messages', 'sessionIndex', 'ledgerTotals', 'sessionTotals', 'threadTotals', 'sessionSnapshots', 'sqliteSessions', 'seenUsage', 'seenTurns', 'profiles']);
   const numberMaps = new Set(['databases', 'dbMtimes', 'ledgerReadings', 'ideWatermarks', 'extFileMtimes']);
-  const stringLists = new Set(['seenHashes', 'seenIds', 'seenMessageIds', 'extSeenIds', 'seenSessions', 'unfinishedIds']);
+  const stringLists = new Set(['deferredBuckets', 'seenHashes', 'seenIds', 'seenMessageIds', 'extSeenIds', 'seenSessions', 'unfinishedIds']);
   for (const slot of Object.values(value)) {
     requireValid(object(slot));
     for (const [key, field] of Object.entries(slot)) {

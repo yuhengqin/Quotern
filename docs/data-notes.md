@@ -17,6 +17,7 @@
 
 - Cursor 以当前账号非空导出替换同 key 桶。在本轮涉及月份内，从快照最早半小时起，消失的旧桶连同费用一起清零。空导出没有覆盖下界，保留历史。格式损坏或导出期间换号时跳过本轮。
 - Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。切号只替换本次查询范围，完整分页明确返回空集也可撤回该范围。已由 API 接管时，换号拉取失败保留原值。退出登录后，按本地 SQLite 实际提供用量的北京时间自然日撤回对应 API 桶，即便只剩部分记录也采用本地数值，总量可能下降。无本地记录的日子保留 API 数据。
+- ZCode 遇到达到 50,000 条旧上限的游标或补采时，用可读数据库中的绝对值替换同键旧数值。暂时缺失的桶保留原值，游标的 `deferredBuckets` 记住这些键，恢复后首次出现按绝对值写入，避免把保留的历史再加一次。相关替换可在修订中看到 `zcode-rescan`。
 - AutoClaw / WorkBuddy 还识别 parser 的 `fullRescan` 迁移标记，分别撤销迁移后不再产出的旧项目桶或旧 `unknown` 项目桶。
 - 除 Trae 国际版已完成分页的 API 快照外，空桶结果不会清空已有统计。
 
@@ -78,6 +79,8 @@ Codex JSONL 提供拆分明细，线程数据库提供生命周期累计量。[c
 证据：[账本补差测试](../packages/core/test/codex-ledger.test.ts)。
 
 Codex 计量读取 `sessions` 和 `archived_sessions` 中的 `.jsonl` / `.jsonl.zst`。同目录双副本优先普通文件，共用逻辑路径；游标偏移始终指向解压后的字节。格式切换或归档移动依赖事件身份去重，损坏压缩文件报错且不提交半轮游标。会话元数据采集也读取这两种格式，使用独立快照。
+
+匿名 Codex 日志压缩、移位或被替换时，先核对已计量前缀指纹。旧游标缺少指纹或无法匹配时，采集按项目重读可见匿名日志，在重叠时间桶内以新匿名用量为准，保留能独立核实的会话请求和压缩明细，不冲销独立账本。无来源证据的旧余额可能下降，原值保存在 JSONL 修订中，`codex-replay` 表示此次匿名重放。没有对应新桶的历史不凭空迁移。参见[截断与归档回放](../packages/core/test/zcode-codex-dedup.test.ts)。
 
 独立 compaction 通过 `token_usage_record.response_id` 和 `compacted.compaction_response_id` 配对；仅匹配标记的用量进入统计，状态跨扫描保存。最新请求已被推进的 `token_count` 覆盖时不另加一次；独立用量不改变普通累计差分的基线。首次升级会重放旧文件前缀补识别 compaction，已记录普通事件不重复输出。
 

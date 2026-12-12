@@ -1,6 +1,6 @@
-import { mergeLocalEvidence } from '../local-metrics.js';
+import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
-import { mergePricingRequests } from '../pricing/request-pricing.js';
+import { mergePricingRequests, partitionRequestEvidence, TOKEN_FIELDS } from '../pricing/request-pricing.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
 import { localDateAndHour } from '../timezone.js';
 import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
@@ -149,6 +149,39 @@ function mergeBuckets(a: QueueBucket, b: QueueBucket): QueueBucket {
         }
       : {}),
   };
+}
+
+// An unknown model can have been folded into a named model in this same
+// project and half-hour. Keep independent session and compaction evidence.
+function prepareAnonymousReplay(working: Map<string, QueueBucket>, incoming: QueueBucket[]) {
+  const replay = incoming.filter(row => row.snapshot?.basis === 'codex-replay');
+  if (!replay.length) return;
+  const groups = new Set(replay.map(unknownAlignGroupKey));
+  const keys = new Set(replay.map(bucketKey));
+  const replaced = new Set(replay.flatMap(row => row.pricing_requests?.map(fact => fact.id) ?? []));
+  for (const [key, previous] of working) {
+    if (previous.source !== 'codex' || previous.collector || !groups.has(unknownAlignGroupKey(previous))) continue;
+    const { accepted } = partitionRequestEvidence(previous);
+    const keep = accepted.filter(fact => !replaced.has(fact.id)
+      && (fact.sessionRef || fact.meterKind || fact.requestInputTokens !== undefined));
+    if (!keys.has(key) && keep.length === accepted.length) continue;
+    const known = zeroBucket(previous);
+    known.snapshot = { basis: 'codex-replay' };
+    if (keep.length) {
+      known.pricing_requests = keep;
+      for (const fact of keep) {
+        for (const field of TOKEN_FIELDS) {
+          known[field] += fact[field];
+          known.total_tokens += fact[field];
+        }
+      }
+      known.conversation_count = keep.length;
+      const requests = keep.filter(fact => fact.requestInputTokens !== undefined).length;
+      known.local_metrics = localEvidence(requests, requests === keep.length,
+        Boolean(previous.local_metrics?.cacheReadComplete), Boolean(previous.local_metrics?.cacheWriteComplete));
+    }
+    working.set(key, known);
+  }
 }
 
 function bucketChanged(a: QueueBucket, b: QueueBucket): boolean {
@@ -300,10 +333,16 @@ async function syncSourceBuckets(
       total_tokens: old.total_tokens - reversal.total_tokens,
       conversation_count: Math.max(0, old.conversation_count - reversal.conversation_count) });
   }
+  if (source === 'codex') prepareAnonymousReplay(working, result.buckets);
   for (const delta of result.buckets) {
     const key = bucketKey(delta);
     const prev = working.get(key);
+    if (delta.snapshot?.basis === 'codex-replay' && prev) {
+      working.set(key, prev.total_tokens ? { ...mergeBuckets(prev, delta), snapshot: delta.snapshot } : delta);
+      continue;
+    }
     const replaceBucket =
+      delta.snapshot?.basis === 'zcode-rescan' ||
       (snapshot && !(source === 'codex' && result.fullRescan && delta.collector === 'codex-ledger')) ||
       Boolean(delta.collector && options?.snapshotCollectors?.has(delta.collector));
     working.set(key, replaceBucket ? delta : prev ? mergeBuckets(prev, delta) : delta);
@@ -373,7 +412,7 @@ export async function syncClaude(
 }
 
 export async function syncCodex(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'codex', parseCodexIncremental, { sharedCursors: opts?.sharedCursors });
+  return syncSourceBuckets(dataDir, config, 'codex', (cursors, since) => parseCodexIncremental(cursors, since, true), { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncQoder(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
@@ -597,7 +636,25 @@ export async function syncHermes(dataDir: string, config: TudConfig, opts?: Sync
 }
 
 export async function syncZcode(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'zcode', parseZcodeIncremental, { sharedCursors: opts?.sharedCursors });
+  return syncSourceBuckets(dataDir, config, 'zcode', async (cursors, since) => {
+    const first = !hasCursorState(cursors.zcode?.messages);
+    const parsed = await parseZcodeIncremental(cursors, since);
+    const slot = parsed.cursors.zcode;
+    if (!slot || parsed.result.skipped) return parsed;
+    // The old 50k index cannot identify missing hours. Keep those totals until
+    // their first new absolute reading, even after a partial database restore.
+    const rescan = parsed.result.fullRescan || (first && parsed.result.filesProcessed > 0);
+    if (!rescan && !slot.deferredBuckets?.length) return parsed;
+    const deferred = new Set(rescan
+      ? (await loadBucketsForRange(dataDir, since)).filter(row => row.source === 'zcode' && row.collector === 'zcode' && row.total_tokens > 0).map(bucketKey)
+      : slot.deferredBuckets);
+    for (const row of parsed.result.buckets) {
+      if (deferred.delete(bucketKey(row))) row.snapshot = { basis: 'zcode-rescan' };
+    }
+    if (deferred.size) slot.deferredBuckets = [...deferred];
+    else delete slot.deferredBuckets;
+    return parsed;
+  }, { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncDsh(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {

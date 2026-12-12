@@ -175,6 +175,7 @@ export interface ParseCodexResult {
 export async function parseCodexIncremental(
   cursors: CursorsFile,
   statsSince: string,
+  reconcileAnonymous = false,
 ): Promise<{ result: ParseCodexResult; cursors: CursorsFile }> {
   // Session text export keeps its plain-only discovery; metering handles both encodings.
   const files = await findCodexLogFiles(codexSessionsDirs());
@@ -257,7 +258,7 @@ export async function parseCodexIncremental(
       ?? findMovedCodexCursor(codexCursor.files, logicalPath, undefined, currentLogicalPaths)?.cursor;
     const cached = prev?.meta;
     const meta: CodexSessionFileMeta =
-      cached && prev.inode === st.ino && cached.size === st.size && (!filePath.endsWith('.zst') || prev.mtimeMs === st.mtimeMs)
+      cached && prev.inode === st.ino && cached.size === st.size && (prev.mtimeMs === st.mtimeMs || Boolean(cached.sessionId && !filePath.endsWith('.zst')))
         ? cached
         : { ...(await indexSessionFile(filePath)), size: st.size };
 
@@ -271,6 +272,30 @@ export async function parseCodexIncremental(
     }
   }
 
+  // A path or decompressed offset cannot identify a legacy anonymous prefix.
+  // Replay anonymous logs together so peers sharing a bucket are counted once.
+  const replayProjects = new Set<string>();
+  const verified = new Set<string>();
+  if (reconcileAnonymous) for (const [path, meta] of fileMeta) {
+    if (meta.sessionId || replayProjects.has(meta.sessionProject)) continue;
+    const logical = logicalCodexPath(path);
+    const prev = codexCursor.files[logical]
+      ?? findMovedCodexCursor(codexCursor.files, logical, undefined, currentLogicalPaths)?.cursor;
+    if (!prev || prev.meta?.sessionId || !prev.offset) continue;
+    const st = fileStats.get(path)!;
+    const compressed = path.endsWith('.zst');
+    const sameFile = prev.inode === st.ino && (prev.encoding ?? 'jsonl') === (compressed ? 'zst' : 'jsonl');
+    const unchanged = compressed ? prev.physicalSize === st.size && prev.mtimeMs === st.mtimeMs
+      : st.size === prev.offset && (prev.mtimeMs === undefined || prev.mtimeMs === st.mtimeMs);
+    if (sameFile && unchanged) continue;
+    if (!upgrading && prev.countedHash && prev.tokenCountSeen
+      && await prefixMatchesCountedHash(path, prev.tokenCountSeen, prev.countedHash)) {
+      verified.add(path);
+      continue;
+    }
+    replayProjects.add(meta.sessionProject);
+  }
+  const anonymousFacts = new Set<string>();
   const pathsBySession = new Map([...fileMeta].map(([path, m]) => [m.sessionId, path]));
   const replayKeys = new Map<string, string[]>();
   async function keys(path: string) {
@@ -313,13 +338,14 @@ export async function parseCodexIncremental(
       : findMovedCodexCursor(codexCursor.files, logicalPath, meta.sessionId, currentLogicalPaths);
     const prev = matchedPrev?.cursor;
     const inode = st.ino;
-    const sameInode = prev && prev.inode === inode && (prev.encoding ?? 'jsonl') === encoding;
+    const replay = replayProjects.has(meta.sessionProject) && !meta.sessionId && !prev?.meta?.sessionId;
+    const sameInode = !replay && !verified.has(filePath) && prev && prev.inode === inode && (prev.encoding ?? 'jsonl') === encoding;
     if (!upgrading && encoding === 'zst' && sameInode && prev.physicalSize === st.size && prev.mtimeMs === st.mtimeMs) continue;
     const truncated = sameInode && (upgrading || encoding === 'zst' || (prev.offset ?? 0) > st.size);
     const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
     const plainTruncated = Boolean(sameInode && encoding === 'jsonl' && (prev?.offset ?? 0) > st.size);
     const candidatePrevCount =
-      !upgrading &&
+      !replay && !upgrading &&
       startOffset === 0 &&
       prev &&
       (prev.tokenCountSeen ?? 0) > 0 &&
@@ -334,7 +360,7 @@ export async function parseCodexIncremental(
     let alreadyCountedRecords = 0;
     if (candidatePrevCount > 0) {
       if (prev?.countedHash) {
-        alreadyCountedRecords = (await prefixMatchesCountedHash(filePath, candidatePrevCount, prev.countedHash))
+        alreadyCountedRecords = (verified.has(filePath) || await prefixMatchesCountedHash(filePath, candidatePrevCount, prev.countedHash))
           ? candidatePrevCount
           : 0;
       } else if (meta.sessionId != null && prev?.meta?.sessionId === meta.sessionId) {
@@ -590,7 +616,7 @@ export async function parseCodexIncremental(
       )
         continue;
       if (dedupKey) seenHashes.add(dedupKey);
-      if (upgrading && prev && reader.nextOffset <= prev.offset && (sameInode || prev.meta?.sessionId === meta.sessionId)) continue;
+      if (!replay && upgrading && prev && reader.nextOffset <= prev.offset && (sameInode || Boolean(meta.sessionId && prev.meta?.sessionId === meta.sessionId))) continue;
       if (!upgrading && startOffset === 0 && tokenCountSeen <= alreadyCountedRecords) continue;
 
       const identifiable =
@@ -621,6 +647,7 @@ export async function parseCodexIncremental(
         cache_creation_input_tokens: delta.cache_creation_input_tokens, reasoning_output_tokens: delta.reasoning_output_tokens,
         ...(identifiable ? { requestInputTokens: delta.input_tokens + delta.cached_input_tokens + delta.cache_creation_input_tokens } : {}), serviceTier,
       }];
+      if (replay && delta.pricing_requests?.length) anonymousFacts.add(delta.pricing_requests[0]!.id);
       accumulateBucket(
         bucketState,
         'codex',
@@ -726,6 +753,11 @@ export async function parseCodexIncremental(
   }
 
   const buckets = bucketsFromState(bucketState, 'codex');
+  if (anonymousFacts.size) {
+    for (const row of buckets) {
+      if (row.pricing_requests?.some(fact => anonymousFacts.has(fact.id))) row.snapshot = { basis: 'codex-replay' };
+    }
+  }
   if (Object.keys(gaps).length) codexCursor.ledgerGaps = gaps;
   else delete codexCursor.ledgerGaps;
   originalCursors.codex = codexCursor;

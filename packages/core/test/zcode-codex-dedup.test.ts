@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
+import { createDataBackup, restoreDataBackup } from '../src/backup.js';
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 import { parseZcodeIncremental } from '../src/parsers/zcode.js';
 import { computeTokens } from '../src/pricing/index.js';
-import { appendBuckets, clearCursors, loadBucketsForRange, saveCursors } from '../src/queue/index.js';
-import { syncZcode } from '../src/sync/index.js';
+import { appendBuckets, clearCursors, loadBucketsForRange, loadCursors, resetCursorsCache, saveCursors } from '../src/queue/index.js';
+import { readUsageTrace } from '../src/usage-history.js';
+import { syncCodex, syncZcode } from '../src/sync/index.js';
 
 function zstdFrame(text: string): Buffer {
   const bytes = Buffer.from(text);
@@ -559,4 +561,106 @@ test('Codex legacy cursor without countedHash ingests a different replacement .z
     }
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('legacy ZCode rescan accepts a smaller database and does not add a missing bucket twice on return', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-zcode-return-'));
+  const prev = process.env.ZCODE_HOME;
+  process.env.ZCODE_HOME = root;
+  t.after(async () => {
+    if (prev === undefined) delete process.env.ZCODE_HOME; else process.env.ZCODE_HOME = prev;
+    await rm(root, { recursive: true, force: true });
+  });
+  const dataDir = join(root, 'data'), dir = join(root, 'cli/db');
+  await mkdir(dir, { recursive: true });
+  await mkdir(dataDir);
+  const db = new DatabaseSync(join(dir, 'db.sqlite'));
+  t.after(() => db.close());
+  db.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
+  const add = (id: string, hour: string, input: number) => db.prepare('INSERT INTO message VALUES (?, ?, ?)').run(id, 's',
+    JSON.stringify({ role: 'assistant', modelID: 'm', providerID: 'zhipu', time: { created: Date.parse('2026-10-01T' + hour + ':00:00Z') }, tokens: { input } }));
+  add('one', '10', 10);
+  add('two', '10', 20);
+  add('three', '11', 30);
+  const since = '2026-01-01T00:00:00.000Z';
+  const cfg = { dataDir, deviceId: 'fixture', hostname: 'fixture', statsSince: since };
+  await writeFile(join(dataDir, 'config.json'), JSON.stringify(cfg));
+  const sync = async () => {
+    resetCursorsCache(dataDir);
+    await syncZcode(dataDir, cfg);
+    return (await loadBucketsForRange(dataDir, since)).reduce((sum, row) => sum + computeTokens(row), 0);
+  };
+  assert.equal(await sync(), 60);
+  const { messages } = (await loadCursors(dataDir)).zcode!;
+  for (let i = 3; i < 50_000; i++) messages!['s|old-' + i] = messages!['s|one']!;
+  await saveCursors(dataDir, { zcode: { messages } });
+  db.exec("DELETE FROM message WHERE id != 'one'");
+  assert.equal(await sync(), 40, 'the untouched hour remains, the overlapping hour can shrink');
+  assert.equal(await sync(), 40);
+  const restored = join(root, 'restored');
+  await restoreDataBackup(await createDataBackup(dataDir), restored);
+  add('two', '10', 20);
+  add('three', '11', 30);
+  await syncZcode(restored, { ...cfg, dataDir: restored });
+  assert.equal((await loadBucketsForRange(restored, since)).reduce((sum, row) => sum + computeTokens(row), 0), 60);
+  assert.equal(await sync(), 60, 'a returning hour is not an increment on top of its retained history');
+  assert.equal(await sync(), 60);
+  await clearCursors(dataDir);
+  assert.equal(await sync(), 60);
+  const trace = await readUsageTrace(dataDir, { all: true }, { now: new Date('2026-10-02') });
+  assert.ok(trace.records.some(r => r.revisions.some(v => v.deltaTokens === -20 && v.changes.includes('evidence'))));
+});
+
+test('legacy anonymous Codex archive replaces an overlap once without losing another session in the bucket', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-codex-archive-'));
+  const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'AI_USAGE_CODEX_HOME'] as const;
+  const env = keys.map(key => [key, process.env[key]] as const);
+  process.env.HOME = process.env.USERPROFILE = root;
+  process.env.CODEX_HOME = process.env.AI_USAGE_CODEX_HOME = join(root, '.codex');
+  t.after(async () => {
+    for (const [key, value] of env) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const sessions = join(root, '.codex/sessions'), archive = join(root, '.codex/archived_sessions');
+  const dataDir = join(root, 'data'), path = join(sessions, 'legacy.jsonl');
+  for (const dir of [sessions, archive, dataDir]) await mkdir(dir, { recursive: true });
+  const since = '2026-01-01T00:00:00.000Z';
+  const cfg = { dataDir, deviceId: 'fixture', hostname: 'fixture', statsSince: since };
+  await writeFile(join(dataDir, 'config.json'), JSON.stringify(cfg));
+  const line = (input_tokens: number, second = 0) => JSON.stringify({
+    type: 'event_msg', timestamp: '2026-10-01T10:00:0' + second + 'Z',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens, output_tokens: 0 } } },
+  }) + '\n';
+  await writeFile(path, line(10));
+  await writeFile(join(sessions, 'peer.jsonl'), JSON.stringify({ type: 'session_meta', payload: { id: 'peer' } }) + '\n' + JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5' } }) + '\n' + line(7));
+  const sync = async () => {
+    resetCursorsCache(dataDir);
+    await syncCodex(dataDir, cfg);
+    return readUsageTrace(dataDir, { all: true }, { now: new Date('2026-10-02') });
+  };
+  assert.equal((await sync()).summary.tokens, 17);
+  const old = await loadCursors(dataDir);
+  delete old.codex!.files[path]!.countedHash;
+  await saveCursors(dataDir, old);
+  const zip = join(archive, 'legacy.jsonl.zst');
+  await writeFile(zip, zstdFrame(line(10) + line(3, 1)));
+  await rm(path);
+  const first = await sync();
+  assert.equal(first.summary.tokens, 20);
+  assert.equal(first.attribution.withSessionTokens, 7);
+  assert.equal(first.issues.count, 0);
+  assert.equal((await sync()).summary.tokens, 20);
+  const legacy = await loadCursors(dataDir);
+  delete legacy.codex!.files[zip.slice(0, -4)]!.countedHash;
+  delete legacy.codex!.meteringVersion;
+  await saveCursors(dataDir, legacy);
+  await writeFile(zip, zstdFrame(line(4)));
+  const changed = await sync();
+  assert.equal(changed.summary.tokens, 11);
+  assert.equal(changed.issues.count, 0);
+  assert.equal((await sync()).summary.tokens, 11);
+  await clearCursors(dataDir);
+  assert.equal((await sync()).summary.tokens, 11);
 });

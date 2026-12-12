@@ -332,23 +332,8 @@ export async function parseZcodeIncremental(
   }
 
   const sinceMs = new Date(statsSince).getTime();
-  const zcode = (cursors as CursorsFile & {
-    zcode?: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
-  }).zcode;
-  if (!zcode) {
-    (cursors as CursorsFile & {
-      zcode: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
-    }).zcode = {
-      cursorVersion: ZCODE_CURSOR_VERSION,
-      messages: {},
-    };
-  }
-  const zcodeCursor = (
-    cursors as CursorsFile & {
-      zcode: { cursorVersion?: number; messages: Record<string, { lastTotals: ZcodeTotals }> };
-    }
-  ).zcode;
-  const messageIndex = zcodeCursor.messages;
+  const zcodeCursor = cursors.zcode ??= { cursorVersion: ZCODE_CURSOR_VERSION, messages: {} };
+  const messageIndex = zcodeCursor.messages ??= {};
   const legacyTrimmed =
     zcodeCursor.cursorVersion !== ZCODE_CURSOR_VERSION &&
     Object.keys(messageIndex).length >= LEGACY_ZCODE_MESSAGE_CAP;

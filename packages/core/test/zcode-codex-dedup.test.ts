@@ -568,17 +568,20 @@ test('legacy ZCode rescan accepts a smaller database and does not add a missing 
   const root = await mkdtemp(join(tmpdir(), 'quotern-zcode-return-'));
   const prev = process.env.ZCODE_HOME;
   process.env.ZCODE_HOME = root;
+  let db: DatabaseSync | undefined;
   t.after(async () => {
     if (prev === undefined) delete process.env.ZCODE_HOME; else process.env.ZCODE_HOME = prev;
+    // Windows requires the database handle to be closed before removing the fixture.
+    db?.close();
     await rm(root, { recursive: true, force: true });
   });
   const dataDir = join(root, 'data'), dir = join(root, 'cli/db');
   await mkdir(dir, { recursive: true });
   await mkdir(dataDir);
-  const db = new DatabaseSync(join(dir, 'db.sqlite'));
-  t.after(() => db.close());
+  db = new DatabaseSync(join(dir, 'db.sqlite'));
   db.exec('CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)');
-  const add = (id: string, hour: string, input: number) => db.prepare('INSERT INTO message VALUES (?, ?, ?)').run(id, 's',
+  const insert = db.prepare('INSERT INTO message VALUES (?, ?, ?)');
+  const add = (id: string, hour: string, input: number) => insert.run(id, 's',
     JSON.stringify({ role: 'assistant', modelID: 'm', providerID: 'zhipu', time: { created: Date.parse('2026-10-01T' + hour + ':00:00Z') }, tokens: { input } }));
   add('one', '10', 10);
   add('two', '10', 20);

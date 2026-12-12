@@ -76,6 +76,7 @@ class JsonlLineReaderImpl implements JsonlLineReader {
     private readonly filePath: string,
     start: number,
     private readonly isComplete: (line: string) => boolean,
+    private readonly endExclusive?: number,
   ) {
     this.offset = start;
   }
@@ -90,10 +91,14 @@ class JsonlLineReaderImpl implements JsonlLineReader {
 
   async *[Symbol.asyncIterator](): AsyncGenerator<string> {
     const start = this.offset;
+    if (this.endExclusive !== undefined && start >= this.endExclusive) return;
     let carry: Buffer = Buffer.alloc(0);
     let carryStart = start;
 
-    const stream = createReadStream(this.filePath, { start });
+    const stream = createReadStream(this.filePath, {
+      start,
+      end: this.endExclusive === undefined ? undefined : this.endExclusive - 1,
+    });
     try {
       for await (const chunk of stream) {
         const buf = chunk as Buffer;
@@ -141,12 +146,17 @@ class JsonlLineReaderImpl implements JsonlLineReader {
 export function createJsonlLineReader(
   filePath: string,
   start = 0,
-  options?: { isCompleteRecord?: (line: string) => boolean },
+  options?: {
+    isCompleteRecord?: (line: string) => boolean;
+    /** Treat a previously committed byte boundary as EOF, including any complete unterminated record. */
+    endExclusive?: number;
+  },
 ): JsonlLineReader {
   return new JsonlLineReaderImpl(
     filePath,
     start,
     options?.isCompleteRecord ?? looksLikeJson,
+    options?.endExclusive,
   );
 }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -322,4 +322,91 @@ test('Claude combines disjoint TTL evidence only within the known cache write to
       assert.equal(rows[0]?.costUsd, summary.knownCostUsd);
     }
   }
+});
+
+test('Claude upgrades consumed fragments without recharging unkeyed or offline records', async t => {
+  const home = await isolate(t);
+  const dir = join(home, 'history'), path = join(home, '.claude/projects/test/history.jsonl');
+  const config = { dataDir: dir, hostname: 'fixture', deviceId: 'test', statsSince: '2026-12-01T00:00:00Z' };
+  await mkdir(dir);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+  const unkeyed = JSON.parse(claudePiece(1, sonnet, 10));
+  delete unkeyed.message.id;
+  unkeyed.timestamp = '2026-12-09T12:00:01Z';
+  const ttl = [claudePiece(2, sonnet, 2, creation1h), claudePiece(1, sonnet, 1, { ephemeral_5m_input_tokens: 0 })];
+  const model = [claudePiece(4, sonnet, 2, creation1h, 'model'), claudePiece(5, undefined, 6, undefined, 'model')]
+    .map(line => line.replace('T10:', 'T11:'));
+  await writeFile(path, [JSON.stringify(unkeyed) + '\n', ...ttl, ...model].join('').trimEnd());
+  await syncClaude(dir, config);
+  await syncSessionSource(dir, 'claude');
+  // Reproduce the old persisted projections without touching the original lines.
+  const queue = join(dir, 'queue/2026-12.jsonl');
+  const rows = (await readFile(queue, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  const times = (stamp: string) => new Date(stamp).getUTCHours();
+  for (const row of rows) {
+    if (times(row.hour_start) === 10) row.pricing_requests[0].cacheWrite1hTokens = 0;
+    if (times(row.hour_start) === 11) row.model = 'unknown';
+  }
+  await writeFile(queue, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  const cursor = join(dir, 'cursors.json'), cursors = JSON.parse(await readFile(cursor, 'utf8'));
+  delete cursors.claude.files[path].streamRevision;
+  for (const key of Object.keys(cursors.claude.seenUsage)) {
+    const previous = cursors.claude.seenUsage[key];
+    delete previous.model;
+    if (times(previous.pricing_requests[0].timestamp) === 10) previous.pricing_requests[0].cacheWrite1hTokens = 0;
+  }
+  await writeFile(cursor, JSON.stringify(cursors));
+  const sessions = join(dir, 'sessions/claude.json'), stored = JSON.parse(await readFile(sessions, 'utf8'));
+  stored.files[path].usageRevision = 1;
+  for (const event of Object.values(stored.files[path].observations) as { timestamp: string; pricingFact: { cacheWrite1hTokens?: number } }[]) {
+    if (times(event.timestamp) === 10) event.pricingFact.cacheWrite1hTokens = 0;
+  }
+  await writeFile(sessions, JSON.stringify(stored));
+  const scan = async () => {
+    resetCursorsCache(dir);
+    const result = await syncClaude(dir, config);
+    await syncSessionSource(dir, 'claude');
+    return result;
+  };
+  const offline = join(home, 'offline.jsonl');
+  await rename(path, offline);
+  assert.equal((await scan()).bucketsWritten, 0);
+  assert.equal(await readFile(queue, 'utf8'), rows.map(row => JSON.stringify(row) + '\n').join(''));
+  await rename(offline, path);
+  // The old cursor consumed a valid last record before its newline was appended.
+  await appendFile(path, '\n' + claudePiece(6, sonnet, 3, undefined, 'new').replace('T10:', 'T13:'));
+  await scan();
+  assert.equal((await scan()).bucketsWritten, 0);
+  const trace = await readUsageTrace(dir, { all: true }, { now: new Date('2026-12-12T00:00:00Z') });
+  assert.deepEqual(trace.issues.examples, []);
+  assert.equal(trace.summary.tokens, 5102 + 5106 + 110 + 103);
+  const events = trace.records.flatMap(row => row.events).filter(row => row.tokens);
+  assert.equal(events.length, 4);
+  assert.ok(events.every(row => row.model === sonnet));
+  assert.equal(events.find(row => row.tokens === 5102)?.cacheWrite1hTokens, 5000);
+  const history = await readSessionHistory(dir, ['claude']);
+  assert.equal(history.observations.find(row => row.tokens === 5102)?.pricingFact?.cacheWrite1hTokens, 5000);
+});
+
+test('Claude upgrade leaves buckets without matching request evidence intact', async t => {
+  const home = await isolate(t);
+  const dir = join(home, 'history'), path = join(home, '.claude/projects/test/history.jsonl');
+  const config = { dataDir: dir, hostname: 'fixture', deviceId: 'test', statsSince: '2026-12-01T00:00:00Z' };
+  await mkdir(dir);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+  await writeFile(path, claudePiece(1, sonnet, 2, creation1h) + claudePiece(2, undefined, 6));
+  await syncClaude(dir, config);
+  const cursor = join(dir, 'cursors.json'), cursors = JSON.parse(await readFile(cursor, 'utf8'));
+  delete cursors.claude.files[path].streamRevision;
+  await writeFile(cursor, JSON.stringify(cursors));
+  const queue = join(dir, 'queue/2026-12.jsonl');
+  const bucket = JSON.parse(await readFile(queue, 'utf8'));
+  delete bucket.pricing_requests;
+  const before = ['unknown', 'claude-opus-4-5'].map(model => JSON.stringify({ ...bucket, model }) + '\n').join('');
+  await writeFile(queue, before);
+  resetCursorsCache(dir);
+  assert.equal((await syncClaude(dir, config)).bucketsWritten, 0);
+  assert.equal(await readFile(queue, 'utf8'), before);
 });

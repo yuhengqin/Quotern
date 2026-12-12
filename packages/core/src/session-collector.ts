@@ -24,7 +24,7 @@ import { inTimeBounds } from './usage-window.js';
 const VERSION = 13;
 // A file may be offline when its source is upgraded. Only advance its accounting
 // revision after reading the original log, without invalidating other agents.
-const USAGE_REVISION = 1;
+const USAGE_REVISION = new Map([['codex', 1], ['claude', 2]]);
 interface FileSnapshot {
   usageRevision?: number;
   evidence?: Record<string, SessionEvidence>;
@@ -203,14 +203,14 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
   try {
     const previous = await loadSource(path, source);
     const migrated = previous?.version === VERSION;
-    const tracksUsageRevision = source === 'codex' || source === 'claude';
+    const usageRevision = USAGE_REVISION.get(source);
     const next: SourceSnapshot = { version: VERSION, source, complete: discovery.complete, files: { ...(previous?.files ?? {}) } };
     let dirty = !migrated || !previous || previous.complete !== next.complete;
     for (const input of discovery.inputs) {
       try {
         const st = await stat(input.path);
         const old = next.files[input.path];
-        const reusable = migrated && old?.complete && (!tracksUsageRevision || old.usageRevision === USAGE_REVISION);
+        const reusable = migrated && old?.complete && (usageRevision === undefined || old.usageRevision === usageRevision);
         const dbStamp = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
         const mtimeMs = Math.max(st.mtimeMs, dbStamp?.mtimeMs ?? 0);
         const size = st.size + (dbStamp?.size ?? 0);
@@ -281,7 +281,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
           }
         }
         next.files[input.path] = {
-          ...(tracksUsageRevision ? { usageRevision: USAGE_REVISION } : {}),
+          ...(usageRevision !== undefined ? { usageRevision } : {}),
           complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '',
           context, messages, timings, observations, titles, evidence,
         };

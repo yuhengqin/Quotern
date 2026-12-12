@@ -166,6 +166,8 @@ test('valid hashes do not make malformed stored structures restorable', async ()
     ['sessions/codex.json', { version: 11, source: 'codex', complete: true, files: { x: { context: {}, messages: { x: null } } } }],
     ['achievements/state.json', { version: 1, earned: [], preferences: {} }],
     ['cursors.json', { codex: { files: { x: null } } }],
+    ['cursors.json', { claude: { files: { x: { streamRevision: '1' } } } }],
+    ['cursors.json', { claude: { seenUsage: { x: { model: ['sonnet'] } } } }],
   ] as const) {
     const backup = structuredClone(original), content = JSON.stringify(value);
     backup.files = backup.files.filter(file => file.path !== path);

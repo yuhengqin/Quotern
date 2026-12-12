@@ -224,6 +224,7 @@ interface PendingClaudeRow {
   collector: string;
   hourStart: string;
   totals: TokenTotals;
+  missingModel?: boolean;
 }
 
 function underAnyRoot(filePath: string, roots: string[]): string | null {
@@ -259,8 +260,18 @@ export async function listClaudeProjectFiles(): Promise<string[]> {
   return files.sort();
 }
 
+function pricingUpdate(pricing_requests: RequestPricingFact[] | undefined): TokenTotals {
+  return {
+    pricing_requests, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0,
+    cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0,
+    conversation_count: 0, local_metrics: localEvidence(0, true, true, true), token_quality: 'recorded',
+  };
+}
+
 export interface ParseClaudeResult {
   buckets: QueueBucket[];
+  /** Zero-token evidence changes that require a matching persisted request. */
+  pricingCorrections?: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
 }
@@ -282,6 +293,7 @@ export async function parseClaudeIncremental(
   const seenUsage = claudeCursor.seenUsage;
   const legacyHashes = new Set(claudeCursor.seenHashes ?? []);
   const bucketState: BucketAccumulator = new Map();
+  const corrections: BucketAccumulator = new Map();
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -297,7 +309,7 @@ export async function parseClaudeIncremental(
       const pricingChanged = JSON.stringify(prev?.pricing_requests) !== JSON.stringify(snapshot.pricing_requests);
       const modelAdded = prev && model !== UNKNOWN_MODEL && model !== prev.model;
       if (!delta && !pricingChanged && !modelAdded) return;
-      delta ??= { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, local_metrics: localEvidence(0, true, true, true), token_quality: 'recorded' };
+      delta ??= pricingUpdate(snapshot.pricing_requests);
       delta.pricing_requests = snapshot.pricing_requests;
       accumulateBucket(
         bucketState,
@@ -332,31 +344,9 @@ export async function parseClaudeIncremental(
     eventsParsed += 1;
   };
 
-  for (const filePath of files) {
-    const st = await stat(filePath).catch(() => null);
-    if (!st?.isFile()) continue;
-
-    const prev = claudeCursor.files[filePath];
-    const inode = st.ino;
-    const sameInode = prev && prev.inode === inode;
-    const truncated = sameInode && (prev.offset ?? 0) > st.size;
-    const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
-
-    // Skip before resolving project: the cwd peek opens the file, which would
-    // otherwise re-read every session file on every poll round.
-    if (sameInode && !truncated && startOffset >= st.size) {
-      continue;
-    }
-
-    const projectsDir = allProjectsDirs.find((d) => filePath.startsWith(d + sep));
-    const relative = projectsDir ? projectRelativePath(filePath, projectsDir) : null;
-    const project =
-      startOffset > 0 && prev?.project
-        ? prev.project
-        : await resolveClaudeProject(filePath, relative);
-    const collector = claudeCollectorForFile(filePath);
-
-    const reader = createJsonlLineReader(filePath, startOffset);
+  async function readFragments(filePath: string, project: string, collector: string, startOffset: number, endExclusive?: number) {
+    const reader = createJsonlLineReader(filePath, startOffset, { endExclusive });
+    const replay = endExclusive !== undefined;
     const keyedRows = new Map<string, PendingClaudeRow>();
     const unkeyedRows: PendingClaudeRow[] = [];
 
@@ -381,6 +371,7 @@ export async function parseClaudeIncremental(
       const totals = normalizeClaudeUsage(usage);
       if (totals.total_tokens === 0) continue;
       const dedup = claudeMessageDedupKey(obj);
+      if (replay && (!dedup || !Object.hasOwn(seenUsage, dedup))) continue;
       if (dedup) totals.pricing_requests = [claudeRequestPricingFact(dedup, ts, usage, obj.sessionId)];
 
       const pending: PendingClaudeRow = {
@@ -392,10 +383,11 @@ export async function parseClaudeIncremental(
       };
       if (dedup) {
         const first = keyedRows.get(dedup);
-        const previous = first?.totals ?? (Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined);
+        const previous = first?.totals ?? (!replay && Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined);
         keyedRows.set(dedup, {
           ...pending,
           model: claudeStreamModel(first?.model, pending.model),
+          missingModel: first?.missingModel || pending.model === UNKNOWN_MODEL,
           totals: claudeSnapshot(totals, previous),
           hourStart: first?.hourStart ?? pending.hourStart,
         });
@@ -404,6 +396,53 @@ export async function parseClaudeIncremental(
       }
     }
 
+    return { reader, keyedRows, unkeyedRows };
+  }
+
+  for (const filePath of files) {
+    const st = await stat(filePath).catch(() => null);
+    if (!st?.isFile()) continue;
+
+    const prev = claudeCursor.files[filePath];
+    const inode = st.ino;
+    const sameInode = prev && prev.inode === inode;
+    const truncated = sameInode && (prev.offset ?? 0) > st.size;
+    const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
+
+    const upgrade = startOffset > 0 && prev?.streamRevision === undefined;
+    // Skip before resolving project: the cwd peek opens the file, which would
+    // otherwise re-read every session file on every poll round.
+    if (!upgrade && sameInode && !truncated && startOffset >= st.size) {
+      continue;
+    }
+
+    const projectsDir = allProjectsDirs.find((d) => filePath.startsWith(d + sep));
+    const relative = projectsDir ? projectRelativePath(filePath, projectsDir) : null;
+    const project =
+      startOffset > 0 && prev?.project
+        ? prev.project
+        : await resolveClaudeProject(filePath, relative);
+    const collector = claudeCollectorForFile(filePath);
+
+    if (upgrade) {
+      const prefix = await readFragments(filePath, project, collector, 0, startOffset);
+      for (const [id, row] of prefix.keyedRows) {
+        const stored = Object.hasOwn(seenUsage, id) ? seenUsage[id] : undefined;
+        const old = stored?.pricing_requests?.[0], fact = row.totals.pricing_requests?.[0];
+        if (!stored || !old || !fact || old.id !== fact.id || old.timestamp !== fact.timestamp
+          || old.sessionRef !== fact.sessionRef || old.sessionRef === null
+          || TOKEN_FIELDS.some(key => old[key] !== fact[key] || stored[key] !== fact[key])) continue;
+        const model = claudeStreamModel(stored.model, row.model);
+        const updated = claudeSnapshot(row.totals, stored).pricing_requests![0]!;
+        // Do not change other pricing or ownership evidence during the upgrade.
+        const corrected = { ...old, cacheWrite1hTokens: updated.cacheWrite1hTokens, cacheWrite5mTokens: updated.cacheWrite5mTokens };
+        saveStreamSnapshot(seenUsage, id, { ...stored, model, pricing_requests: [corrected] });
+        if (!(row.missingModel && model !== UNKNOWN_MODEL) && old.cacheWrite1hTokens === corrected.cacheWrite1hTokens
+          && old.cacheWrite5mTokens === corrected.cacheWrite5mTokens) continue;
+        accumulateBucket(corrections, 'claude', model, project, row.hourStart, pricingUpdate([corrected]), collector);
+      }
+    }
+    const { reader, keyedRows, unkeyedRows } = await readFragments(filePath, project, collector, startOffset);
     for (const [dedup, row] of keyedRows) {
       commitRow(row, dedup);
     }
@@ -411,7 +450,7 @@ export async function parseClaudeIncremental(
       commitRow(row, null);
     }
 
-    claudeCursor.files[filePath] = { inode, offset: reader.nextOffset, project };
+    claudeCursor.files[filePath] = { inode, offset: reader.nextOffset, project, streamRevision: 1 };
     filesProcessed += 1;
   }
 
@@ -428,6 +467,7 @@ export async function parseClaudeIncremental(
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'claude'),
+      ...(corrections.size ? { pricingCorrections: bucketsFromState(corrections, 'claude') } : {}),
       eventsParsed,
       filesProcessed,
     },

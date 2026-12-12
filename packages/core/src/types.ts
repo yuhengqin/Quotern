@@ -83,6 +83,8 @@ export interface QwenworkPendingTurn {
 }
 
 export interface ClaudeFileCursor {
+  /** The consumed prefix has been checked for streamed model and cache evidence. */
+  streamRevision?: 1;
   inode: number;
   offset: number;
   /** Resolved project name cached so unchanged files skip the cwd peek. */

@@ -76,7 +76,9 @@ export function validateBackupCursors(value: ObjectValue): void {
       if (['files', 'fileOffsets', 'updateOffsets'].includes(key)) for (const entry of Object.values(field as ObjectValue)) {
         requireValid(object(entry) && optional(entry, ['offset', 'inode', 'ino', 'size', 'mtimeMs', 'lastIndex', 'lastLine', 'tokenCountSeen'], number));
         if (slot === value.codex) requireValid(optional(entry, ['accountRef'], isUsageRef));
+        if (slot === value.claude) requireValid(optional(entry, ['streamRevision'], ordinal));
       }
+      if (slot === value.claude && key === 'seenUsage') requireValid(map(field, item => object(item) && optional(item, ['model'], text)));
       if (key === 'messages') requireValid(map(field, item => object(item) && tokens(item.lastTotals)));
     }
   }

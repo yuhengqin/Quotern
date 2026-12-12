@@ -22,7 +22,11 @@ import { localDateAndHour } from './timezone.js';
 import { inTimeBounds } from './usage-window.js';
 
 const VERSION = 13;
+// A file may be offline when its source is upgraded. Only advance its accounting
+// revision after reading the original log, without invalidating other agents.
+const USAGE_REVISION = 1;
 interface FileSnapshot {
+  usageRevision?: number;
   evidence?: Record<string, SessionEvidence>;
   complete: boolean;
   size: number;
@@ -199,21 +203,23 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
   try {
     const previous = await loadSource(path, source);
     const migrated = previous?.version === VERSION;
+    const tracksUsageRevision = source === 'codex' || source === 'claude';
     const next: SourceSnapshot = { version: VERSION, source, complete: discovery.complete, files: { ...(previous?.files ?? {}) } };
     let dirty = !migrated || !previous || previous.complete !== next.complete;
     for (const input of discovery.inputs) {
       try {
         const st = await stat(input.path);
         const old = next.files[input.path];
+        const reusable = migrated && old?.complete && (!tracksUsageRevision || old.usageRevision === USAGE_REVISION);
         const dbStamp = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
         const mtimeMs = Math.max(st.mtimeMs, dbStamp?.mtimeMs ?? 0);
         const size = st.size + (dbStamp?.size ?? 0);
-        if (migrated && old?.complete && old.size === size && old.mtimeMs === mtimeMs && old.ino === st.ino && old.offset === st.size) continue;
+        if (reusable && old.size === size && old.mtimeMs === mtimeMs && old.ino === st.ino && old.offset === st.size) continue;
         let append = false;
-        if (migrated && old?.complete && input.kind === 'jsonl' && old.ino === st.ino && st.size > old.offset && old.size <= st.size) {
+        if (reusable && input.kind === 'jsonl' && old.ino === st.ino && st.size > old.offset && old.size <= st.size) {
           append = old.guard === await prefixGuard(input.path, old.offset);
         }
-        const context: SessionFileContext = append ? { ...old!.context } : { sessionId: input.sessionId };
+        const context: SessionFileContext = append ? structuredClone(old!.context) : { sessionId: input.sessionId };
         if(source==='grok')try{const signals=JSON.parse(await readFile(join(dirname(input.path),'signals.json'),'utf8'));context.observationModel=typeof signals.primaryModelId==='string'?signals.primaryModelId:typeof signals.model==='string'?signals.model:undefined;}catch{/* Unknown model remains unknown. */}
         const messages = append ? { ...old!.messages } : {};
         const timings = append ? { ...old!.timings } : {};
@@ -274,7 +280,11 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
             };
           }
         }
-        next.files[input.path] = { complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '', context, messages, timings, observations, titles, evidence };
+        next.files[input.path] = {
+          ...(tracksUsageRevision ? { usageRevision: USAGE_REVISION } : {}),
+          complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '',
+          context, messages, timings, observations, titles, evidence,
+        };
         dirty = true;
       } catch {
         // A locked DB, incomplete JSON snapshot or temporary read error keeps

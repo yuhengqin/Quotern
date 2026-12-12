@@ -73,7 +73,7 @@ export function claudeCacheCreationTokens(usage: ClaudeUsage): number {
 
 export function claudeMessageDedupKey(obj: ClaudeMessage): string | null {
   const msgId = obj?.message?.id;
-  if (!msgId) return null;
+  if (typeof msgId !== 'string' || !msgId) return null;
   const reqId = obj?.requestId;
   return reqId ? `${msgId}:${reqId}` : msgId;
 }
@@ -120,20 +120,16 @@ export function claudeRequestPricingFact(id: string, timestamp: string, usage: C
   };
 }
 
-function retainClaudeIdentity(previous: RequestPricingFact | undefined, next: RequestPricingFact | undefined) {
-  if (!previous || !next) return;
-  next.timestamp = previous.timestamp;
-  if (previous.sessionRef === undefined) return;
-  next.sessionRef = next.sessionRef === undefined || next.sessionRef === previous.sessionRef ? previous.sessionRef : null;
-}
-
-function claudeSnapshot(next: TokenTotals, previous?: TokenTotals): TokenTotals {
+/** Queue and session history use the first billable clock and the same streaming counters. */
+export function claudeSnapshot(next: TokenTotals, previous?: TokenTotals): TokenTotals {
   const snapshot = streamSnapshot(next, previous);
   const fact = snapshot.pricing_requests?.[0];
   if (fact && previous) {
     const old = previous.pricing_requests?.[0];
-    retainClaudeIdentity(old, fact);
-    const merged = { ...old, ...fact };
+    const merged = { ...old, ...fact, timestamp: old?.timestamp ?? fact.timestamp };
+    if (old?.sessionRef !== undefined && fact.sessionRef !== undefined && old.sessionRef !== fact.sessionRef) {
+      merged.sessionRef = null;
+    }
     for (const key of TOKEN_FIELDS) merged[key] = snapshot[key];
     merged.requestInputTokens = snapshot.input_tokens + snapshot.cached_input_tokens + snapshot.cache_creation_input_tokens;
     snapshot.pricing_requests = [merged];

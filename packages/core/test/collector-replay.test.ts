@@ -7,6 +7,10 @@ import { parseCommandCodeIncremental } from '../src/parsers/command-code.js';
 import { resetCursorsCache } from '../src/queue/index.js';
 import { syncClaude, syncCodex, syncCommandCode, syncGemini } from '../src/sync/index.js';
 import { readUsageTrace } from '../src/usage-history.js';
+import { readSessionHistory, syncSessionSource } from '../src/session-collector.js';
+import { prepareSessionObservations } from '../src/session-observation.js';
+import { usageSessionReference } from '../src/account-reference.js';
+import { validateBackupSessions } from '../src/backup-validation.js';
 
 const cases = [
   ['command-code', '.commandcode/projects/test/session.jsonl', syncCommandCode, 28],
@@ -47,6 +51,9 @@ for (const [source, path, sync, expected] of cases) {
         resetCursorsCache(dataDir);
         const result = await sync(dataDir, config);
         assert.equal(result.error, undefined);
+        if (source === 'codex' || source === 'claude') {
+          await syncSessionSource(dataDir, source, { complete: true, inputs: [{ path: file, sessionId: 'fallback', kind: 'jsonl' }] });
+        }
         return result;
       };
       if (mode === 'incremental') {
@@ -83,11 +90,73 @@ for (const [source, path, sync, expected] of cases) {
         assert.equal(trace.attribution.withSessionTokens, expected);
         assert.equal(events[0]?.cacheWrite1hTokens, 2);
       }
+      if (source === 'codex' || source === 'claude') {
+        const snapshot = JSON.parse(await readFile(join(dataDir, 'sessions', source + '.json'), 'utf8'));
+        validateBackupSessions(snapshot, source);
+        const history = await readSessionHistory(dataDir, [source]);
+        const rows = prepareSessionObservations(history.observations).events.filter(row => row.usageKnown);
+        assert.equal(rows.reduce((sum, row) => sum + row.tokens, 0), expected, 'session and usage totals must agree');
+        assert.equal(rows.length, events.length);
+        for (const row of rows) {
+          const fact = row.pricingFact!;
+          const event = events.find(candidate => candidate.evidenceRef === fact.id);
+          assert.ok(event, 'each priced observation must identify its original usage event');
+          assert.equal(Date.parse(row.timestamp), Date.parse(event.timestamp!));
+          assert.equal(Date.parse(fact.timestamp), Date.parse(event.timestamp!));
+          assert.equal(event.model, row.model);
+          assert.equal(event.sessionRef, usageSessionReference(source, row.sessionId));
+          assert.equal(event.accountRef, row.billing.accountRef);
+          assert.equal(event.sessionRef, fact.sessionRef);
+          assert.equal(event.accountRef, fact.accountRef ?? null);
+          assert.equal(event.serviceTier, fact.serviceTier);
+          assert.equal(event.cacheWrite1hTokens, fact.cacheWrite1hTokens);
+          assert.equal(event.kind === 'compaction', fact.meterKind === 'compaction');
+          assert.equal(event.requestRef !== null, row.requestKnown);
+          assert.deepEqual(event.parts, row.tokenParts);
+        }
+      }
       return { events, summary: trace.summary };
     }
     assert.deepEqual(await run('incremental'), await run('whole'));
   });
 }
+
+test('old session projections are upgraded per available file, including a log that reappears later', async t => {
+  const home = await isolate(t);
+  const dataDir = join(home, 'cache');
+  const inputs = ['a', 'b'].map(sessionId => ({ path: join(home, sessionId + '.jsonl'), sessionId, kind: 'jsonl' as const }));
+  const path = join(dataDir, 'sessions/codex.json');
+  for (const input of inputs) {
+    await writeFile(input.path, [
+      { type: 'session_meta', payload: { id: input.sessionId } },
+      { type: 'event_msg', timestamp: '2026-06-09T10:00:02Z', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 7 } } } },
+    ].map(row => JSON.stringify(row) + '\n').join(''));
+  }
+  const sync = (available: typeof inputs) => syncSessionSource(dataDir, 'codex', { complete: true, inputs: available });
+  await sync(inputs);
+  const legacy = JSON.parse(await readFile(path, 'utf8'));
+  for (const input of inputs) {
+    const file = legacy.files[input.path];
+    delete file.usageRevision;
+    file.observations = {};
+    file.context = { sessionId: input.sessionId, observationTotal: { input_tokens: 7 } };
+  }
+  validateBackupSessions(legacy, 'codex');
+  await writeFile(path, JSON.stringify(legacy));
+  assert.equal(await sync(inputs.slice(0, 1)), true);
+  assert.equal((await readSessionHistory(dataDir, ['codex'])).observations.length, 1);
+  assert.equal(await sync(inputs), true);
+  assert.equal(await sync(inputs), false);
+  assert.equal((await readSessionHistory(dataDir, ['codex'])).observations.reduce((n, row) => n + row.tokens, 0), 14);
+  const restored = JSON.parse(await readFile(path, 'utf8'));
+  validateBackupSessions(restored, 'codex');
+  const context = restored.files[inputs[0]!.path].context;
+  context.observationCodexOrdinal = -1;
+  assert.throws(() => validateBackupSessions(restored, 'codex'), /invalid stored structure/);
+  context.observationCodexOrdinal = 1;
+  context.observationCodexTotals = { 'model:unknown': { input_tokens: '7' } };
+  assert.throws(() => validateBackupSessions(restored, 'codex'), /invalid stored structure/);
+});
 
 test('Command Code upgrades legacy dedup keys and accepts identifiers matching object properties', async t => {
   const home = await isolate(t);

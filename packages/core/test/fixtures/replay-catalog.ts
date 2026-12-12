@@ -9,7 +9,8 @@ const syncCase = (source: string): Replay => ['collector-replay', `replay ${sour
 export const replayCatalog = {
   claude: [syncCase('claude'), ['claude-desktop', 'parseClaudeIncremental reads Desktop local-agent JSONL']],
   codex: [syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
-    ['codex-compaction', 'compaction preserves cumulative baseline and request-local model']],
+    ['codex-compaction', 'compaction preserves cumulative baseline and request-local model'],
+    ['collector-replay', 'old session projections are upgraded per available file, including a log that reappears later']],
   cursor: [['cursor', 'parseCursorCsv maps columns by header name'], ['cursor', 'recordsToBuckets aggregates into half-hour UTC buckets']],
   qoder: [['qoder-trae-collectors', 'parseQoderIncremental reads IDE local.db with collector split']],
   trae: [['qoder-trae-collectors', 'trae decrypt + parseTraeIncremental via env decrypted db'],

@@ -1,11 +1,13 @@
 import { replayKey, inheritedPrefix } from './parsers/codex-replay.js';
+import { codexEventKey, codexTokenParts, codexUsageSnapshot, normalizeCacheWriteAlias, pickCodexDelta, type TokenUsage } from './parsers/codex-usage.js';
+import { modelFromRolloutEvent, readModel } from './parsers/rollout-model.js';
 import { createHash } from 'node:crypto';
 import { computeRowCost, isModelPriced, explainRowCost, getModelPricingRates } from './pricing/index.js';
-import { claudeRequestPricingFact, normalizeClaudeUsage } from './parsers/claude.js';
+import { claudeMessageDedupKey, claudeRequestPricingFact, claudeSnapshot, normalizeClaudeUsage } from './parsers/claude.js';
 import { serviceTierFromEvent, TOKEN_FIELDS, type RequestPricingFact, type TokenParts, type TokenCostItem } from './pricing/request-pricing.js';
 import { localDateAndHour } from './timezone.js';
 import type { SessionMessage, SessionMetricOptions } from './session-metrics.js';
-import { accountReference } from './account-reference.js';
+import { accountReference, usageSessionReference } from './account-reference.js';
 import { toUtcHalfHourStart } from './queue/keys.js';
 import { inTimeBounds } from './usage-window.js';
 import { extractAdditionalObservations } from './session-extra-observation.js';
@@ -78,7 +80,10 @@ export interface ObservationContext {
   observationProvider?: string;
   observationAccount?: string;
   observationAuth?: string;
-  observationTotal?: Record<string, number>;
+  observationCodexTotals?: Record<string, TokenUsage>;
+  observationCodexSnapshot?: string;
+  observationCodexOrdinal?: number;
+  observationCodexSessionRef?: string;
   observationCost?: number;
   observationLimit?: number;
 }
@@ -100,7 +105,8 @@ export function extractSessionObservations(source: string, record: Obj, context:
   return event ? [event] : [];
 }
 const obj = (v: unknown): Obj => v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {};
-const text = (v: unknown): string => typeof v === 'string' ? v.trim().slice(0, 120) : '';
+const trimmed = (v: unknown): string => typeof v === 'string' ? v.trim() : '';
+const text = (v: unknown): string => trimmed(v).slice(0, 120);
 const count = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 const positive = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -112,14 +118,13 @@ function timestamp(v: unknown): string | null {
   return Number.isFinite(n) && Math.abs(n) < 8.64e15 ? new Date(n).toISOString() : null;
 }
 
-function codexTokenParts(usage: Obj): TokenParts {
-  const cached = count(usage.cached_input_tokens ?? usage.cache_read_input_tokens);
-  const write = count(usage.cache_creation_input_tokens ?? usage.cache_write_input_tokens);
-  const reasoning = count(usage.reasoning_output_tokens);
-  const aliasWrite = usage.cache_creation_input_tokens == null && usage.cache_write_input_tokens != null ? write : 0;
-  return { input_tokens: Math.max(0, count(usage.input_tokens) - cached - aliasWrite),
-    output_tokens: Math.max(0, count(usage.output_tokens) - reasoning), cached_input_tokens: cached,
-    cache_creation_input_tokens: write, reasoning_output_tokens: reasoning };
+/** Retain only numeric counters in the session cache. An absent field is not a measured zero. */
+function observationUsage(value: Obj): TokenUsage | undefined {
+  const usage: TokenUsage = {};
+  for (const key of [...TOKEN_FIELDS, 'cache_read_input_tokens', 'cache_write_input_tokens', 'total_tokens'] as const) {
+    if (Number.isFinite(value[key])) usage[key] = count(value[key]);
+  }
+  return Object.keys(usage).length ? normalizeCacheWriteAlias(usage) : undefined;
 }
 const sameCodexParts = (a: TokenParts | undefined, b: TokenParts) => !!a && TOKEN_FIELDS.every(field => a[field] === b[field]);
 
@@ -133,7 +138,7 @@ function codexCompactionObservation(record: Obj, context: ObservationContext): S
   if (record.type === 'compacted') {
     if (!state.pending[id]) { if (!state.markers.includes(id)) state.markers.push(id); return null; }
   } else {
-    const clock = timestamp(record.timestamp), parts = codexTokenParts(obj(payload.usage));
+    const clock = timestamp(record.timestamp), parts = codexTokenParts(observationUsage(obj(payload.usage)) ?? {});
     if (!clock || !TOKEN_FIELDS.some(field => parts[field] > 0)) return null;
     // Reuse request pricing/billing projection with an isolated context. Neither
     // response usage nor thread_token_usage advances the ordinary baseline.
@@ -142,7 +147,7 @@ function codexCompactionObservation(record: Obj, context: ObservationContext): S
       last_token_usage: { input_tokens: parts.input_tokens + parts.cached_input_tokens, cached_input_tokens: parts.cached_input_tokens,
         cache_creation_input_tokens: parts.cache_creation_input_tokens, output_tokens: parts.output_tokens + parts.reasoning_output_tokens,
         reasoning_output_tokens: parts.reasoning_output_tokens },
-    } } }, { ...context, observationTotal: undefined, observationCodexResponses: undefined });
+    } } }, { ...context, observationCodexTotals: undefined, observationCodexSnapshot: undefined, observationCodexResponses: undefined });
     if (!projected) return null;
     const { context: _requestContext, ...event } = projected;
     const proof = context.observationCodexBilling;
@@ -150,9 +155,9 @@ function codexCompactionObservation(record: Obj, context: ObservationContext): S
     event.id = `codex-compaction:${id}`;
     event.codexCompactionId = id;
     event.replayKey = `codex-response:${id}`;
-    if (event.pricingFact) event.pricingFact.id = id;
-    const threadUsage = obj(payload.thread_token_usage);
-    state.pending[id] ??= { id, event, ...(Object.keys(threadUsage).length ? { threadUsage: codexTokenParts(threadUsage) } : {}) };
+    if (event.pricingFact) event.pricingFact = { ...event.pricingFact, id, meterKind: 'compaction' };
+    const threadUsage = observationUsage(obj(payload.thread_token_usage));
+    state.pending[id] ??= { id, event, ...(threadUsage ? { threadUsage: codexTokenParts(threadUsage) } : {}) };
     state.latest = state.pending[id];
     if (!state.markers.includes(id)) return null;
   }
@@ -176,21 +181,25 @@ function billing(provider: string, auth: string, account: string): SessionBillin
 /** Whitelisted numerical metadata only. No message content or secrets survive. */
 export function extractSessionObservation(source: string, record: Obj, context: ObservationContext): SessionObservation | null {
   const payload = obj(record.payload), body = obj(record.message);
-  if (source === 'codex') context.observationTier = serviceTierFromEvent(record, context.observationTier);
+  if (source === 'codex') context.observationTier = serviceTierFromEvent(record, context.observationTier) ?? 'unknown';
   if (source === 'codex' && record.type === 'session_meta') {
-    const nextId = text(payload.id);
-    if (nextId && nextId !== context.sessionId) {
+    const nextId = trimmed(payload.id);
+    const sessionRef = nextId ? usageSessionReference('codex', nextId) : undefined;
+    if (nextId && (nextId !== context.sessionId || context.observationCodexSessionRef && sessionRef !== context.observationCodexSessionRef)) {
       context.observationProvider = undefined; context.observationAccount = undefined; context.observationAuth = undefined;
+      context.observationCodexBilling = undefined;
     }
-    context.sessionId = text(payload.id) || context.sessionId;
+    if (sessionRef) context.observationCodexSessionRef = sessionRef;
+    context.sessionId = nextId || context.sessionId;
     context.parentId = text(payload.forked_from_id) || context.parentId;
     context.observationProvider = text(payload.model_provider) || context.observationProvider;
-    if (text(payload.creator_account_id)) context.observationAccount = accountReference('openai', text(payload.creator_account_id));
+    const creator = trimmed(payload.creator_account_id);
+    if (creator) context.observationAccount = accountReference('openai', creator);
     return null;
   }
-  if (source === 'codex' && record.type === 'turn_context') {
-    context.observationModel = text(payload.model) || context.observationModel;
-    context.observationAuth = text(payload.auth_mode) || context.observationAuth;
+  if (source === 'codex' && ['turn_context', 'thread_settings_applied', 'world_state'].includes(String(record.type))) {
+    context.observationModel = modelFromRolloutEvent(record) ?? context.observationModel;
+    if (record.type === 'turn_context') context.observationAuth = text(payload.auth_mode) || context.observationAuth;
     return null;
   }
   if (source === 'codex' && (record.type === 'token_usage_record' || record.type === 'compacted')) return codexCompactionObservation(record, context);
@@ -220,43 +229,40 @@ export function extractSessionObservation(source: string, record: Obj, context: 
       if (['free', 'go', 'plus', 'pro', 'prolite', 'team', 'business', 'enterprise', 'edu', 'education'].includes(plan)) auth = 'subscription';
       else if (['api', 'api_key', 'apikey'].includes(plan)) auth = 'api';
     }
-    if (!Object.keys(total).length && !Object.keys(last).length) return null;
-    model = text(info.model) || model;
-    const keys = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_creation_input_tokens', 'reasoning_output_tokens', 'total_tokens'];
-    const normalized: Record<string, number> = {};
-    const current: Record<string, number> = {};
-    const alias = (value: Obj, key: string) => value[key] ?? (key === 'cache_creation_input_tokens' ? value.cache_write_input_tokens : key === 'cached_input_tokens' ? value.cache_read_input_tokens : undefined);
-    for (const key of keys) current[key] = count(alias(total, key));
-    if (total.cache_creation_input_tokens == null && total.cache_write_input_tokens != null) current.input_tokens = Math.max(0, current.input_tokens! - count(total.cache_write_input_tokens));
-    const previous = context.observationTotal;
-    const repeated = Object.keys(total).length > 0 && previous && JSON.stringify(previous) === JSON.stringify(current);
-    if (Object.keys(total).length) {
-      const reset = previous && current.total_tokens! < (previous.total_tokens ?? 0);
-      for (const key of keys) normalized[key] = previous && !reset ? Math.max(0, current[key]! - (previous[key] ?? 0)) : 0;
-      context.observationTotal = current;
+    // The usage cursor counts every token_count carrying an info object, even
+    // an empty notification or a row later rejected for an invalid timestamp.
+    if (!event.info || typeof event.info !== 'object') return null;
+    const ordinal = context.observationCodexOrdinal = (context.observationCodexOrdinal ?? 0) + 1;
+    const current = observationUsage(total), call = observationUsage(last);
+    if ((!current && !call) || !clock) return null;
+    model = readModel(info.model) ?? model;
+    const key = 'model:' + model;
+    const snapshot = codexUsageSnapshot(current, model);
+    const repeated = snapshot !== undefined && snapshot === context.observationCodexSnapshot;
+    const normalized = repeated ? null : pickCodexDelta(call, current, context.observationCodexTotals?.[key]);
+    tokenParts = codexTokenParts(normalized ?? {});
+    reportedTotal = count(normalized?.total_tokens);
+    usageKnown = TOKEN_FIELDS.some(field => tokenParts[field] > 0) || reportedTotal > 0;
+    requestKnown = !!call && usageKnown;
+    if (usageKnown) {
+      if (current) (context.observationCodexTotals ??= {})[key] = current;
+      context.observationCodexSnapshot = snapshot;
     }
-    if (Object.keys(last).length && !repeated) {
-      for (const key of keys) normalized[key] = count(alias(last, key));
-      if (last.cache_creation_input_tokens == null && last.cache_write_input_tokens != null) normalized.input_tokens = Math.max(0, normalized.input_tokens! - count(last.cache_write_input_tokens));
-    }
-    for (const key of keys) normalized[key] ??= 0;
-    tokenParts = codexTokenParts(normalized);
-    reportedTotal = normalized.total_tokens!;
-    usageKnown = !repeated && (Object.keys(last).length > 0 || Boolean(previous));
-    requestKnown = Object.keys(last).length > 0 && !repeated;
     const response = context.observationCodexResponses?.latest;
     if (usageKnown && response?.event.sessionId === context.sessionId && response.event.model === model
-      && (sameCodexParts(response.event.tokenParts, tokenParts) || Object.keys(total).length > 0 && sameCodexParts(response.threadUsage, codexTokenParts(current)))) {
+      && (sameCodexParts(response.event.tokenParts, tokenParts) || current && sameCodexParts(response.threadUsage, codexTokenParts(current)))) {
       codexCoveredResponseId = response.id;
       delete context.observationCodexResponses!.pending[response.id];
       delete context.observationCodexResponses!.latest;
     }
-    id = digest([record.timestamp, Object.keys(total).length ? total : last]);
+    id = context.observationCodexSessionRef
+      ? createHash('sha256').update(codexEventKey(context.sessionId, ordinal)).digest('hex')
+      : digest([record.timestamp, current ?? call]);
     const capacity = positive(info.model_context_window);
     if (capacity) context.observationLimit = capacity;
     if (typeof last.input_tokens === 'number') contextual = { usedTokens: count(last.input_tokens) + count(last.output_tokens), limitTokens: capacity ?? context.observationLimit ?? null, kind: 'recorded', observedAt: clock ?? '' };
   } else if (source === 'claude') {
-    context.sessionId = text(record.sessionId) || context.sessionId;
+    context.sessionId = trimmed(record.sessionId) || context.sessionId;
     if (record.isSidechain === true) return null;
     if (record.type === 'system' && record.subtype === 'compact_boundary') {
       const post = positive(obj(record.compactMetadata).postTokens);
@@ -272,11 +278,15 @@ export function extractSessionObservation(source: string, record: Obj, context: 
       if (record.type !== 'assistant' || !Object.keys(obj(body.usage)).length) return null;
       usage = obj(body.usage); usageKnown = true;
       model = text(body.model) || model;
-      id = `call:${text(body.id) || text(record.uuid)}:${text(record.requestId)}`;
+      const messageId = trimmed(body.id) || trimmed(record.uuid), requestId = trimmed(record.requestId);
+      // Keep existing short keys compatible with offline snapshots. Hash longer
+      // identifiers rather than truncating them into potentially identical keys.
+      id = messageId.length > 120 || requestId.length > 120
+        ? `call:sha256:${digest([messageId, requestId])}` : `call:${messageId}:${requestId}`;
       const normalized = normalizeClaudeUsage(usage);
       tokenParts = { input_tokens: normalized.input_tokens, output_tokens: normalized.output_tokens, cached_input_tokens: normalized.cached_input_tokens, cache_creation_input_tokens: normalized.cache_creation_input_tokens, reasoning_output_tokens: 0 };
       requestKnown = true;
-      pricingFact = claudeRequestPricingFact(id, clock ?? '', usage);
+      pricingFact = claudeRequestPricingFact(claudeMessageDedupKey(record) ?? id, clock ?? '', usage, trimmed(record.sessionId));
       const capacity = positive(record.context_window ?? usage.context_window);
       if (capacity) context.observationLimit = capacity;
       contextual = { usedTokens: tokenParts.input_tokens + tokenParts.cached_input_tokens + tokenParts.cache_creation_input_tokens, limitTokens: capacity ?? context.observationLimit ?? null, kind: 'request-input', observedAt: clock ?? '' };
@@ -308,13 +318,18 @@ export function extractSessionObservation(source: string, record: Obj, context: 
   const tokens = Math.max(reportedTotal, Object.values(tokenParts).reduce((a, b) => a + b, 0));
   if (usageKnown && !pricingFact) pricingFact = { ...tokenParts, id, timestamp: clock,
     ...(requestKnown ? { requestInputTokens: tokenParts.input_tokens + tokenParts.cached_input_tokens + tokenParts.cache_creation_input_tokens } : {}),
-    ...(source === 'codex' ? { serviceTier: context.observationTier } : {}) };
+    ...(source === 'codex' ? {
+      serviceTier: context.observationTier,
+      ...(context.observationCodexSessionRef ? { sessionRef: context.observationCodexSessionRef } : {}),
+      ...(account ? { accountRef: account } : {}),
+    } : {}) };
   let costKind: SessionObservation['costKind'] = costUsd === null ? 'unknown' : 'recorded';
   if (costUsd === null && usageKnown && isModelPriced(model, source)) {
     costUsd = computeRowCost({ ...tokenParts, pricing_requests: pricingFact ? [pricingFact] : undefined, hour_start: clock, source, model, project: '', total_tokens: tokens, conversation_count: 0 });
     costKind = 'estimated';
   }
-  context.observationModel = model;
+  // A token_count or compaction override only describes that particular request.
+  if (source !== 'codex') context.observationModel = model;
   const proof = billing(provider, auth, account);
   if (source === 'codex' && usageKnown && proof.mode !== 'unknown') context.observationCodexBilling = { ...proof };
   return { id, source, sessionId: context.sessionId, timestamp: clock, model, tokens, usageKnown, costUsd, costKind,
@@ -382,6 +397,21 @@ export interface SessionModelUsage {
 
 export function mergeSessionObservation(previous: SessionObservation | undefined, next: SessionObservation): SessionObservation {
   if (!previous) return next;
+  if (next.source === 'claude' && previous.tokenParts && next.tokenParts && previous.pricingFact && next.pricingFact) {
+    if (!previous.tokens) return next;
+    if (!next.tokens) return previous;
+    const snapshot = claudeSnapshot(
+      { ...next.tokenParts, total_tokens: next.tokens, conversation_count: 1, pricing_requests: [next.pricingFact] },
+      { ...previous.tokenParts, total_tokens: previous.tokens, conversation_count: 1, pricing_requests: [previous.pricingFact] },
+    );
+    const { total_tokens: tokens, pricing_requests, conversation_count: _count, ...tokenParts } = snapshot;
+    const pricingFact = pricing_requests![0]!;
+    const latest = (next.context?.observedAt ?? next.timestamp) >= (previous.context?.observedAt ?? previous.timestamp) ? next : previous;
+    return repriceObservation({
+      ...latest, timestamp: previous.timestamp, tokens, tokenParts, pricingFact,
+      ...(latest.context ? { context: { ...latest.context, usedTokens: pricingFact.requestInputTokens ?? null } } : {}),
+    });
+  }
   const merged = next.source === 'codex' && next.tokens < previous.tokens ? { ...next, tokens: previous.tokens, costUsd: previous.costUsd, costKind: previous.costKind,
     usageKnown: previous.usageKnown, tokenParts: previous.tokenParts, pricingFact: previous.pricingFact, requestKnown: previous.requestKnown, costBasis: previous.costBasis, costIncomplete: previous.costIncomplete }
     : next.timestamp >= previous.timestamp ? next : previous;

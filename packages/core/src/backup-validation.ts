@@ -9,6 +9,10 @@ function requireValid(valid: unknown): asserts valid { if (!valid) throw new Err
 const map = (value: unknown, valid: (item: unknown) => boolean): boolean => object(value) && Object.values(value).every(valid);
 const optional = (value: ObjectValue, keys: string[], valid: (item: unknown) => boolean) => keys.every(key => value[key] === undefined || valid(value[key]));
 const tokens = (value: unknown) => object(value) && TOKEN_FIELDS.every(key => number(value[key]));
+const ordinal = (value: unknown) => number(value) && Number.isSafeInteger(value);
+const codexTotals = (value: unknown) => object(value) && Object.entries(value).every(([key, counters]) =>
+  key.startsWith('model:') && object(counters) && Object.entries(counters).every(([name, amount]) =>
+    [...TOKEN_FIELDS, 'cache_read_input_tokens', 'cache_write_input_tokens', 'total_tokens'].includes(name) && number(amount)));
 const event = (value: unknown) => object(value) && text(value.source) && text(value.sessionId) && text(value.id) && stamp(value.timestamp)
   && optional(value, ['parentId', 'model', 'projectLabel', 'projectId', 'replayKey', 'turnId', 'agentRole', 'agentNickname'], text)
   && optional(value, ['seq', 'durationMs', 'ttftMs', 'outputTokens'], number);
@@ -42,6 +46,11 @@ export function validateBackupSessions(value: ObjectValue, source: string): void
     requireValid(object(file) && object(file.context) && text(file.context.sessionId) && typeof file.complete === 'boolean'
       && ['size', 'mtimeMs', 'ino', 'offset'].every(key => number(file[key])) && text(file.guard));
     requireValid(optional(file.context, ['parentId', 'projectLabel', 'observationModel', 'insightTurnId', 'insightModel'], text));
+    requireValid(optional(file, ['usageRevision'], ordinal));
+    requireValid(optional(file.context, ['observationCodexOrdinal'], ordinal));
+    requireValid(optional(file.context, ['observationCodexSnapshot'], text));
+    requireValid(optional(file.context, ['observationCodexSessionRef'], isUsageRef));
+    requireValid(optional(file.context, ['observationCodexTotals'], codexTotals));
     requireValid(optional(file.context, ['observationCodexResponses'], responseState));
     requireValid(optional(file.context, ['observationCodexBilling'], billing));
     requireValid(map(file.messages, row => event(row) && object(row) && ['user', 'assistant'].includes(String(row.role))));

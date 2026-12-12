@@ -1,3 +1,4 @@
+import { codexEventKey, codexUsageSnapshot, normalizeCacheWriteAlias, normalizeCodexUsage, pickCodexDelta, type TokenUsage } from './codex-usage.js';
 import { inheritedPrefix, replayKey } from './codex-replay.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,6 @@ import type {
   CodexSessionFileMeta,
   CursorsFile,
   QueueBucket,
-  TokenTotals,
 } from '../types.js';
 import { codexSessionsDirs } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
@@ -26,7 +26,6 @@ import {
 import {
   accumulateBucket,
   bucketsFromState,
-  computeTotalTokens,
   findJsonlFiles,
   type BucketAccumulator,
 } from './shared.js';
@@ -36,34 +35,14 @@ import {
   type CodexRolloutScan, type LedgerGap,
 } from './codex-ledger.js';
 
+export { normalizeCodexUsage } from './codex-usage.js';
+
 interface SessionMeta {
   id?: string;
   creator_account_id?: string;
   forked_from_id?: string | null;
   cwd?: string;
   git?: { repository_url?: string };
-}
-
-interface TokenUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cached_input_tokens?: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
-  cache_write_input_tokens?: number;
-  reasoning_output_tokens?: number;
-  total_tokens?: number;
-}
-
-function normalizeCacheWriteAlias(usage: TokenUsage | undefined): TokenUsage | undefined {
-  // Codex includes cache writes in gross input; keep the normalized buckets disjoint.
-  return usage && usage.cache_creation_input_tokens == null && usage.cache_write_input_tokens != null
-    ? {
-        ...usage,
-        input_tokens: Math.max(0, (usage.input_tokens ?? 0) - Math.max(0, usage.cache_write_input_tokens)),
-        cache_creation_input_tokens: usage.cache_write_input_tokens,
-      }
-    : usage;
 }
 
 function extractProject(meta: SessionMeta): string {
@@ -96,51 +75,6 @@ function extractTokenCount(obj: Record<string, unknown>): { info: Record<string,
       timestamp: (obj.timestamp as string) ?? null,
     };
   }
-  return null;
-}
-
-export function normalizeCodexUsage(u: TokenUsage): TokenTotals | null {
-  const cached = Math.max(0, u.cached_input_tokens ?? u.cache_read_input_tokens ?? 0);
-  const reasoning = Math.max(0, u.reasoning_output_tokens ?? 0);
-  const input = Math.max(0, (u.input_tokens ?? 0) - cached);
-  const output = Math.max(0, (u.output_tokens ?? 0) - reasoning);
-  const cacheCreation = Math.max(0, u.cache_creation_input_tokens ?? 0);
-  const totals = {
-    input_tokens: input,
-    output_tokens: output,
-    cached_input_tokens: cached,
-    cache_creation_input_tokens: cacheCreation,
-    reasoning_output_tokens: reasoning,
-  };
-  const total = computeTotalTokens(totals);
-  if (total === 0) return null;
-  return { ...totals, total_tokens: total, conversation_count: 1, token_quality: 'recorded' };
-}
-
-function pickDelta(
-  lastUsage: TokenUsage | undefined,
-  totalUsage: TokenUsage | undefined,
-  prevTotals: TokenUsage | undefined,
-): TokenUsage | null {
-  if (lastUsage && Object.keys(lastUsage).length > 0) return lastUsage;
-  if (totalUsage && prevTotals) {
-    const delta: TokenUsage = {};
-    for (const k of [
-      'input_tokens',
-      'cached_input_tokens',
-      'cache_read_input_tokens',
-      'cache_creation_input_tokens',
-      'output_tokens',
-      'reasoning_output_tokens',
-      'total_tokens',
-    ] as const) {
-      const a = Number(totalUsage[k]);
-      const b = Number(prevTotals[k]);
-      if (Number.isFinite(a) && Number.isFinite(b)) delta[k] = Math.max(0, a - b);
-    }
-    return delta;
-  }
-  if (totalUsage && Object.keys(totalUsage).length > 0) return totalUsage;
   return null;
 }
 
@@ -591,7 +525,7 @@ export async function parseCodexIncremental(
       const totalUsage = normalizeCacheWriteAlias(info.total_token_usage as TokenUsage | undefined);
       const modelKey = readModel(info.model) ?? turnContextModel;
       const prevTotals = normalizeCacheWriteAlias(prevTotalMap.get(modelKey));
-      const rawUsage = pickDelta(lastUsage, totalUsage, prevTotals);
+      const rawUsage = pickCodexDelta(lastUsage, totalUsage, prevTotals);
       const cumulative = Number(totalUsage?.total_tokens);
       if (Number.isFinite(cumulative) && cumulative > 0) {
         scan.lifetime = scan.lifetime == null ? cumulative : Math.max(scan.lifetime, cumulative);
@@ -602,21 +536,7 @@ export async function parseCodexIncremental(
       tokenCountSeen += 1;
       if (hasValidCountedHash) countedHash = stepTokenCountHash(countedHash, line.trim());
 
-      const snapshot = totalUsage
-        ? [
-            totalUsage.input_tokens,
-            totalUsage.cached_input_tokens ??
-              totalUsage.cache_read_input_tokens,
-            totalUsage.cache_creation_input_tokens,
-            totalUsage.output_tokens,
-            totalUsage.reasoning_output_tokens,
-            totalUsage.total_tokens,
-          ]
-            .map((value) => value ?? 0)
-            .join('|') +
-          ':' +
-          modelKey
-        : undefined;
+      const snapshot = codexUsageSnapshot(totalUsage, modelKey);
       const repeated = snapshot !== undefined && snapshot === lastUsageSnapshot;
       if (isReplayedHistory || !rawUsage || repeated) {
         // Fork replay is the parent's usage. Count it as seen so the ledger
@@ -662,7 +582,7 @@ export async function parseCodexIncremental(
       if (new Date(hourStart).getTime() < sinceMs) continue;
 
       const dedupKey =
-        sessionUuid && ts ? `${sessionUuid}:event:${tokenCountSeen}` : null;
+        sessionUuid && ts ? codexEventKey(sessionUuid, tokenCountSeen) : null;
       if (
         dedupKey &&
         (seenHashes.has(dedupKey) ||

@@ -1,6 +1,85 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractSessionObservation, aggregateSessionActivity, type ObservationContext, type SessionObservation } from '../src/session-observation.js';
+import { extractSessionObservation, aggregateSessionActivity, prepareSessionObservations, type ObservationContext, type SessionObservation } from '../src/session-observation.js';
+import { createHash } from 'node:crypto';
+import { accountReference } from '../src/account-reference.js';
+
+test('Codex keeps cumulative clocks per model without turning an initial delta into a request', () => {
+  const context: ObservationContext = { sessionId: 'file' };
+  const read = (event: Record<string, unknown>) => extractSessionObservation('codex', event, context);
+  const total = (n: number, extra: object = {}, timestamp = '2026-10-16T04:00:00Z') =>
+    read({ type: 'event_msg', timestamp, payload: { type: 'token_count', info: {
+      total_token_usage: { input_tokens: n, total_tokens: n, unrelated: 'never-persist' }, ...extra,
+    } } });
+  const account = 'a'.repeat(140);
+  read({ type: 'session_meta', payload: { id: 's', creator_account_id: account } });
+  read({ type: 'thread_settings_applied', thread_settings: { model: 'a' } });
+  assert.equal(total(10, {}, 'bad-clock'), null);
+  const first = total(50)!;
+  assert.equal(first.tokens, 50);
+  assert.equal(first.requestKnown, false);
+  assert.equal(first.pricingFact?.requestInputTokens, undefined);
+  assert.equal(first.billing.accountRef, accountReference('openai', account));
+  assert.equal(first.pricingFact?.id, createHash('sha256').update('s:event:2').digest('hex'));
+  assert.equal(total(50)!.tokens, 0);
+  const override = total(60, { model: '__proto__' })!;
+  assert.equal(override.model, '__proto__');
+  assert.equal(override.tokens, 60);
+  const next = total(90)!;
+  assert.equal(next.model, 'a');
+  assert.equal(next.tokens, 40);
+  assert.equal(total(100, { model: '__proto__' })!.tokens, 40);
+  read({ type: 'world_state', payload: { state: { model: 'b' } } });
+  assert.equal(total(100)!.tokens, 100);
+  assert.doesNotMatch(JSON.stringify(context), /never-persist|aaaaa/);
+});
+
+test('Codex keeps two distinct calls at the same clock across an empty notification', () => {
+  const context: ObservationContext = { sessionId: 'file' };
+  extractSessionObservation('codex', { type: 'session_meta', payload: { id: 's' } }, context);
+  const count = (info: object) => extractSessionObservation('codex', { type: 'event_msg', timestamp: '2026-10-16T04:00:00Z',
+    payload: { msg: { type: 'token_count', info } } }, context);
+  const info = { last_token_usage: { input_tokens: 10, output_tokens: 5 } };
+  const a = count(info)!;
+  assert.equal(count({}), null);
+  const b = count(info)!;
+  assert.equal(b.pricingFact?.id, createHash('sha256').update('s:event:3').digest('hex'));
+  assert.equal(prepareSessionObservations([a, b, a]).events.length, 2);
+});
+
+test('Claude keeps the first timestamp and disjoint maxima across a late partial stream', () => {
+  const context: ObservationContext = { sessionId: 's' };
+  const part = (minute: number, usage: object) => extractSessionObservation('claude', {
+    type: 'assistant', timestamp: new Date(Date.UTC(2026, 9, 16, 10, minute)).toISOString(), sessionId: 's', requestId: 'rid',
+    message: { id: 'm', model: 'claude-sonnet-4', usage },
+  }, context)!;
+  const initial = part(29, { input_tokens: 100, output_tokens: 2, speed: 'fast' });
+  const latest = part(30, { input_tokens: 98, output_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: 5 } });
+  const partial = part(31, { input_tokens: 90, output_tokens: 1 });
+  const original = JSON.stringify([initial, latest, partial]);
+  const [merged] = prepareSessionObservations([initial, latest, partial]).events;
+  assert.equal(merged?.tokens, 115);
+  assert.equal(merged?.timestamp, initial.timestamp);
+  assert.equal(merged?.pricingFact?.serviceTier, 'fast');
+  assert.equal(merged?.pricingFact?.cacheWrite1hTokens, 5);
+  assert.equal(merged?.pricingFact?.requestInputTokens, 105);
+  assert.equal(merged?.context?.usedTokens, 105);
+  assert.equal(merged?.context?.observedAt, partial.timestamp);
+  assert.equal(JSON.stringify([initial, latest, partial]), original);
+  const [replayed] = prepareSessionObservations([initial, latest, partial, initial]).events;
+  assert.equal(replayed?.context?.observedAt, partial.timestamp, 'a replay cannot backdate the context sample');
+});
+
+test('Claude identities with a shared long prefix still name different requests in one session', () => {
+  const prefix = 'a'.repeat(128);
+  const context: ObservationContext = { sessionId: 'file' };
+  const rows = ['one', 'two'].map(id => extractSessionObservation('claude', {
+    type: 'assistant', sessionId: prefix + '-session', timestamp: '2026-10-16T04:00:00Z',
+    message: { id: prefix + id, model: 'claude-sonnet-4', usage: { input_tokens: 15 } },
+  }, context)!);
+  assert.equal(prepareSessionObservations(rows).events.length, 2);
+  assert.equal(rows[0]?.sessionId, prefix + '-session');
+});
 
 test('Codex preserves recorded call usage, de-duplicates cumulative snapshots and records capacity', () => {
   const context: ObservationContext = { sessionId: 'a' };

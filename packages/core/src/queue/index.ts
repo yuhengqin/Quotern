@@ -5,11 +5,11 @@ import { renameReplacing } from '../atomic-file.js';
 import { withDataTransaction } from '../data-transaction.js';
 import { matchesCursorJson } from './cursor-json.js';
 import type { CursorsFile, QueueBucket } from '../types.js';
-import { bucketKey } from './keys.js';
+import { bucketKey, monthFromHourStart } from './keys.js';
 import { queueDir } from '../paths.js';
 import {
   appendBucketsUnlocked, cursorsCache, cursorStamp, listQueueMonths, NEXT_CURSORS, PENDING_BATCH,
-  rebuildManifest, resetCursorsCache, visitJsonlFile, writeFileAtomic,
+  readPendingRows, rebuildManifest, resetCursorsCache, visitJsonlFile, writeFileAtomic,
 } from './storage.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, RECOVERY_FILE, recoveryFloor } from '../usage-recovery.js';
 
@@ -25,20 +25,35 @@ export async function loadBucketsForRange(
   statsSince: string,
   months?: string[],
 ): Promise<QueueBucket[]> {
-  await finishPendingBatch(dataDir);
-  const monthList = months ?? (await listQueueMonths(dataDir));
-  const since = new Date(statsSince).getTime();
-  const seen = new Map<string, QueueBucket>();
-  for (const month of monthList) {
-    await visitJsonlFile(
-      join(queueDir(dataDir), `${month}.jsonl`),
-      (row) => {
-        if (new Date(row.hour_start).getTime() < since) return;
-        seen.set(bucketKey(row), row);
-      },
-    );
+  // Readers must not take a writer lock or install cursors. A published
+  // batch contains absolute values, even when some appends already landed.
+  const marker = join(dataDir, PENDING_BATCH);
+  const cursors = join(dataDir, 'cursors.json');
+  const since = Date.parse(statsSince);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const before = await cursorStamp(cursors);
+    const batch = await cursorStamp(marker);
+    const seen = new Map<string, QueueBucket>();
+    const take = (row: QueueBucket) => {
+      if (Date.parse(row.hour_start) >= since) seen.set(bucketKey(row), row);
+    };
+    for (const month of months ?? await listQueueMonths(dataDir)) {
+      await visitJsonlFile(join(queueDir(dataDir), month + '.jsonl'), take);
+    }
+    if (batch) {
+      let pending: QueueBucket[];
+      try { pending = await readPendingRows(marker); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
+      for (const row of pending) {
+        if (!months || months.includes(monthFromHourStart(row.hour_start))) take(row);
+      }
+    }
+    if (batch === await cursorStamp(marker) && before === await cursorStamp(cursors)) return Array.from(seen.values());
   }
-  return Array.from(seen.values());
+  throw new Error('USAGE_SNAPSHOT_CHANGED');
 }
 
 export async function loadRecentBuckets(
@@ -110,10 +125,6 @@ export async function appendBuckets(
   return withDataTransaction(dataDir, () => appendBucketsUnlocked(dataDir, buckets));
 }
 
-async function finishPendingBatch(dir: string): Promise<void> {
-  if (existsSync(join(dir, PENDING_BATCH))) await withDataTransaction(dir, async () => {});
-}
-
 export async function commitUsageBatch(dir: string, rows: QueueBucket[], cursors: CursorsFile): Promise<void> {
   await withDataTransaction(dir, async () => {
     const marker = join(dir, PENDING_BATCH);
@@ -130,7 +141,6 @@ export async function commitUsageBatch(dir: string, rows: QueueBucket[], cursors
 }
 
 export async function loadCursors(dataDir: string): Promise<CursorsFile> {
-  await finishPendingBatch(dataDir);
   const file = join(dataDir, 'cursors.json');
   const stamp = await cursorStamp(file);
   const hit = cursorsCache.get(dataDir);

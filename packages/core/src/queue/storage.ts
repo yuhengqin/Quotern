@@ -188,15 +188,19 @@ async function updateManifest(
   await writeFileAtomic(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+export async function readPendingRows(marker: string): Promise<QueueBucket[]> {
+  const batch = JSON.parse(await readFile(marker, 'utf8'));
+  if (batch.version !== 1 || !Array.isArray(batch.rows)) throw new Error('Invalid pending usage batch');
+  return batch.rows;
+}
+
 /** Called under the data lock before another collection, clear or backup. */
 export async function recoverUsageBatch(dir: string): Promise<void> {
   const marker = join(dir, PENDING_BATCH);
   const staged = join(dir, NEXT_CURSORS);
   resetCursorsCache(dir);
   if (existsSync(staged)) {
-    const batch = JSON.parse(await readFile(marker, 'utf8'));
-    if (batch.version !== 1 || !Array.isArray(batch.rows)) throw new Error('Invalid pending usage batch');
-    await appendBucketsUnlocked(dir, batch.rows, true);
+    await appendBucketsUnlocked(dir, await readPendingRows(marker), true);
     await renameReplacing(staged, join(dir, 'cursors.json'));
   }
   // An absent staged file means the rename completed before interruption.

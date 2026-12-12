@@ -34,6 +34,19 @@ function parseQuery(raw: string, now: Date) {
   return { daily: window('daily'), hourly: window('hourly'), breakdown: window('breakdown') };
 }
 
+async function readDiagnostics(deps: LocalApiDeps) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.all([deps.getHookStatus?.() ?? getHookStatus(deps.dataDir), loadCursors(deps.dataDir)]),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 75); }),
+    ]);
+  } catch {
+    // Diagnostics are optional. Keep the last committed usage available.
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
 export function registerUsageDataset(app: Hono, deps: LocalApiDeps, demoNow?: Date): void {
   // Both rolling windows move on each refresh. Select a superset once per
   // snapshot and UTC day, then apply exact half-open bounds in the aggregators.
@@ -59,10 +72,7 @@ export function registerUsageDataset(app: Hono, deps: LocalApiDeps, demoNow?: Da
 
     const cache = deps.demo ? undefined : deps.aggregateCache;
     await cache?.ensureLoaded();
-    // Like the legacy panel, keep usage available if optional hook diagnostics fail.
-    const diagnostics = deps.demo ? null : await Promise.all([
-      deps.getHookStatus?.() ?? getHookStatus(deps.dataDir), loadCursors(deps.dataDir),
-    ]).catch(() => null);
+    const diagnostics = deps.demo ? null : await readDiagnostics(deps);
     // No awaits from this point through serialization. All sections use one revision.
     const config = deps.getConfig();
     const rows = deps.bucketStore.getRows();

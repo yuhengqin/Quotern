@@ -61,3 +61,53 @@ test('usage queries persisted data while Desktop owns runtime without writing or
     for (const [file, value] of Object.entries(contents)) assert.equal(await readFile(join(dir, file), 'utf8'), value);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('usage projects a complete pending batch without repairing or locking user files', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-read-only-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'queue'));
+  const hour_start = new Date(Date.now() - 86400_000).toISOString();
+  const row = { source: 'codex', model: 'test', project: 'p', hour_start, input_tokens: 100, output_tokens: 0,
+    cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 100, conversation_count: 1 };
+  const files = {
+    'config.json': JSON.stringify({ statsSince: '2020-01-01T00:00:00Z' }),
+    'cursors.json': '{}', '.next-cursors.json': '{"codex":{"files":{}}}',
+    '.pending-usage.json': JSON.stringify({ version: 1, rows: [row] }),
+    ['queue/' + hour_start.slice(0, 7) + '.jsonl']: '',
+  };
+  for (const [name, contents] of Object.entries(files)) await writeFile(join(dir, name), contents);
+  const names = (await readdir(dir, { recursive: true })).sort();
+  for (let i = 0; i < 2; i++) {
+    const { stdout } = await run(process.execPath, [bin, 'usage', '--data-dir', dir, '--days', '7', '--json']);
+    assert.equal(JSON.parse(stdout).summary.tokens, 100);
+    assert.deepEqual((await readdir(dir, { recursive: true })).sort(), names);
+    for (const [name, contents] of Object.entries(files)) assert.equal(await readFile(join(dir, name), 'utf8'), contents);
+  }
+});
+
+test('real CLI restart replaces a provisional Codex ledger charge with matched response detail', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const root = await mkdtemp(join(tmpdir(), 'quotern-cli-ledger-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, '.codex'), dir = join(root, 'data'), file = join(home, 'sessions/rollout.jsonl');
+  await mkdir(join(home, 'sessions'), { recursive: true });
+  const env = { ...process.env, HOME: root, USERPROFILE: root, CODEX_HOME: home, QUOTERN_DEV_ISOLATED: '1',
+    QUOTERN_DATA_DIR: dir, QUOTERN_CONFIG_HOME: join(root, 'config'), XDG_CONFIG_HOME: join(root, 'xdg') };
+  delete env.AI_USAGE_CODEX_HOME;
+  const timestamp = new Date(Date.now() - 86400_000).toISOString();
+  const db = new DatabaseSync(join(home, 'state_5.sqlite'));
+  db.exec('CREATE TABLE threads(id TEXT, rollout_path TEXT, tokens_used INTEGER, recency_at_ms INTEGER)');
+  db.prepare('INSERT INTO threads VALUES(?,?,?,?)').run('c', file, 100, Date.parse(timestamp));
+  db.close();
+  const usage = n => ({ input_tokens: n, total_tokens: n });
+  const event = (n, total) => ({ timestamp, type: 'event_msg', payload: { type: 'token_count',
+    info: { model: 'gpt-5', last_token_usage: usage(n), total_token_usage: usage(total) } } });
+  const lines = [{ type: 'session_meta', payload: { id: 'c' } }, event(60, 60)];
+  for (let i = 0; i < 3; i++) {
+    if (i === 1) lines.push({ timestamp, type: 'token_usage_record', payload: { response_id: 'r', usage: usage(40) } }, event(40, 100));
+    if (i < 2) await writeFile(file, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
+    await run(process.execPath, [bin, 'sync', '--source', 'codex'], { env, timeout: 20000 });
+    const { stdout } = await run(process.execPath, [bin, 'usage', '--data-dir', dir, '--days', '7', '--json'], { env });
+    assert.equal(JSON.parse(stdout).summary.tokens, 100);
+  }
+});

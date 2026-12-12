@@ -74,3 +74,31 @@ test('one snapshot matches all individual reads for calendar and moving windows'
     assert.equal((await app.request('/functions/tud-' + query)).status, 400);
   }
 });
+
+test('optional diagnostics cannot wait for the collector transaction', async t => {
+  const { withDataTransaction } = await import('../src/data-transaction.js');
+  const { writeFile, unlink } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-diagnostics-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bucketStore = new BucketStore();
+  bucketStore.apply([row(60)]);
+  const app = createLocalApiApp({ dataDir: dir, bucketStore, getConfig: () => ({ statsSince: '2020-01-01' } as TudConfig),
+    getHookStatus: async () => ({ claude: false, codex: false }) });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let ready!: () => void;
+  const acquired = new Promise<void>(resolve => { ready = resolve; });
+  const marker = join(dir, '.pending-usage.json');
+  const writing = withDataTransaction(dir, async () => {
+    await writeFile(marker, '{"version":1,"rows":[]}');
+    ready(); await gate; await unlink(marker);
+  });
+  await acquired;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const query = encodeURIComponent(JSON.stringify(resolveDashboardFetchDays(7)));
+    const response = await Promise.race([app.request('/functions/tud-usage-dataset?query=' + query),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('blocked on writer')), 1000); })]);
+    assert.equal((await response.json()).data.summary.totalTokens, 60);
+  } finally { clearTimeout(timer); release(); await writing; }
+});

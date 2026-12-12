@@ -125,7 +125,13 @@ async function run() {
       }));
       await stateQueue;
       const groupReason = posixTracker ? await posixGroupEndEvidence(session.record) : null;
-      const confirmed = windowsJob ? await windowsJob.childrenEnded() : cleaned.every(Boolean) && !groupReason;
+      let confirmed = windowsJob ? await windowsJob.childrenEnded() : cleaned.every(Boolean) && !groupReason;
+      // A normal Tauri exit can leave build helpers behind after their parents
+      // have exited. Only the observer can still prove which processes belong to us.
+      if (windowsJob && !confirmed && code === 0 && mode === 'desktop'
+        && children.some(({ name, child }) => name === 'tauri' && child.exitCode === 0)) {
+        confirmed = await windowsJob.finishDesktop();
+      }
       if (confirmed) {
         if (['desktop', 'cli', 'api'].includes(mode)) await cleanupStaleDevOwner(session.record.dataDir);
         await session.close(code);

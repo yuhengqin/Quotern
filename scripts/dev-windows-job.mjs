@@ -107,26 +107,28 @@ export async function startWindowsJob(session) {
     clearTimeout(timer);
     server.close(); server.unref(); socket?.unref();
   }
+  async function waitForChildren(command, timeout) {
+    socket.ref();
+    try {
+      const deadline = Date.now() + timeout;
+      do {
+        if (failure) throw failure;
+        const active = await new Promise((resolve, reject) => {
+          const expiry = setTimeout(() => reject(new Error('Windows Job 查询超时')), 2000);
+          const id = ++sequence;
+          pending = { id, resolve: (value) => { clearTimeout(expiry); resolve(value); },
+            reject: (error) => { clearTimeout(expiry); reject(error); } };
+          socket.write(`${command}:${id}\n`);
+        });
+        if (active === 1) return true; // Only the still-live supervisor remains.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      } while (Date.now() < deadline);
+      return false;
+    } finally { socket.unref(); }
+  }
   return {
-    async childrenEnded(timeout = 2500) {
-      socket.ref();
-      try {
-        const deadline = Date.now() + timeout;
-        do {
-          if (failure) throw failure;
-          const active = await new Promise((resolve, reject) => {
-            const expiry = setTimeout(() => reject(new Error('Windows Job 查询超时')), 2000);
-            const id = ++sequence;
-            pending = { id, resolve: (value) => { clearTimeout(expiry); resolve(value); },
-              reject: (error) => { clearTimeout(expiry); reject(error); } };
-            socket.write(`check:${id}\n`);
-          });
-          if (active === 1) return true; // Only the still-live supervisor remains.
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        } while (Date.now() < deadline);
-        return false;
-      } finally { socket.unref(); }
-    },
+    childrenEnded: (timeout = 2500) => waitForChildren('check', timeout),
+    finishDesktop: () => waitForChildren('drain', 2500),
     detach() {
       socket.end(); lines.close(); socket.destroy(); socket.unref();
     },

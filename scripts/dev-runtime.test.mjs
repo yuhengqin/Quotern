@@ -702,6 +702,56 @@ test('failed independent Windows guardian setup starts no build and can be retri
   await recovered.close();
 });
 
+for (const exitCode of [0, 1]) test(`Windows desktop wrapper exit ${exitCode} with a lingering build helper`, {
+  skip: process.platform !== 'win32', timeout: 20000,
+}, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-desktop-exit-'));
+  const state = join(root, '.quotern-dev');
+  await mkdir(join(root, 'scripts'));
+  await mkdir(join(root, 'apps/desktop/scripts'), { recursive: true });
+  for (const file of ['dev.mjs', 'dev-instance.mjs', 'dev-processes.mjs', 'dev-windows-job.mjs', 'dev-windows-job.ps1', 'dev-windows-job-host.mjs', 'dev-windows-job-launch.ps1']) {
+    await cp(join(source, 'scripts', file), join(root, 'scripts', file));
+  }
+  const builder = join(root, 'builder.cjs');
+  await writeFile(builder, 'process.exit(0);');
+  await writeFile(join(root, 'apps/desktop/scripts/run-tauri.mjs'), `
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+      detached: true, windowsHide: true, stdio: 'ignore',
+    });
+    helper.unref();
+    writeFileSync('helper.pid', String(helper.pid));
+    process.exitCode = ${exitCode};
+  `);
+  const supervisor = spawn(process.execPath, [join(root, 'scripts/dev.mjs'), 'desktop'], {
+    cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    env: { ...process.env, npm_execpath: builder, QUOTERN_DEV_DESKTOP_PORT: undefined },
+  });
+  t.after(async () => {
+    if (supervisor.exitCode == null && supervisor.signalCode == null) { supervisor.kill(); await once(supervisor, 'exit'); }
+    await guardianExited(root, 'desktop');
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  let stderr = '';
+  supervisor.stderr.on('data', data => { stderr += data; });
+  const [code] = await once(supervisor, 'exit');
+  const record = JSON.parse(await readFile(join(state, 'desktop.json'), 'utf8'));
+  assert.equal(code, exitCode, stderr);
+  const helper = Number(await readFile(join(root, 'apps/desktop/helper.pid'), 'utf8'));
+  assert.equal(record.exitCode, exitCode);
+  assert.equal(record.status, exitCode === 0 ? 'stopped' : 'cleanup-required');
+  if (exitCode === 0) assert.equal(alive(helper), false);
+  for (const resource of ['runtime', 'desktop-ui']) {
+    const owner = join(state, resource + '.lock', 'owner.json');
+    if (exitCode === 0) await assert.rejects(readFile(owner), { code: 'ENOENT' });
+    else assert.equal(JSON.parse(await readFile(owner, 'utf8')).sessionId, record.sessionId);
+  }
+  await guardianExited(root, 'desktop');
+  assert.equal(alive(helper), false);
+  assert.equal(JSON.parse(await readFile(join(state, 'jobs', record.sessionId + '.json'), 'utf8')).status, 'ended');
+});
+
 test('dev shutdown removes stale dead-pid owner and heartbeat files while preserving live ones', {
   timeout: 15000,
 }, async (t) => {

@@ -108,9 +108,9 @@ corepack pnpm dev:cli:ui
 
 ## 退出与异常恢复
 
-- 正常退出使用本会话终端的 Ctrl+C。启动器只清理自己创建的子进程树，CLI 优先经自己的 IPC 清理并确认，再由 supervisor 终止所属进程树；确认清理完成后记录结束状态并释放自己的资源锁。POSIX 检查所属进程组，避免父进程退出后遗漏后代。
+- 正常退出使用本会话终端的 Ctrl+C，Desktop 也可从应用内退出。启动器只清理自己创建的子进程树，CLI 优先经自己的 IPC 清理并确认，再由 supervisor 终止所属进程树；确认清理完成后记录结束状态并释放自己的资源锁。POSIX 检查所属进程组，避免父进程退出后遗漏后代。
 - Windows 启动器在启动任何构建或服务之前，通过本机 WMI `Win32_Process.Create`、`CREATE_BREAKAWAY_FROM_JOB` 和隐藏窗口创建独立 Node guardian，再启动 Windows PowerShell 监视进程，避免普通 `detached` 后代随终端进程树或外层 Job 一起退出。guardian 经随机会话命名管道握手，核对 WMI 返回的 PID 和随机 token；监视进程先固定原 supervisor 的内核句柄，记录创建时间及 Windows Session ID，再确认 supervisor 已加入专属 Job、监视进程未加入后才允许启动服务。WMI 权限、breakaway、PowerShell 或 Job 建立失败时不会启动构建和服务，也不会回退到同树监视者。
-- Windows 正常退出在停止派生新进程并完成所属子进程的清理后，查询 Job，确认只剩 supervisor 才释放锁。服务父进程意外退出时不按死 PID 扩大停止范围；若 Job 仍有其他成员或查询失败，记录 `cleanup-required` 并保留锁。
+- Windows 正常退出在停止派生新进程并完成所属子进程的清理后，查询 Job，确认只剩 supervisor 才释放锁。Desktop 的 Tauri 启动脚本正常返回 0 后，若仍有编译辅助进程等后代未退出，独立监视者通过原 Job 句柄枚举成员，排除 supervisor，用同一个进程句柄核对归属和终止剩余成员，再查询 Job 确认。服务父进程异常退出时不扩大停止范围。最终仍有其他成员或无法确认清理时，记录 `cleanup-required` 并保留锁。
 - 禁止按端口批量结束进程、按 `node` / Tauri 宿主 / `vite` 等进程名清理，或调用系统 `service stop` 腾端口。端口相同、目录相似、PID 文件存在，都不足以证明归属。
 - `dev:status` 不会停止进程或自动修复。`supervisorAlive` 仅表示 PID 是否存在，不能单独证明原会话仍在运行，也不能排除 PID 重用。
 - 下次 `pnpm dev:*` 遇到残留资源锁时会尝试检查并自动恢复：锁和会话记录的 sessionId、mode、PID、worktree、开始时间必须匹配。POSIX 的 supervisor 和记录的所有子 PID 均须不存在；Windows 有完整匹配的 Job 完成凭据时，以凭据对原内核进程及其整个 Job 的确认作为退出依据，不因历史 PID 被无关进程复用而拦截或操作复用者。没有可信完成凭据时，活跃 PID 仍保守拦截。Windows 旧版本已记录正常清理完成、没有 Job 元数据且记录 PID 均不存在的 `stopped` 会话可恢复。

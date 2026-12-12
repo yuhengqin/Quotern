@@ -33,6 +33,10 @@ public static class QuoternDevJob {
   [DllImport("kernel32.dll", SetLastError = true)]
   static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out Accounting info, int size, IntPtr returned);
   [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, int size, IntPtr returned);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool TerminateProcess(IntPtr process, uint code);
+  [DllImport("kernel32.dll", SetLastError = true)]
   static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
   [DllImport("kernel32.dll")]
   static extern bool CloseHandle(IntPtr handle);
@@ -54,11 +58,44 @@ public static class QuoternDevJob {
     if (result == 0xFFFFFFFF) throw new Win32Exception(Marshal.GetLastWin32Error());
     return result == 258;
   }
+  static void DrainDesktop(IntPtr job, int supervisorPid) {
+    // JobObjectBasicProcessIdList starts with two DWORDs followed by ULONG_PTRs.
+    int size = checked(8 + (int)Count(job) * IntPtr.Size);
+    IntPtr list = Marshal.AllocHGlobal(size);
+    try {
+      if (!QueryInformationJobObject(job, 3, list, size, IntPtr.Zero)) {
+        int error = Marshal.GetLastWin32Error();
+        if (error == 234) return; // Membership grew. The next drain takes a new snapshot.
+        throw new Win32Exception(error);
+      }
+      int count = Marshal.ReadInt32(list, 4);
+      for (int i = 0; i < count; i++) {
+        int pid = Marshal.ReadIntPtr(list, 8 + i * IntPtr.Size).ToInt32();
+        if (pid == supervisorPid) continue;
+        // A PID in the list may already have been reused. Check and terminate
+        // through the same handle, never by a historical PID or process name.
+        IntPtr process = OpenProcess(0x00101001, false, pid); // SYNCHRONIZE | QUERY_LIMITED_INFORMATION | TERMINATE
+        if (process == IntPtr.Zero) {
+          int error = Marshal.GetLastWin32Error();
+          if (error == 87) continue; // Already exited.
+          throw new Win32Exception(error);
+        }
+        try {
+          bool member;
+          if (!IsProcessInJob(process, job, out member)) throw new Win32Exception(Marshal.GetLastWin32Error());
+          if (member && Alive(process) && !TerminateProcess(process, 1)) {
+            int error = Marshal.GetLastWin32Error();
+            if (Alive(process)) throw new Win32Exception(error);
+          }
+        } finally { CloseHandle(process); }
+      }
+    } finally { Marshal.FreeHGlobal(list); }
+  }
   static void Reply(string text) {
     // Broken pipes from a dead supervisor must not end monitoring.
     try { Console.Out.WriteLine(text); Console.Out.Flush(); } catch (IOException) { }
   }
-  public static int Run(int pid, string name, string evidencePath, string encodedEvidence, Action releaseGuards) {
+  public static int Run(int pid, string name, string evidencePath, string encodedEvidence, Action releaseGuards, bool desktop) {
     IntPtr supervisor = IntPtr.Zero, job = IntPtr.Zero;
     try {
       // Pin the original process identity BEFORE asking that process to attach.
@@ -73,7 +110,7 @@ public static class QuoternDevJob {
       job = CreateJobObject(IntPtr.Zero, name);
       int error = Marshal.GetLastWin32Error();
       if (job == IntPtr.Zero || error == 183) throw new Win32Exception(error);
-      // No KILL_ON_JOB_CLOSE or BREAKAWAY flags: this helper only observes.
+      // No KILL_ON_JOB_CLOSE or BREAKAWAY flags.
       if (!AssignProcessToJobObject(job, supervisor)) throw new Win32Exception(Marshal.GetLastWin32Error());
       bool member, observerMember;
       if (!IsProcessInJob(supervisor, job, out member) || !member
@@ -106,8 +143,16 @@ public static class QuoternDevJob {
           if (request == null) inputClosed = true;
           else {
             int id;
-            if (request.StartsWith("check:") && Int32.TryParse(request.Substring(6), out id) && Alive(supervisor))
-              Reply("{\"type\":\"members\",\"id\":" + id + ",\"active\":" + Count(job) + "}");
+            bool drain = desktop && request.StartsWith("drain:");
+            if ((drain || request.StartsWith("check:")) && Int32.TryParse(request.Substring(6), out id) && Alive(supervisor)) {
+              try {
+                if (drain) DrainDesktop(job, pid);
+                Reply("{\"type\":\"members\",\"id\":" + id + ",\"active\":" + Count(job) + "}");
+              } catch (Win32Exception failure) {
+                // Keep monitoring even if shutdown cannot be confirmed.
+                Reply("{\"type\":\"error\",\"message\":\"Windows Job cleanup failed (" + failure.NativeErrorCode + ")\"}");
+              }
+            }
             command = Task.Run(() => Console.ReadLine());
           }
         }
@@ -148,4 +193,4 @@ $quoternReleaseGuards = [Action]{
     }
   }
 }
-exit ([QuoternDevJob]::Run($SupervisorProcessId, $JobName, $EvidencePath, $EvidenceBase64, $quoternReleaseGuards))
+exit ([QuoternDevJob]::Run($SupervisorProcessId, $JobName, $EvidencePath, $EvidenceBase64, $quoternReleaseGuards, ($quoternSession.mode -eq 'desktop')))

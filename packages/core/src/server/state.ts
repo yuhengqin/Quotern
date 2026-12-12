@@ -29,6 +29,10 @@ import {
   type SyncResult,
 } from '../sync/index.js';
 
+/** Session routes derive usage from source and time only. Per-request costs come from session observations. */
+export type SessionUsageRow = Pick<QueueBucket, 'source' | 'hour_start' | 'total_tokens' | 'conversation_count'
+  | keyof import('../pricing/request-pricing.js').TokenParts>;
+
 export class BucketStore {
   /**
    * Queue files are append-only. Keep the latest row per bucket in memory so
@@ -61,6 +65,10 @@ export class BucketStore {
     this.projected ??= Array.from(this.rows.values());
     if (!Object.isFrozen(this.projected)) Object.freeze(this.projected);
     return this.projected;
+  }
+
+  getSessionRows(): readonly SessionUsageRow[] {
+    return this.getRows();
   }
 
   reportSince(collectSince: string): string {

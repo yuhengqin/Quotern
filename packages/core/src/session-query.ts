@@ -70,7 +70,7 @@ export class SessionQueryService {
     if (cached) return cached;
     const sources = new Set<string>();
     let totalTokens = 0;
-    for (const row of this.deps.bucketStore.getRows()) {
+    for (const row of this.deps.bucketStore.getSessionRows()) {
       if (options.sources && !options.sources.includes(row.source)) continue;
       const date = localDateAndHour(row.hour_start).date;
       if (date < options.fromDate || date > options.toDate || !inTimeBounds(row.hour_start, options)) continue;

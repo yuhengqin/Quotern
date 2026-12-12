@@ -762,7 +762,7 @@ function requestAwareCost(row: QueueBucket) {
  * (queue/index.ts casts parsed lines directly), so rows written before
  * `reasoning_output_tokens` joined the schema would otherwise NaN the sum.
  */
-export function computeTokens(row: QueueBucket): number {
+export function computeTokens<T extends import('./request-pricing.js').TokenParts>(row: T): number {
   return (
     (row.input_tokens ?? 0) +
     (row.output_tokens ?? 0) +

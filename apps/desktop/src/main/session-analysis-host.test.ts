@@ -140,3 +140,72 @@ test('concurrent replacements cannot send another data directory to a newly star
     else assert.match(row.message, /replaced|stopped/);
   }
 });
+
+test('analysis receives only source and time totals once per revision, including empty and legacy rows', async t => {
+  const { host, children } = loadHost(t);
+  const state = context();
+  const base = { source: 'claude', project: 'private-project', model: 'private-model', hour_start: '2026-10-16T04:00:00Z',
+    input_tokens: 2, cached_input_tokens: 3, cache_creation_input_tokens: 4, output_tokens: 5, reasoning_output_tokens: 6,
+    total_tokens: 999, conversation_count: 1 };
+  state.rows = [
+    { ...base, pricing_requests: [{ ...base, timestamp: base.hour_start, id: 'private-request', sessionRef: 'b'.repeat(64) }] },
+    { ...base, project: 'other', model: 'any', collector: 'desktop', total_tokens: 20 },
+    { ...base, source: 'codex', conversation_count: 0, total_tokens: 0 },
+    { ...base, hour_start: '2026-10-16T04:30:00Z', total_tokens: undefined, reasoning_output_tokens: undefined } as unknown as typeof base,
+  ];
+  const original = JSON.stringify(state.rows);
+  const pending = host.runSessionAnalysisRequest(url, undefined, state);
+  const child = children[0]!;
+  child.ready();
+  await flush();
+  const request = child.messages[0]!;
+  const rows = request.snapshot.rows!;
+  child.emit('message', { type: 'result', id: request.id, result: { status: 200, body: {} } });
+  await pending;
+  assert.equal(rows.length, 3);
+  assert.doesNotMatch(JSON.stringify(rows), /private-|pricing_requests|sessionRef|collector|model|project/);
+  assert.deepEqual(rows[0], { source: base.source, hour_start: base.hour_start, input_tokens: 4, output_tokens: 10,
+    cached_input_tokens: 6, cache_creation_input_tokens: 8, reasoning_output_tokens: 12, total_tokens: 1019, conversation_count: 2 });
+  assert.equal(rows[1]!.source, 'codex');
+  assert.equal(rows[2]!.reasoning_output_tokens, 0);
+  assert.equal(JSON.stringify(state.rows), original);
+  const update = host.runSessionAnalysisRequest(url, undefined, { ...state, bucketRevision: 2, rows: state.rows.slice(0, 1) });
+  await flush();
+  const second = child.messages[1]!;
+  child.emit('message', { type: 'result', id: second.id, result: { status: 200, body: {} } });
+  await update;
+  assert.equal(second.snapshot.rows!.length, 1);
+  assert.equal(second.snapshot.rows![0]!.input_tokens, 2);
+});
+
+test('a large snapshot yields to the host and keeps concurrent revisions in send order', async t => {
+  const { host, children } = loadHost(t);
+  const base = { source: 'claude', project: 'p', model: 'm', hour_start: '2026-10-16T04:00:00Z',
+    input_tokens: 1, cached_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0,
+    total_tokens: 1, conversation_count: 1 };
+  const state = { ...context(), rows: Array.from({ length: 40_000 }, () => base) };
+  const pending = [state, state, { ...state, bucketRevision: 2, rows: [base] }].map(s => host.runSessionAnalysisRequest(url, undefined, s));
+  const child = children[0]!;
+  child.on('sent', message => queueMicrotask(() => child.emit('message', { type: 'result', id: message.id, result: { status: 200, body: {} } })));
+  child.ready();
+  await flush();
+  const sentBeforeYield = child.messages.length;
+  await Promise.all(pending);
+  assert.equal(sentBeforeYield, 0);
+  assert.deepEqual(child.messages.map(message => message.snapshot.bucketRevision), [1, 1, 2]);
+  assert.deepEqual(child.messages.map(message => message.snapshot.rows?.[0]?.input_tokens), [40000, undefined, 1]);
+});
+
+test('stopping during a large snapshot never sends the stale request', async t => {
+  const { host, children } = loadHost(t);
+  const state = context();
+  state.rows = Array(40_000).fill({ source: 'codex', hour_start: '2026-10-16T04:00:00Z',
+    input_tokens: 1, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0 });
+  const pending = host.runSessionAnalysisRequest(url, undefined, state).catch(error => error);
+  children[0].ready();
+  await flush();
+  await host.stopSessionAnalysisWorker();
+  assert.match((await pending).message, /stopped/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(children[0].messages.length, 0);
+});

@@ -1,11 +1,12 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
-import { isSessionAnalysisRequest, type AnalysisContext, type AnalysisRequest, type AnalysisRequestInit, type AnalysisResponse, type AnalysisResult } from './session-analysis-protocol';
+import { isSessionAnalysisRequest, sessionUsageRows, type AnalysisContext, type AnalysisRequest, type AnalysisRequestInit, type AnalysisResponse, type AnalysisResult } from './session-analysis-protocol';
 
 interface Instance {
   process: ChildProcess;
   dataDir: string;
   ready: Promise<void>;
+  sending: Promise<void>;
   rejectReady(error: Error): void;
   exited: boolean;
   exit: Promise<void>;
@@ -44,7 +45,7 @@ function start(dataDir: string): Instance {
   let resolveReady!: () => void, rejectReady!: (error: Error) => void, resolveExit!: () => void;
   const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   const exit = new Promise<void>(resolve => { resolveExit = resolve; });
-  const instance: Instance = { process: child, dataDir, ready, rejectReady, exited: false, exit, pending: new Map() };
+  const instance: Instance = { process: child, dataDir, ready, sending: Promise.resolve(), rejectReady, exited: false, exit, pending: new Map() };
   active = instance;
   const timer = setTimeout(() => { void terminate(instance, new Error('session analysis startup timed out')).catch(console.error); }, 15000);
   void ready.then(() => clearTimeout(timer), () => clearTimeout(timer));
@@ -96,22 +97,32 @@ export async function runSessionAnalysisRequest(url: string, init: AnalysisReque
   if (instance.pending.size >= 64) throw new Error('too many session analysis requests');
   const id = nextId++;
   const { rows, pricing, ...snapshot } = context;
-  const message: AnalysisRequest = { type: 'request', id, url, init, snapshot: {
-    ...snapshot,
-    ...(instance.bucketRevision !== context.bucketRevision || instance.collectSince !== context.collectSince ? { rows } : {}),
-    ...(instance.pricingFingerprint !== context.pricingFingerprint ? { pricing } : {}),
-  } };
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { void terminate(instance, new Error('session analysis timed out')).catch(console.error); }, 30000);
     instance.pending.set(id, { resolve: result => { clearTimeout(timer); resolve(result); }, reject: error => { clearTimeout(timer); reject(error); } });
-    try {
+    // Queue only snapshot preparation and sending. Worker requests still execute concurrently.
+    const current = () => instance.pending.has(id) && instance === active && generation === token && !instance.closing;
+    instance.sending = instance.sending.then(async () => {
+      if (!current()) return;
+      const changed = instance.bucketRevision !== snapshot.bucketRevision || instance.collectSince !== snapshot.collectSince;
+      const usage = changed ? await sessionUsageRows(rows, current) : undefined;
+      if (!current()) return;
+      const message: AnalysisRequest = { type: 'request', id, url, init, snapshot: {
+        ...snapshot,
+        ...(usage ? { rows: usage } : {}),
+        ...(instance.pricingFingerprint !== snapshot.pricingFingerprint ? { pricing } : {}),
+      } };
       instance.process.send(message, error => {
         if (error) void terminate(instance, error).catch(console.error);
       });
-      instance.bucketRevision = context.bucketRevision; instance.collectSince = context.collectSince; instance.pricingFingerprint = context.pricingFingerprint;
-    } catch (error) {
-      instance.pending.delete(id); clearTimeout(timer); reject(error);
-    }
+      instance.bucketRevision = snapshot.bucketRevision;
+      instance.collectSince = snapshot.collectSince;
+      instance.pricingFingerprint = snapshot.pricingFingerprint;
+    }).catch(error => {
+      instance.pending.delete(id);
+      clearTimeout(timer);
+      reject(error);
+    });
   });
 }
 

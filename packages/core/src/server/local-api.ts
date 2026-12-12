@@ -199,7 +199,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
     const days = Math.min(365, Math.max(1, Number(c.req.query('days')) || 90));
     const window = resolveAggregateWindow(days, deps.bucketStore.reportSince(resolveLocalCollectSince(deps.getConfig())), undefined, bounds);
     const fromDate = window.fromDate > window.statsSinceDate ? window.fromDate : window.statsSinceDate;
-    const usageSources = [...new Set(deps.bucketStore.getRows().filter((row) => {
+    const usageSources = [...new Set(deps.bucketStore.getSessionRows().filter((row) => {
       const date = localDateAndHour(row.hour_start).date;
       return date >= fromDate && date <= window.toDate && inTimeBounds(row.hour_start, bounds) && (row.total_tokens > 0 || row.conversation_count > 0);
     }).map((row) => row.source))];

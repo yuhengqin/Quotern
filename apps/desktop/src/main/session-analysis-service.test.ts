@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { transformSync } from 'esbuild';
-import { isSessionAnalysisRequest, type AnalysisRequest, type AnalysisResult } from './session-analysis-protocol.js';
+import { isSessionAnalysisRequest, sessionUsageRows, type AnalysisRequest, type AnalysisResult } from './session-analysis-protocol.js';
 
 test('analysis only accepts exact read-only routes', () => {
   assert.equal(isSessionAnalysisRequest('/functions/tud-session-detail?source=claude&sessionId=one'), true);
@@ -32,7 +32,7 @@ test('analysis uses current buckets and layered pricing while preserving validat
   const url = 'http://tud.local/functions/tud-session-activity?fromDate=2026-10-16&toDate=2026-10-16';
   const request: AnalysisRequest = { type: 'request', id: 1, url, snapshot: {
     dataDir: directory, config: { statsSince: '2026-01-01T00:00:00Z' } as AnalysisRequest['snapshot']['config'], collectSince: '2026-01-01T00:00:00Z', bucketRevision: 1,
-    rows: [{ source: 'claude', model: 'fixture', project: 'fixture', hour_start: '2026-10-16T04:00:00Z', input_tokens: 2000, total_tokens: 2000, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, conversation_count: 1 }],
+    rows: await sessionUsageRows([{ source: 'claude', model: 'fixture', project: 'fixture', hour_start: '2026-10-16T04:00:00Z', input_tokens: 2000, total_tokens: 2000, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, conversation_count: 1 }]),
     pricingFingerprint: 'first', pricing: { builtin: { exact: { fixture: { input: 1 } } }, overlay: null }, quotaState: null,
   } };
   const first = await service.request(request);
@@ -45,7 +45,26 @@ test('analysis uses current buckets and layered pricing while preserving validat
   const priced = await service.request({ ...warm, snapshot: { ...warm.snapshot, pricingFingerprint: 'second', pricing: { builtin: { exact: { fixture: { input: 2 } } }, overlay: null } } });
   assert.equal((priced.body as { data: { sessions: Array<{ costUsd: number }> } }).data.sessions[0]!.costUsd, 0.006);
   const current = { ...warm, snapshot: { ...warm.snapshot, pricingFingerprint: 'second' } };
-  assert.equal((await service.request({ ...current, url: url.replace('activity', 'detail') + '&source=claude' })).status, 400);
-  assert.equal((await service.request({ ...current, init: { headers: { Origin: 'https://evil.example' } } })).status, 403);
-  await assert.rejects(service.request({ ...current, init: { method: 'POST' } }), /invalid/);
+  const base = { source: 'claude', project: 'project-a', model: 'fixture', hour_start: '2026-10-16T04:00:00.000Z',
+    input_tokens: 900, output_tokens: 100, cached_input_tokens: 5, cache_creation_input_tokens: 2, reasoning_output_tokens: 3, total_tokens: 1010, conversation_count: 1 };
+  const rows = [base, { ...base, project: 'other' }, { ...base, model: 'another' },
+    { ...base, hour_start: '2026-10-16T04:30:00.000Z' }, { ...base, source: 'codex' },
+    { ...base, hour_start: '2026-10-18T04:00:00.000Z' }];
+  const full = new core.BucketStore();
+  full.replace(rows, [], request.snapshot.collectSince);
+  const direct = core.createLocalApiApp({ dataDir: directory, getConfig: () => request.snapshot.config, bucketStore: full });
+  const compact = { ...current, snapshot: { ...current.snapshot, bucketRevision: 2, rows: await sessionUsageRows(rows) } };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12) });
+  const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions'];
+  for (const [index, route] of routes.entries()) {
+    const endpoint = url.replace('session-activity', route) + (route === 'session-detail' ? '&source=claude&sessionId=one' : '');
+    const expected = await direct.request(endpoint);
+    const actual = await service.request({ ...compact, url: endpoint, snapshot: { ...compact.snapshot, rows: index ? undefined : compact.snapshot.rows } });
+    assert.equal(expected.status, 200, route);
+    assert.equal(actual.status, expected.status, route);
+    assert.deepEqual(actual.body, await expected.json(), route);
+  }
+  assert.equal((await service.request({ ...compact, url: url.replace('activity', 'detail') + '&source=claude' })).status, 400);
+  assert.equal((await service.request({ ...compact, init: { headers: { Origin: 'https://evil.example' } } })).status, 403);
+  await assert.rejects(service.request({ ...compact, init: { method: 'POST' } }), /invalid/);
 });

@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 
+/** v1.1.3 hashed the two raw usage objects, without sorting or a response id. */
+export function releaseReplayKey(info: Record<string, unknown>): string {
+  return createHash('sha256').update(JSON.stringify([info.total_token_usage, info.last_token_usage])).digest('hex');
+}
+
 function usageFields(value: unknown) {
   if (!value || typeof value !== 'object') return null;
   return Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);

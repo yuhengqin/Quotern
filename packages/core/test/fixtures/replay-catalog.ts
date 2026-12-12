@@ -18,6 +18,7 @@ export const replayCatalog = {
     ['collector-replay', 'Claude upgrade leaves buckets without matching request evidence intact']],
   codex: [syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
     ['codex-compressed', 'Codex archived session upgrade keeps distinct calls and offline history in plain and zstd logs'],
+    ['codex-compressed', 'Codex reconciles v1.1.3 archives and already duplicated 7b41e96 snapshots while offline'],
     ['codex-compaction', 'compaction preserves cumulative baseline and request-local model'],
     ['collector-replay', 'old session projections are upgraded per available file, including a log that reappears later']],
   cursor: [['cursor', 'parseCursorCsv maps columns by header name'], ['cursor', 'recordsToBuckets aggregates into half-hour UTC buckets']],

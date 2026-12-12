@@ -17,7 +17,8 @@ import { mergeSessionObservation, type SessionObservation } from './session-obse
 import { extractSessionTitle, sessionTitleKey, type SessionTitle } from './session-titles.js';
 import { extractSessionEvidence, type SessionEvidence } from './session-insights.js';
 import { extractSessionObservations } from './session-observation.js';
-import { createCodexLineReader } from './parsers/codex-log-reader.js';
+import { createCodexLineReader, logicalCodexPath } from './parsers/codex-log-reader.js';
+import { releaseReplayKey, replayKey } from './parsers/codex-replay.js';
 import { localDateAndHour } from './timezone.js';
 import { inTimeBounds } from './usage-window.js';
 
@@ -203,13 +204,17 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
   try {
     const previous = await loadSource(path, source);
     const migrated = previous?.version === VERSION;
-    const usageRevision = USAGE_REVISION.get(source);
+    // Re-read a revision-1 archive once only when it has a pre-ordinal counterpart.
+    const legacy = source === 'codex' ? legacyRollouts(previous?.files ?? {}) : undefined;
     const next: SourceSnapshot = { version: VERSION, source, complete: discovery.complete, files: { ...(previous?.files ?? {}) } };
     let dirty = !migrated || !previous || previous.complete !== next.complete;
     for (const input of discovery.inputs) {
       try {
         const st = await stat(input.path);
         const old = next.files[input.path];
+        const counterpart = legacy?.get(rolloutName(input.path));
+        const matchRelease = counterpart !== undefined && counterpart !== input.path;
+        const usageRevision = matchRelease ? 2 : USAGE_REVISION.get(source);
         const reusable = migrated && old?.complete && (usageRevision === undefined || old.usageRevision === usageRevision);
         const dbStamp = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
         const mtimeMs = Math.max(st.mtimeMs, dbStamp?.mtimeMs ?? 0);
@@ -249,7 +254,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
             const named = extractSessionTitle(source, record, context.sessionId);
             if (named && named.value.priority >= (titles[named.sessionId]?.priority ?? 0)) titles[named.sessionId] = named.value;
             if (message) messages[JSON.stringify([message.sessionId, message.id])] = message;
-            for (const observation of extractSessionObservations(source, record, context)) addObservation(observation);
+            for (const observation of extractSessionObservations(source, record, context, matchRelease)) addObservation(observation);
             for (const event of extractSessionEvidence(source, record, context)) {const {workingDirectory: _localDirectory,...safe}=event; evidence[JSON.stringify([event.sessionId,event.id])] = safe;}
             for (const event of extractSessionTimingEvents(source, record, context, message)) addTiming(event);
             }
@@ -316,30 +321,72 @@ export interface SessionHistory {
 }
 const histories = new Map<string, { snapshots: (SourceSnapshot | null)[]; history: SessionHistory; incomplete: Set<string>; missing: Set<string> }>();
 
-// A moved or compressed rollout can coexist with its offline, pre-ordinal
-// snapshot. Match only across those two formats. The replay hash alone omits
-// the clock for last-only records, and distinct current calls may share both.
-function codexReplayIdentity(event: SessionObservation): string {
-  return JSON.stringify([event.sessionId, event.timestamp, event.replayKey]);
+// Codex moves a dated rollout into archived_sessions and may also compress it.
+// Keep separate Codex homes and different rollout names independent.
+function rolloutName(path: string): string {
+  const logical = logicalCodexPath(path).replaceAll('\\', '/');
+  return logical.replace(/\/(?:archived_sessions|sessions)\/(?:[^/]+\/)*([^/]+)$/, '/$1');
 }
 
-function upgradedCodexReplays(files: FileSnapshot[]): Set<string> | undefined {
-  if (!files.some(file => file.usageRevision) || files.every(file => file.usageRevision)) return;
-  const legacySessions = new Set<string>();
-  for (const file of files) {
-    if (file.usageRevision) continue;
-    for (const event of Object.values(file.observations ?? {})) {
-      if (event.replayKey && !event.codexCompactionId) legacySessions.add(event.sessionId);
-    }
+function legacyRollouts(files: Record<string, FileSnapshot>) {
+  const names = new Map<string, string | null>();
+  for (const [path, file] of Object.entries(files)) {
+    if (file.usageRevision || !file.observations) continue;
+    const name = rolloutName(path);
+    names.set(name, names.has(name) ? null : path);
   }
+  return names;
+}
+
+// An already-upgraded archive may itself be offline. Its original replay hash
+// proves whether the saved components reconstruct the exact usage payload.
+// Never match on the quantities alone, or assume unrecorded fields were zero.
+function offlineReleaseKey(event: SessionObservation, context: SessionFileContext): string | undefined {
+  const parts = event.tokenParts;
+  if (!parts || !event.requestKnown) return;
+  const last = Object.fromEntries(Object.entries({
+    ...parts, input_tokens: parts.input_tokens + parts.cached_input_tokens,
+    output_tokens: parts.output_tokens + parts.reasoning_output_tokens,
+  }).filter(([, n]) => n > 0));
+  const total = context.observationCodexTotals?.['model:' + event.model];
+  for (const totals of total ? [undefined, total] : [undefined]) {
+    const info = { total_token_usage: totals, last_token_usage: last };
+    if (replayKey(info, event.timestamp) === event.replayKey) return releaseReplayKey(info);
+  }
+}
+
+// Only suppress older observations. Two new calls can have the same time
+// and usage but different ordinals, and both must remain billable.
+function upgradedCodexReplays(files: Record<string, FileSnapshot>): Set<SessionObservation> | undefined {
+  const legacy = legacyRollouts(files);
+  if (!legacy.size) return;
+  const identity = (name: string, event: SessionObservation, key: string) =>
+    JSON.stringify([name, event.sessionId, event.timestamp, event.model, key]);
   const current = new Set<string>();
-  for (const file of files) {
+  for (const [path, file] of Object.entries(files)) {
     if (!file.usageRevision) continue;
+    const name = rolloutName(path);
+    if (!legacy.has(name)) continue;
     for (const event of Object.values(file.observations ?? {})) {
-      if (event.replayKey && legacySessions.has(event.sessionId)) current.add(codexReplayIdentity(event));
+      if (!event.replayKey || event.codexCompactionId) continue;
+      if (file.complete && file.guard) current.add(identity(name, event, 'file:' + file.guard));
+      current.add(identity(name, event, event.replayKey));
+      const release = event.codexReleaseReplayKey ?? (file.usageRevision === 1 ? offlineReleaseKey(event, file.context) : undefined);
+      if (release) current.add(identity(name, event, release));
     }
   }
-  return current;
+  if (!current.size) return;
+  const matched = new Set<SessionObservation>();
+  for (const [path, file] of Object.entries(files)) {
+    if (file.usageRevision) continue;
+    const name = rolloutName(path);
+    for (const event of Object.values(file.observations ?? {})) {
+      if (!event.replayKey || event.codexCompactionId) continue;
+      if (current.has(identity(name, event, event.replayKey)) ||
+        (file.guard && current.has(identity(name, event, 'file:' + file.guard)))) matched.add(event);
+    }
+  }
+  return matched;
 }
 
 export async function readSessionHistory(
@@ -385,9 +432,9 @@ export async function readSessionHistory(
       if (value.priority >= (titles.get(key)?.priority ?? 0)) titles.set(key, value);
     }
     const sourceFiles = source === 'muse' ? orderedMuseFiles(stored.files) : Object.values(stored.files);
-    const upgraded = source === 'codex' ? upgradedCodexReplays(sourceFiles) : undefined;
+    const upgraded = source === 'codex' ? upgradedCodexReplays(stored.files) : undefined;
     for (const file of sourceFiles) for (const event of Object.values(file.observations ?? {})) {
-      if (upgraded && !file.usageRevision && event.replayKey && !event.codexCompactionId && upgraded.has(codexReplayIdentity(event))) continue;
+      if (upgraded?.has(event)) continue;
       if(source==='dsh'&&file.context.parentId&&event.seq!==undefined&&event.seq<=(file.context.inheritedThrough??-1))continue;
       const key = JSON.stringify([event.source, source === 'muse' ? '' : event.sessionId, event.id]);
       if (source === 'muse' && observations.has(key)) continue;

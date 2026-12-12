@@ -1,0 +1,133 @@
+{
+  "last": {
+    "legacy": {
+      "complete": true,
+      "size": 364,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 364,
+      "guard": "85bd9023e93f5c3ee22fad69f5cfc2c3a5039fdd4cc5ce615b181a9eeedc7fb3",
+      "context": {
+        "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+        "recordIndex": 3,
+        "projectId": "09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99",
+        "projectLabel": "project",
+        "projectKind": "unconfirmed",
+        "metadataSeen": true,
+        "insightProjectKey": "2cb714b1cc874ba2077841b0197e2e65165805ed941b11076c4bebc44628ca05",
+        "observationModel": "gpt-5",
+        "insightStart": 1780999200000,
+        "insightBlocked": false,
+        "insightModel": "gpt-5"
+      },
+      "messages": {},
+      "timings": {},
+      "observations": {
+        "[\"12345678-abcd-4321-abcd-123456789abc\",\"ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70\"]": { "id": "ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70", "source": "codex", "sessionId": "12345678-abcd-4321-abcd-123456789abc", "timestamp": "2026-06-09T10:00:00.000Z", "model": "gpt-5", "tokens": 10, "usageKnown": true, "costUsd": 0.0000125, "costKind": "estimated", "tokenParts": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0 }, "pricingFact": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0, "id": "ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70", "timestamp": "2026-06-09T10:00:00.000Z", "requestInputTokens": 10 }, "requestKnown": true, "costBasis": "request-facts", "billing": { "service": "unknown", "mode": "unknown", "accountRef": null, "evidence": "unknown" }, "context": { "usedTokens": 10, "limitTokens": null, "kind": "recorded", "observedAt": "2026-06-09T10:00:00.000Z" }, "projectLabel": "project", "replayKey": "6b55268ad031940b9dafcf022c9f934c2d60abc11ea89c94b289dc5936a0a449"
+        }
+      },
+      "titles": {}
+    },
+    "archived": {
+      "usageRevision": 1,
+      "complete": true,
+      "size": 205,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 205,
+      "guard": "",
+      "context": {
+        "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+        "recordIndex": 3,
+        "projectId": "09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99",
+        "projectLabel": "project",
+        "projectKind": "unconfirmed",
+        "metadataSeen": true,
+        "observationTier": "unknown",
+        "observationCodexSessionRef": "a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805",
+        "insightProjectKey": "2cb714b1cc874ba2077841b0197e2e65165805ed941b11076c4bebc44628ca05",
+        "observationModel": "gpt-5",
+        "insightStart": 1780999200000,
+        "insightBlocked": false,
+        "insightModel": "gpt-5",
+        "observationCodexOrdinal": 1
+      },
+      "messages": {},
+      "timings": {},
+      "observations": {
+        "[\"12345678-abcd-4321-abcd-123456789abc\",\"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61\"]": { "id": "4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61", "source": "codex", "sessionId": "12345678-abcd-4321-abcd-123456789abc", "timestamp": "2026-06-09T10:00:00.000Z", "model": "gpt-5", "tokens": 10, "usageKnown": true, "costUsd": 0.0000125, "costKind": "estimated", "tokenParts": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0 }, "pricingFact": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0, "id": "4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61", "timestamp": "2026-06-09T10:00:00.000Z", "requestInputTokens": 10, "serviceTier": "unknown", "sessionRef": "a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805" }, "requestKnown": true, "costBasis": "request-facts", "billing": { "service": "unknown", "mode": "unknown", "accountRef": null, "evidence": "unknown" }, "context": { "usedTokens": 10, "limitTokens": null, "kind": "recorded", "observedAt": "2026-06-09T10:00:00.000Z" }, "projectLabel": "project", "replayKey": "4b8fd697211a2cd8bcd7f2b9afcd43e587b29d17e0e20bde8c1da5df5998f95a"
+        }
+      },
+      "titles": {}
+    }
+  },
+  "total": {
+    "legacy": {
+      "complete": true,
+      "size": 422,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 422,
+      "guard": "bef858b2854d5cf998453e5e0d50dc6e05ef1a8c573108e1879752884c5450d0",
+      "context": {
+        "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+        "recordIndex": 3,
+        "projectId": "09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99",
+        "projectLabel": "project",
+        "projectKind": "unconfirmed",
+        "metadataSeen": true,
+        "insightProjectKey": "2cb714b1cc874ba2077841b0197e2e65165805ed941b11076c4bebc44628ca05",
+        "observationModel": "gpt-5",
+        "insightStart": 1780999200000,
+        "insightBlocked": false,
+        "insightModel": "gpt-5",
+        "observationTotal": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0, "total_tokens": 10
+        },
+        "insightTotalTokens": 10
+      },
+      "messages": {},
+      "timings": {},
+      "observations": {
+        "[\"12345678-abcd-4321-abcd-123456789abc\",\"c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8\"]": { "id": "c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8", "source": "codex", "sessionId": "12345678-abcd-4321-abcd-123456789abc", "timestamp": "2026-06-09T10:00:00.000Z", "model": "gpt-5", "tokens": 10, "usageKnown": true, "costUsd": 0.0000125, "costKind": "estimated", "tokenParts": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0 }, "pricingFact": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0, "id": "c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8", "timestamp": "2026-06-09T10:00:00.000Z", "requestInputTokens": 10 }, "requestKnown": true, "costBasis": "request-facts", "billing": { "service": "unknown", "mode": "unknown", "accountRef": null, "evidence": "unknown" }, "context": { "usedTokens": 10, "limitTokens": null, "kind": "recorded", "observedAt": "2026-06-09T10:00:00.000Z" }, "projectLabel": "project", "replayKey": "5fbe42c08dea52ecf4de07cf6b93751ee6b129d1af8d89016e98bcb155080664"
+        }
+      },
+      "titles": {}
+    },
+    "archived": {
+      "usageRevision": 1,
+      "complete": true,
+      "size": 217,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 217,
+      "guard": "",
+      "context": {
+        "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+        "recordIndex": 3,
+        "projectId": "09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99",
+        "projectLabel": "project",
+        "projectKind": "unconfirmed",
+        "metadataSeen": true,
+        "observationTier": "unknown",
+        "observationCodexSessionRef": "a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805",
+        "insightProjectKey": "2cb714b1cc874ba2077841b0197e2e65165805ed941b11076c4bebc44628ca05",
+        "observationModel": "gpt-5",
+        "insightStart": 1780999200000,
+        "insightBlocked": false,
+        "insightModel": "gpt-5",
+        "observationCodexOrdinal": 1,
+        "observationCodexTotals": { "model:gpt-5": { "input_tokens": 10, "total_tokens": 10 }
+        },
+        "observationCodexSnapshot": "10|0|0|0|0|10:gpt-5",
+        "insightTotalTokens": 10
+      },
+      "messages": {},
+      "timings": {},
+      "observations": {
+        "[\"12345678-abcd-4321-abcd-123456789abc\",\"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61\"]": { "id": "4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61", "source": "codex", "sessionId": "12345678-abcd-4321-abcd-123456789abc", "timestamp": "2026-06-09T10:00:00.000Z", "model": "gpt-5", "tokens": 10, "usageKnown": true, "costUsd": 0.0000125, "costKind": "estimated", "tokenParts": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0 }, "pricingFact": { "input_tokens": 10, "output_tokens": 0, "cached_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_output_tokens": 0, "id": "4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61", "timestamp": "2026-06-09T10:00:00.000Z", "requestInputTokens": 10, "serviceTier": "unknown", "sessionRef": "a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805" }, "requestKnown": true, "costBasis": "request-facts", "billing": { "service": "unknown", "mode": "unknown", "accountRef": null, "evidence": "unknown" }, "context": { "usedTokens": 10, "limitTokens": null, "kind": "recorded", "observedAt": "2026-06-09T10:00:00.000Z" }, "projectLabel": "project", "replayKey": "7b45741a518643c93f91e6b68d1a24dc47528ecc6a5515647d3807306410f580"
+        }
+      },
+      "titles": {}
+    }
+  }
+}

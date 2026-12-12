@@ -140,3 +140,57 @@ test('Codex archived session upgrade keeps distinct calls and offline history in
     await rm(target);
   }
 });
+
+test('Codex reconciles v1.1.3 archives and already duplicated 7b41e96 snapshots while offline', async t => {
+  const root = await codexHome(t);
+  // These snapshots were produced by running bc9ebd6, then 7b41e96 on a moved
+  // zstd copy. Only filesystem timestamps/inodes and unrelated insight data were removed.
+  const fixtures = JSON.parse(await readFile(new URL('../../test/fixtures/usage-replay/codex-release-archive.json', import.meta.url), 'utf8'));
+  const name = 'rollout-test-session.jsonl';
+  const original = join(root, '.codex/sessions/2026/06/09', name);
+  const archive = join(root, '.codex/archived_sessions');
+  await mkdir(archive, { recursive: true });
+  const timestamp = '2026-06-09T10:00:00Z';
+  const id = '12345678-abcd-4321-abcd-123456789abc';
+  const problems: string[] = [];
+  for (const type of ['last', 'total']) {
+    const { legacy, archived } = fixtures[type];
+    const records = [
+      { type: 'session_meta', timestamp, payload: { id, cwd: '/fixture/project' } },
+      { type: 'turn_context', timestamp, payload: { model: 'gpt-5' } },
+      { type: 'event_msg', timestamp, payload: { type: 'token_count', info: {
+        last_token_usage: { input_tokens: 10 },
+        ...(type === 'total' ? { total_token_usage: { input_tokens: 10, total_tokens: 10 } } : {}),
+      } } },
+    ];
+    const content = records.map(record => JSON.stringify(record) + '\n').join('');
+    for (const state of ['plain', 'zstd', 'offline', 'unrelated']) {
+      const target = join(archive, name + (state === 'plain' ? '' : '.zst'));
+      const dataDir = join(root, type + '-' + state);
+      await mkdir(join(dataDir, 'sessions'), { recursive: true });
+      const files: Record<string, unknown> = { [original]: legacy };
+      if (state === 'offline') files[target] = archived;
+      else if (state === 'unrelated') files[join(archive, 'rollout-another.jsonl.zst')] = archived;
+      else await writeFile(target, state === 'plain' ? content : frame(content));
+      await writeFile(join(dataDir, 'sessions/codex.json'), JSON.stringify({ version: 13, source: 'codex', complete: true, files }));
+      const check = async (expected: number) => {
+        await syncSessionSource(dataDir, 'codex');
+        const rows = (await readSessionHistory(dataDir, ['codex'])).observations.filter(row => row.tokens);
+        if (rows.length !== expected) problems.push([type, state, 'expected', expected, 'received', rows.length].join(' '));
+        assert.ok(rows.every(row => row.tokens === 10));
+      };
+      await check(state === 'unrelated' ? 2 : 1);
+      if (state === 'plain' || state === 'zstd') {
+        if (type === 'last') {
+          // A distinct call can have the same timestamp, model and complete token vector.
+          const next = content + JSON.stringify(records[2]) + '\n';
+          await writeFile(target, state === 'plain' ? next : frame(next));
+          await check(2);
+        }
+        await rm(target);
+        await check(type === 'last' ? 2 : 1);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});

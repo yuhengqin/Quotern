@@ -30,7 +30,7 @@ const observation = (row: unknown) => event(row) && object(row) && text(row.mode
   && (row.costUsd === null || number(row.costUsd)) && ['recorded', 'estimated', 'unknown'].includes(String(row.costKind))
   && billing(row.billing)
   && optional(row, ['tokenParts', 'estimatedTokenParts'], tokens) && optional(row, ['pricingFact'], validRequestFact)
-  && optional(row, ['codexCompactionId', 'codexCoveredResponseId'], responseHash)
+  && optional(row, ['codexCompactionId', 'codexCoveredResponseId', 'codexReleaseReplayKey'], responseHash)
   && optional(row, ['context'], context => object(context) && (context.usedTokens === null || number(context.usedTokens)) && (context.limitTokens === null || number(context.limitTokens)) && stamp(context.observedAt));
 const responseObservation = (value: unknown) => object(value) && responseHash(value.id) && observation(value.event)
   && object(value.event) && value.event.source === 'codex' && value.event.codexCompactionId === value.id

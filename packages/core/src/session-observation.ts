@@ -1,4 +1,4 @@
-import { replayKey, inheritedPrefix } from './parsers/codex-replay.js';
+import { replayKey, inheritedPrefix, releaseReplayKey } from './parsers/codex-replay.js';
 import { codexEventKey, codexTokenParts, codexUsageSnapshot, normalizeCacheWriteAlias, pickCodexDelta, type TokenUsage } from './parsers/codex-usage.js';
 import { modelFromRolloutEvent, readModel } from './parsers/rollout-model.js';
 import { createHash } from 'node:crypto';
@@ -57,6 +57,8 @@ export interface SessionObservation {
   parentId?: string;
   /** Hash of a source record, allowing exact fork replays to be discarded. */
   replayKey?: string;
+  /** Only retained when the same rollout has an offline pre-ordinal snapshot. */
+  codexReleaseReplayKey?: string;
 }
 export interface ObservationContext {
   observationCodexBilling?: SessionBilling;
@@ -89,7 +91,7 @@ export interface ObservationContext {
 }
 interface CodexResponseObservation { id: string; event: SessionObservation; threadUsage?: TokenParts }
 type Obj = Record<string, unknown>;
-export function extractSessionObservations(source: string, record: Obj, context: ObservationContext): SessionObservation[] {
+export function extractSessionObservations(source: string, record: Obj, context: ObservationContext, matchRelease = false): SessionObservation[] {
   if (source === 'muse') {
     const event = decodeMuseUsage(record);
     if (!event) return [];
@@ -102,6 +104,10 @@ export function extractSessionObservations(source: string, record: Obj, context:
   const extra = extractAdditionalObservations(source, record, context);
   if (['grok','zcode','droid','copilot','dsh'].includes(source)) return extra;
   const event = extractSessionObservation(source, record, context);
+  if (matchRelease && source === 'codex' && event?.replayKey && !event.codexCompactionId) {
+    const payload = obj(record.payload);
+    event.codexReleaseReplayKey = releaseReplayKey(obj(obj(payload.type === 'token_count' ? payload : payload.msg).info));
+  }
   return event ? [event] : [];
 }
 const obj = (v: unknown): Obj => v && typeof v === 'object' && !Array.isArray(v) ? v as Obj : {};

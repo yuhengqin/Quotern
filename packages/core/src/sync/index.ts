@@ -1,6 +1,6 @@
 import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
-import { mergePricingRequests, partitionRequestEvidence, TOKEN_FIELDS } from '../pricing/request-pricing.js';
+import { mergePricingRequests } from '../pricing/request-pricing.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
 import { localDateAndHour } from '../timezone.js';
 import type { CursorsFile, QueueBucket, TudConfig } from '../types.js';
@@ -220,7 +220,7 @@ async function syncSourceBuckets(
       filesProcessed: number;
       fullRescan?: boolean;
       ledgerReversals?: QueueBucket[];
-      pricingCorrections?: QueueBucket[];
+      replacements?: QueueBucket[];
       skipped?: boolean;
       error?: string;
     };
@@ -256,7 +256,7 @@ async function syncSourceBuckets(
   }
 
   // No new buckets → skip queue merge/IO entirely (source fingerprint unchanged).
-  if (result.buckets.length === 0 && !result.ledgerReversals?.length && !result.pricingCorrections?.length) {
+  if (result.buckets.length === 0 && !result.ledgerReversals?.length && !result.replacements?.length) {
     if (!shared) await saveCursors(dataDir, cursors);
     await setLastSyncAt(dataDir, config);
     return {
@@ -273,15 +273,11 @@ async function syncSourceBuckets(
   // Scanning every historical queue file here turns one Codex hook event into
   // a multi-gigabyte read as the append-only queue grows.
   const affected = [...result.buckets, ...(result.ledgerReversals ?? [])];
-  const corrections = result.pricingCorrections ?? [];
+  const replacements = result.replacements ?? [];
   const touchedMonths = Array.from(
-    new Set([...affected, ...corrections].map((bucket) => monthFromHourStart(bucket.hour_start))),
+    new Set(affected.map((bucket) => monthFromHourStart(bucket.hour_start))),
   );
-  const existing = await loadBucketsForRange(
-    dataDir,
-    collectSince,
-    touchedMonths,
-  );
+  const existing = touchedMonths.length ? await loadBucketsForRange(dataDir, collectSince, touchedMonths) : [];
   const existingMap = new Map(existing.map((r) => [bucketKey(r), r]));
 
   // Widening the local range (7D → 90D) or running a one-shot cursor upgrade
@@ -290,24 +286,8 @@ async function syncSourceBuckets(
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
-  // Upgrading a consumed Claude prefix is metadata-only. A missing bucket,
-  // different request or incompatible token vector must never create a charge.
-  for (const correction of corrections) {
-    const key = bucketKey(correction);
-    const named = existingMap.get(key);
-    const unknown = existingMap.get(bucketKey({ ...correction, model: UNKNOWN_MODEL }));
-    const evidence = new Map([named, unknown].flatMap(row => row ? partitionRequestEvidence(row).accepted : [])
-      .map(fact => [fact.id, fact]));
-    const confirmed = correction.pricing_requests?.filter(fact => {
-      const old = evidence.get(fact.id);
-      return old && old.timestamp === fact.timestamp && old.sessionRef === fact.sessionRef
-        && TOKEN_FIELDS.every(field => old[field] === fact[field]);
-    });
-    if (!confirmed?.length) continue;
-    const update = { ...correction, pricing_requests: confirmed };
-    affected.push(update);
-    working.set(key, named ? mergeBuckets(named, update) : update);
-  }
+  // Absolute prefix repairs and unread deltas must land in the same batch.
+  for (const row of replacements) working.set(bucketKey(row), row);
   for (const reversal of result.ledgerReversals ?? []) {
     const key = bucketKey(reversal);
     const old = working.get(key);
@@ -347,6 +327,10 @@ async function syncSourceBuckets(
     retractUnknown: true,
     contextBuckets: Array.from(working.values()),
   });
+  // A repair alone must not realign unrelated unknown requests.
+  for (const row of replacements) {
+    if (!touched.has(unknownAlignGroupKey(row))) toAppend.push(row);
+  }
   for (const bucket of aligned) {
     const key = bucketKey(bucket);
     const prev = existingMap.get(key);
@@ -381,9 +365,9 @@ export async function syncClaude(
   config: TudConfig,
   opts?: SyncSourceOptions,
 ): Promise<SyncResult> {
-  return syncSourceBuckets(dataDir, config, 'claude', parseClaudeIncremental, {
-    sharedCursors: opts?.sharedCursors,
-  });
+  return syncSourceBuckets(dataDir, config, 'claude', (cursors, since) =>
+    parseClaudeIncremental(cursors, since, undefined, months => loadBucketsForRange(dataDir, since, months)),
+    { sharedCursors: opts?.sharedCursors });
 }
 
 export async function syncCodex(dataDir: string, config: TudConfig, opts?: SyncSourceOptions): Promise<SyncResult> {

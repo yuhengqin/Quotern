@@ -1,7 +1,7 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
 import { usageSessionReference } from '../account-reference.js';
-import { normalizeServiceTier, TOKEN_FIELDS, type RequestPricingFact } from '../pricing/request-pricing.js';
+import { normalizeServiceTier, TOKEN_FIELDS, validRequestFact, type RequestPricingFact, type TokenParts } from '../pricing/request-pricing.js';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stat } from 'node:fs/promises';
@@ -15,8 +15,10 @@ import {
   claudeProjectsDirs,
 } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
-import { toUtcHalfHourStart } from '../queue/keys.js';
+import { normalizeProjectName } from '../project-label.js';
+import { monthFromHourStart, toUtcHalfHourStart } from '../queue/keys.js';
 import { UNKNOWN_MODEL } from '../queue/align-unknown.js';
+import { reconcileClaudeUpgrades, sameParts, type ClaudeUpgrade } from '../queue/claude-upgrade.js';
 import { saveStreamSnapshot, streamDelta, streamSnapshot } from './stream-usage.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import {
@@ -225,6 +227,53 @@ interface PendingClaudeRow {
   hourStart: string;
   totals: TokenTotals;
   missingModel?: boolean;
+  replay?: {
+    last: RequestPricingFact;
+    checkpoints: TokenParts[];
+    paired: boolean;
+    identified: boolean;
+    conflictingModel: boolean;
+  };
+}
+
+type ClaudeSnapshot = TokenTotals & { model?: string };
+
+function checkPrefix(row: PendingClaudeRow, stored: ClaudeSnapshot) {
+  const previous = stored.pricing_requests?.[0], fact = row.totals.pricing_requests?.[0];
+  const replay = row.replay;
+  if (!replay || replay.conflictingModel || stored.pricing_requests?.length !== 1 || !validRequestFact(previous) || !fact
+    || previous.id !== fact.id || previous.timestamp !== fact.timestamp || !sameParts(stored, previous)
+    || fact.sessionRef === null || previous.sessionRef === null
+    || (previous.sessionRef !== undefined && previous.sessionRef !== fact.sessionRef)
+    || (previous.sessionRef === undefined && !replay.paired)) return;
+  const model = claudeStreamModel(stored.model, row.model);
+  if (model === UNKNOWN_MODEL || (row.model !== UNKNOWN_MODEL && row.model !== model)) return;
+  const complete = sameParts(previous, fact);
+  // v1.1.3 whole-file reads could persist just the final fragment. Require
+  // its exact counters as well as a single, identified session before adding
+  // any missing amounts. The queue is checked separately before committing.
+  if (!complete && (previous.sessionRef !== undefined || !replay.identified || !replay.checkpoints.length
+    || !sameParts(previous, replay.last) || TOKEN_FIELDS.some(key => previous[key] > fact[key]))) return;
+
+  // Replay owns the order of the fragments. A stale cursor can only supply
+  // missing durations, never displace a duration confirmed in the log.
+  const accounted = (fact.cacheWrite1hTokens ?? 0) + (fact.cacheWrite5mTokens ?? 0);
+  const durations = accounted === fact.cache_creation_input_tokens
+    ? fact : claudeSnapshot(stored, row.totals).pricing_requests![0]!;
+  const corrected = { ...previous, cacheWrite1hTokens: durations.cacheWrite1hTokens,
+    cacheWrite5mTokens: durations.cacheWrite5mTokens };
+  if (!complete) {
+    for (const key of TOKEN_FIELDS) corrected[key] = fact[key];
+    corrected.requestInputTokens = fact.requestInputTokens;
+  }
+  const snapshot = { ...stored, model, pricing_requests: [corrected] };
+  for (const key of TOKEN_FIELDS) snapshot[key] = fact[key];
+  snapshot.total_tokens = computeTotalTokens(snapshot);
+  if (complete && !row.missingModel && (previous.cacheWrite1hTokens ?? 0) === (corrected.cacheWrite1hTokens ?? 0)
+    && (previous.cacheWrite5mTokens ?? 0) === (corrected.cacheWrite5mTokens ?? 0)) return { snapshot: { ...stored, model } };
+  const change: ClaudeUpgrade = { source: 'claude', project: normalizeProjectName(row.project), collector: row.collector,
+    hour_start: row.hourStart, model, previous, corrected, checkpoints: replay.checkpoints };
+  return { snapshot, change };
 }
 
 function underAnyRoot(filePath: string, roots: string[]): string | null {
@@ -270,8 +319,8 @@ function pricingUpdate(pricing_requests: RequestPricingFact[] | undefined): Toke
 
 export interface ParseClaudeResult {
   buckets: QueueBucket[];
-  /** Zero-token evidence changes that require a matching persisted request. */
-  pricingCorrections?: QueueBucket[];
+  /** Verified absolute rows for the already-consumed prefix, before any new deltas. */
+  replacements?: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
 }
@@ -280,6 +329,7 @@ export async function parseClaudeIncremental(
   cursors: CursorsFile,
   statsSince: string,
   selectedFiles?: readonly string[],
+  loadHistory?: (months: string[]) => Promise<QueueBucket[]>,
 ): Promise<{ result: ParseClaudeResult; cursors: CursorsFile }> {
   const files = selectedFiles ?? await listClaudeProjectFiles();
   const sinceMs = new Date(statsSince).getTime();
@@ -293,7 +343,8 @@ export async function parseClaudeIncremental(
   const seenUsage = claudeCursor.seenUsage;
   const legacyHashes = new Set(claudeCursor.seenHashes ?? []);
   const bucketState: BucketAccumulator = new Map();
-  const corrections: BucketAccumulator = new Map();
+  const upgrades = new Map<ClaudeUpgrade, { id: string; snapshot: ClaudeSnapshot }>();
+  const tails: { filePath: string; project: string; collector: string; inode: number; startOffset: number }[] = [];
 
   let eventsParsed = 0;
   let filesProcessed = 0;
@@ -384,6 +435,18 @@ export async function parseClaudeIncremental(
       if (dedup) {
         const first = keyedRows.get(dedup);
         const previous = first?.totals ?? (!replay && Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined);
+        if (replay) {
+          const checkpoints = first?.replay?.checkpoints ?? [];
+          if (first) checkpoints.push(first.totals.pricing_requests![0]!);
+          const last = totals.pricing_requests![0]!;
+          pending.replay = {
+            last, checkpoints,
+            paired: (first?.replay?.paired ?? true) && typeof obj.requestId === 'string' && Boolean(obj.requestId.trim()),
+            identified: (first?.replay?.identified ?? true) && Boolean(last.sessionRef),
+            conflictingModel: first?.replay?.conflictingModel || Boolean(first && first.model !== UNKNOWN_MODEL
+              && pending.model !== UNKNOWN_MODEL && first.model !== pending.model),
+          };
+        }
         keyedRows.set(dedup, {
           ...pending,
           model: claudeStreamModel(first?.model, pending.model),
@@ -409,7 +472,7 @@ export async function parseClaudeIncremental(
     const truncated = sameInode && (prev.offset ?? 0) > st.size;
     const startOffset = sameInode && !truncated ? (prev.offset ?? 0) : 0;
 
-    const upgrade = startOffset > 0 && prev?.streamRevision === undefined;
+    const upgrade = loadHistory !== undefined && startOffset > 0 && (prev?.streamRevision ?? 0) < 2;
     // Skip before resolving project: the cwd peek opens the file, which would
     // otherwise re-read every session file on every poll round.
     if (!upgrade && sameInode && !truncated && startOffset >= st.size) {
@@ -427,21 +490,30 @@ export async function parseClaudeIncremental(
     if (upgrade) {
       const prefix = await readFragments(filePath, project, collector, 0, startOffset);
       for (const [id, row] of prefix.keyedRows) {
-        const stored = Object.hasOwn(seenUsage, id) ? seenUsage[id] : undefined;
-        const old = stored?.pricing_requests?.[0], fact = row.totals.pricing_requests?.[0];
-        if (!stored || !old || !fact || old.id !== fact.id || old.timestamp !== fact.timestamp
-          || old.sessionRef !== fact.sessionRef || old.sessionRef === null
-          || TOKEN_FIELDS.some(key => old[key] !== fact[key] || stored[key] !== fact[key])) continue;
-        const model = claudeStreamModel(stored.model, row.model);
-        const updated = claudeSnapshot(row.totals, stored).pricing_requests![0]!;
-        // Do not change other pricing or ownership evidence during the upgrade.
-        const corrected = { ...old, cacheWrite1hTokens: updated.cacheWrite1hTokens, cacheWrite5mTokens: updated.cacheWrite5mTokens };
-        saveStreamSnapshot(seenUsage, id, { ...stored, model, pricing_requests: [corrected] });
-        if (!(row.missingModel && model !== UNKNOWN_MODEL) && old.cacheWrite1hTokens === corrected.cacheWrite1hTokens
-          && old.cacheWrite5mTokens === corrected.cacheWrite5mTokens) continue;
-        accumulateBucket(corrections, 'claude', model, project, row.hourStart, pricingUpdate([corrected]), collector);
+        const stored = seenUsage[id];
+        const checked = stored && checkPrefix(row, stored);
+        if (!checked) continue;
+        if (checked.change) upgrades.set(checked.change, { id, snapshot: checked.snapshot });
+        else saveStreamSnapshot(seenUsage, id, checked.snapshot);
       }
     }
+    tails.push({ filePath, project, collector, inode, startOffset });
+  }
+
+  // Resolve all affected months once. The same poll may already have an
+  // unread tail that must use the corrected counters and model as its base.
+  let replacements: QueueBucket[] = [];
+  if (upgrades.size && loadHistory) {
+    const changes = Array.from(upgrades.keys());
+    const months = [...new Set(changes.map(row => monthFromHourStart(row.hour_start)))];
+    const result = reconcileClaudeUpgrades(await loadHistory(months), changes);
+    replacements = result.replacements;
+    for (const change of result.confirmed) {
+      const { id, snapshot } = upgrades.get(change)!;
+      saveStreamSnapshot(seenUsage, id, snapshot);
+    }
+  }
+  for (const { filePath, project, collector, inode, startOffset } of tails) {
     const { reader, keyedRows, unkeyedRows } = await readFragments(filePath, project, collector, startOffset);
     for (const [dedup, row] of keyedRows) {
       commitRow(row, dedup);
@@ -450,7 +522,9 @@ export async function parseClaudeIncremental(
       commitRow(row, null);
     }
 
-    claudeCursor.files[filePath] = { inode, offset: reader.nextOffset, project, streamRevision: 1 };
+    // A standalone parser has no persisted queue against which to check old data.
+    const streamRevision = loadHistory || !startOffset ? 2 : claudeCursor.files[filePath]?.streamRevision;
+    claudeCursor.files[filePath] = { inode, offset: reader.nextOffset, project, streamRevision };
     filesProcessed += 1;
   }
 
@@ -467,7 +541,7 @@ export async function parseClaudeIncremental(
   return {
     result: {
       buckets: bucketsFromState(bucketState, 'claude'),
-      ...(corrections.size ? { pricingCorrections: bucketsFromState(corrections, 'claude') } : {}),
+      ...(replacements.length ? { replacements } : {}),
       eventsParsed,
       filesProcessed,
     },

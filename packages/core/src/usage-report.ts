@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { BACKUP_INCOMPLETE_FILE } from './backup.js';
 import { selectUsageBuckets, type UsageScope, type UsageSelectionQuery, type UsageReportContext } from './usage-selection.js';
 import type { QueueBucket } from './types.js';
-import type { TokenQuality } from './token-quality.js';
+import { validTokenQuality, type TokenQuality } from './token-quality.js';
 import { aggregateLocalMetrics, type LocalUsageMetrics } from './local-metrics.js';
 import { normalizeProjectName } from './project-label.js';
 import { configPath } from './paths.js';
@@ -70,6 +70,12 @@ export interface UsageReport extends UsageScope {
   breakdowns?: UsageReportBreakdowns;
 }
 
+function reportQuality(row: QueueBucket): TokenQuality | 'unknown' {
+  // Historical reads also admit malformed evidence. Reject it before using it as a property key.
+  if (row.token_quality !== undefined && !validTokenQuality(row.token_quality)) return 'unknown';
+  return row.collector === 'codex-ledger' ? 'ledger' : row.token_quality ?? 'unknown';
+}
+
 export function aggregateCostExplanation(rows: readonly QueueBucket[]): CostExplanation {
   const result: CostExplanation = {
     version: 1, knownCostUsd: 0, reportedCostUsd: 0, estimatedCostUsd: 0,
@@ -86,8 +92,7 @@ export function aggregateCostExplanation(rows: readonly QueueBucket[]): CostExpl
     if (detail.costKind === 'reported') result.reportedCostUsd += cost;
     else result.estimatedCostUsd += cost;
     if (detail.matchMethod === 'default') result.defaultPricedTokens += detail.tokens;
-    const quality = row.collector === 'codex-ledger' ? 'ledger' : row.token_quality;
-    result.tokenQualityTokens[quality && Object.hasOwn(result.tokenQualityTokens, quality) ? quality : 'unknown'] += detail.tokens;
+    result.tokenQualityTokens[reportQuality(row)] += detail.tokens;
     const key = JSON.stringify([detail.source, detail.model, detail.matchMethod, detail.priceTable, detail.matchedModel, detail.costKind]);
     const previous = entries.get(key);
     if (previous) {

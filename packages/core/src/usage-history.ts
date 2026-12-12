@@ -58,7 +58,7 @@ function changedFields(a: QueueBucket, b: QueueBucket) {
   const reasons: string[] = [];
   if (TOKEN_FIELDS.some(field => (a[field] ?? 0) !== (b[field] ?? 0))) reasons.push('tokens');
   if (a.reported_cost_usd !== b.reported_cost_usd) reasons.push('reported_cost');
-  if (a.token_quality !== b.token_quality) reasons.push('quality');
+  if (!isDeepStrictEqual(a.token_quality, b.token_quality)) reasons.push('quality');
   if ((a.conversation_count ?? 0) !== (b.conversation_count ?? 0) || !isDeepStrictEqual(a.local_metrics, b.local_metrics)) reasons.push('metrics');
   if (!isDeepStrictEqual(a.pricing_requests ?? [], b.pricing_requests ?? [])) reasons.push('evidence');
   if (a.total_tokens !== b.total_tokens && !reasons.includes('tokens')) reasons.push('stored_total');

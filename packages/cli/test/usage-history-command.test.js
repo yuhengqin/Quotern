@@ -49,6 +49,35 @@ test('audit, trace, diff and rebuild run before runtime setup and preserve the o
   await assert.rejects(cli('rebuild', '--data-dir', dir, '--target', target), err => err.code === 1 && /TARGET_EXISTS/.test(err.stderr));
 });
 
+test('history commands retain usage and diagnose malformed quality values', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-quality-cli-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const previous = join(root, 'before'), current = join(root, 'after');
+  const row = { source: 'codex', model: 'gpt-5', hour_start: '2026-01-01T10:00:00Z',
+    input_tokens: 10, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0,
+    conversation_count: 1, total_tokens: 10 };
+  for (const dir of [previous, current]) {
+    await mkdir(join(dir, 'queue'), { recursive: true });
+    await writeFile(join(dir, 'config.json'), JSON.stringify({ statsSince: '2026-01-01T00:00:00Z' }));
+    const rows = [{ toString: 0 }, ['recorded']].map((quality, i) => ({
+      ...row, project: 'project-' + i, token_quality: dir === current ? quality : 'recorded',
+    }));
+    await writeFile(join(dir, 'queue/2026-01.jsonl'), rows.map(item => JSON.stringify(item) + '\n').join(''));
+  }
+  for (const action of ['audit', 'trace', 'diff']) {
+    const args = action === 'diff' ? ['--against', previous] : [];
+    const { stdout, stderr } = await cli(action, '--data-dir', current, '--all', '--json', ...args);
+    assert.equal(stderr, '');
+    const result = JSON.parse(stdout), report = result.after ?? result;
+    assert.equal(report.summary.tokens, 20);
+    assert.equal(report.issues.counts.invalid_quality, 2);
+    assert.equal(report.summary.costExplanation.tokenQualityTokens.unknown, 20);
+    assert.equal(report.summary.costExplanation.tokenQualityTokens.recorded, 0);
+    if (action === 'trace') assert.deepEqual(result.records.map(row => row.events[0].quality), [null, null]);
+    if (action === 'diff') assert.deepEqual(result.changes.map(item => item.reasons), [['quality'], ['quality']]);
+  }
+});
+
 test('history actions reject incompatible options and never silently ignore a filter on rebuild', async () => {
   for (const args of [['diff'], ['trace', '--csv'], ['audit', '--limit', '5'], ['trace', '--days', '1', '--all'], ['rebuild'],
     ['rebuild', '--target', 'unused', '--project', 'demo'], ['rebuild', '--target', 'unused', '--source', 'all'], ['trace', '--offset', '-1'],

@@ -87,6 +87,45 @@ test('audit reports malformed lines and duplicated evidence without exposing dat
   await assert.rejects(readUsageTrace(dir, query, { now, limit: 0 }), /LIMIT/);
 });
 
+test('invalid quality is diagnosed without coercion, loss of tokens or false revisions', async t => {
+  const before = await fixture(t, [row(10, { token_quality: 'recorded' })]);
+  for (const token_quality of [{ toString: 0 }, ['recorded'], '__proto__', null]) {
+    const invalid = { ...row(10), token_quality };
+    const dir = await fixture(t, []);
+    await writeFile(file(dir), encode([invalid, invalid]));
+    const saved = await state(dir);
+    const audit = await readUsageAudit(dir, { all: true }, { now });
+    const trace = await readUsageTrace(dir, query, { now });
+    const diff = await compareUsageHistory(before, dir, query, { now });
+    for (const report of [audit, trace, diff.after]) {
+      assert.equal(report.summary.tokens, 10);
+      assert.equal(report.summary.knownCostUsd, 0.00001);
+      assert.equal(report.issues.counts.invalid_quality, 1);
+      assert.deepEqual(report.summary.costExplanation.tokenQualityTokens,
+        { recorded: 0, estimated: 0, ledger: 0, mixed: 0, unknown: 10 });
+    }
+    assert.deepEqual((await readUsageReport(dir, query, { now })).summary, audit.summary);
+    assert.equal(trace.records[0]!.events[0]!.quality, null);
+    assert.equal(trace.records[0]!.revisions[1]!.kind, 'repeated');
+    assert.deepEqual(diff.changes.map(change => change.reasons), [['quality']]);
+    assert.equal(diff.delta.tokens, 0);
+    assert.equal(diff.delta.knownCostUsd, 0);
+    assert.equal((await compareUsageHistory(dir, dir, query, { now })).pagination.total, 0);
+    assert.deepEqual(await state(dir), saved);
+  }
+});
+
+test('legacy ledger provenance survives absent quality but does not override malformed quality', async t => {
+  const base = row(10, { collector: 'codex-ledger' });
+  const dir = await fixture(t, [base]);
+  const damaged = { ...base, project: 'damaged', token_quality: ['ledger'] };
+  await appendFile(file(dir), encode([damaged]));
+  const audit = await readUsageAudit(dir, query, { now });
+  assert.equal(audit.issues.counts.invalid_quality, 1);
+  assert.deepEqual(audit.summary.costExplanation.tokenQualityTokens,
+    { recorded: 0, estimated: 0, ledger: 10, mixed: 0, unknown: 10 });
+});
+
 test('manual recovery contributes only when no equivalent base request exists, including outside the filter', async t => {
   const imported = (id: string) => row(15, { source: 'claude', collector: 'claude-code-cli', pricing_requests: [fact(id, 15)], token_quality: 'recorded' });
   const dir = await fixture(t, [{ ...imported('duplicate'), project: 'other' }]);

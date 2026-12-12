@@ -142,12 +142,16 @@ export async function rebuildUsageHistory(dataDir: string, requestedTarget: stri
   if (!rel || !(rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel))) throw new Error('USAGE_REBUILD_TARGET_INSIDE');
   if (await optional(target)) throw new Error('USAGE_REBUILD_TARGET_EXISTS');
   const versions = await inputs(dir);
+  const verifySource = async () => {
+    if (!isDeepStrictEqual(versions, await inputs(dir))) throw new Error('USAGE_REBUILD_SOURCE_CHANGED');
+  };
   const stage = await mkdtemp(join(parent, '.quotern-rebuild-'));
   try {
     const { expected, ...result } = await stageHistory(dir, stage, versions);
     const now = options.now ?? new Date();
     const audit = await readUsageAudit(stage, { all: true }, { now });
-    if (!audit.complete || !isDeepStrictEqual(versions, await inputs(dir))) throw new Error('USAGE_REBUILD_SOURCE_CHANGED');
+    if (!audit.complete) throw new Error('USAGE_REBUILD_SOURCE_CHANGED');
+    await verifySource();
     // Reserve the target exclusively. A failed copy stays marked incomplete, never available for collection.
     await mkdir(target, { mode: 0o700 });
     await withDataTransaction(target, async () => {
@@ -159,6 +163,8 @@ export async function rebuildUsageHistory(dataDir: string, requestedTarget: stri
         await copyFile(join(stage, name), path, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
         if (await digest(path) !== sha) throw new Error('USAGE_REBUILD_HASH_MISMATCH');
       }
+      // The source can advance while the staged files are copied and verified.
+      await verifySource();
       await unlink(marker);
     });
     return { schemaVersion: 1 as const, target, ...result, files: expected.size, summary: audit.summary, issues: audit.issues };

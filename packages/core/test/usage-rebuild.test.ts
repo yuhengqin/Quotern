@@ -1,9 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { rebuildUsageHistory } from '../src/usage-rebuild.js';
+import { loadConfig } from '../src/config.js';
 import { readUsageReport } from '../src/usage-report.js';
 import { readUsageTrace } from '../src/usage-history.js';
 import { encodeUsageBatch, NEXT_CURSORS, PENDING_BATCH } from '../src/queue/storage.js';
@@ -101,6 +102,35 @@ test('a partial publish after disk exhaustion is blocked for both readers and th
   assert.ok((await readdir(out)).includes('.backup-restore-incomplete'));
   await assert.rejects(readUsageReport(out, {}, { now }), /BACKUP_INCOMPLETE/);
   await assert.rejects(readUsageTrace(out, {}, { now }), /BACKUP_INCOMPLETE/);
+});
+
+test('rebuild rejects a source change during publication and keeps the stale copy unavailable', async t => {
+  const { root, dir, path, out } = await fixture(t);
+  const first = { ...row, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 10 };
+  const second = { ...first, project: 'another' };
+  await writeFile(path, JSON.stringify(first) + '\n');
+  const { default: io } = await import('node:fs/promises');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const copy = io.copyFile;
+  let changed = false;
+  const mock = t.mock.method(io, 'copyFile', async (...args: Parameters<typeof copy>) => {
+    await copy(...args);
+    if (changed) return;
+    changed = true;
+    await appendFile(path, JSON.stringify(second) + '\n');
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(rebuildUsageHistory(dir, out, { now }), /USAGE_REBUILD_SOURCE_CHANGED/); }
+  finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  assert.ok(changed);
+  assert.equal(await readFile(path, 'utf8'), JSON.stringify(first) + '\n' + JSON.stringify(second) + '\n');
+  assert.equal((await readUsageTrace(dir, { all: true }, { now })).summary.tokens, 20);
+  assert.ok((await readdir(out)).includes('.backup-restore-incomplete'));
+  await assert.rejects(readUsageReport(out, {}, { now }), /BACKUP_INCOMPLETE/);
+  await assert.rejects(readUsageTrace(out, {}, { now }), /BACKUP_INCOMPLETE/);
+  await assert.rejects(loadConfig(out), /BACKUP_INCOMPLETE/);
+  const retry = await rebuildUsageHistory(dir, join(root, 'retry'), { now });
+  assert.equal(retry.summary.tokens, 20);
 });
 
 test('rebuild refuses invalid UTF-8 even if replacing bad bytes would produce parseable JSON', async t => {

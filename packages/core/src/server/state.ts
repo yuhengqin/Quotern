@@ -1,4 +1,5 @@
 import type { QueueBucket, SyncStatus, TudConfig } from '../types.js';
+import { withDataTransaction } from '../data-transaction.js';
 import type { LocalQuotaRuntime } from './quota-api.js';
 import type { QuotaState } from '../quota/shared/quota.js';
 import { AggregateCache } from '../aggregate-cache.js';
@@ -7,7 +8,7 @@ import {
   daysAgoIso,
   isLocalRangeDays,
   resolveLocalCollectSince,
-  saveConfig,
+  saveCollectRange,
 } from '../config.js';
 import { isClaudeHookConfigured } from '../hooks/claude.js';
 import { isCodexHookConfigured } from '../hooks/codex.js';
@@ -64,6 +65,18 @@ export class BucketStore {
 
   reportSince(collectSince: string): string {
     return this.earliestRecovery && Date.parse(this.earliestRecovery) < Date.parse(collectSince) ? this.earliestRecovery : collectSince;
+  }
+
+  /** Imported requests keep an additional, date-filtered view of the queue. */
+  expandRecoveryWindow(collectSince: string): boolean {
+    if (!this.recovered.length) return false;
+    const since = this.reportSince(collectSince);
+    if (since !== this.displaySince) {
+      this.displaySince = since;
+      this.updateRecovery();
+      this.revision++;
+    }
+    return true;
   }
 
   private updateRecovery(): QueueBucket[] {
@@ -270,13 +283,14 @@ export async function applySyncResults(
 export async function runSync(
   deps: LocalApiDeps,
   source?: string,
+  reason: 'manual' | 'backfill' = 'manual',
 ): Promise<ReturnType<typeof syncSummary>> {
   // Prefer shared runner so manual sync cannot overlap poll/notify.
   if (deps.runSyncViaRunner) {
     // The runner already applies results and notifies the UI exactly once
     // when data changed (afterSync / onRoundComplete). Calling `onSync` here
     // as well would broadcast a second data-synced event per manual sync.
-    const results = await deps.runSyncViaRunner('manual', source);
+    const results = await deps.runSyncViaRunner(reason, source);
     return syncSummary(results);
   }
 
@@ -286,6 +300,8 @@ export async function runSync(
   if (deps.onSync) await deps.onSync(source);
   return syncSummary(results);
 }
+
+const rangeRequests = new WeakMap<BucketStore, Promise<unknown>>();
 
 /**
  * Expand local collect floor to cover `days` (今天/7D/30D/90D).
@@ -312,37 +328,55 @@ export async function ensureLocalCollectRange(
     const reply = await deps.forwardRange(days, custom);
     return { expanded: reply.expanded, config: deps.getConfig(), sync: reply.synced ? syncSummary(reply.results) : null };
   }
+  // One owner serves the local API and forwarded range requests. Re-evaluate
+  // coverage after the previous request, including when its scan failed.
+  const previous = rangeRequests.get(deps.bucketStore) ?? Promise.resolve();
+  const run = () => expandRange(deps, days);
+  const task = previous.then(run, run);
+  rangeRequests.set(deps.bucketStore, task);
+  try { return await task; }
+  finally { if (rangeRequests.get(deps.bucketStore) === task) rangeRequests.delete(deps.bucketStore); }
+}
+
+async function expandRange(deps: LocalApiDeps, days: number) {
   const config = deps.getConfig();
   const neededSince = daysAgoIso(days);
-  const neededMs = new Date(neededSince).getTime();
+  const neededMs = Date.parse(neededSince);
   const current = resolveLocalCollectSince(config);
-  const collectCovered =
-    current && new Date(current).getTime() <= neededMs;
-  const statsMs = Date.parse(config.statsSince ?? '');
-  const statsNeedsExpand = !Number.isFinite(statsMs) || statsMs > neededMs;
+  const collectCovered = Date.parse(config.coveredBeforeBackfill ?? current) <= neededMs;
+  const statsCovered = Date.parse(config.statsSince) <= neededMs;
+  if (collectCovered && statsCovered) return { expanded: false, config, sync: null };
 
-  if (collectCovered && !statsNeedsExpand) {
-    return { expanded: false, config, sync: null };
-  }
-
+  const next = { ...config };
   if (!collectCovered) {
-    config.localCollectSince = neededSince;
+    next.coveredBeforeBackfill ??= Number.isFinite(Date.parse(current)) ? current : new Date().toISOString();
+    if (!(Date.parse(current) <= neededMs)) next.localCollectSince = neededSince;
   }
-  if (statsNeedsExpand) {
-    config.statsSince = neededSince;
-  }
-  await saveConfig(deps.dataDir, config);
-  deps.onConfigChange?.(config);
+  if (!statsCovered) next.statsSince = neededSince;
+  const publish = (saved: TudConfig) => {
+    const live = deps.getConfig();
+    Object.assign(live, saved);
+    if (!saved.coveredBeforeBackfill) delete live.coveredBeforeBackfill;
+    deps.onConfigChange?.(live);
+  };
+  const requested = await withDataTransaction(deps.dataDir, async () => {
+    const saved = await saveCollectRange(deps.dataDir, next);
+    publish(saved);
+    if (!collectCovered) await clearCursors(deps.dataDir);
+    return saved;
+  });
+  if (collectCovered) return { expanded: false, config: deps.getConfig(), sync: null };
 
-  if (collectCovered) {
-    return { expanded: false, config, sync: null };
-  }
-
-  // Keep existing queue; only reset incremental cursors so parsers backfill.
-  await clearCursors(deps.dataDir);
   await deps.onCursorsCleared?.();
-  const sync = await runSync(deps);
-  return { expanded: true, config, sync };
+  const target = resolveLocalCollectSince(requested);
+  // Include previously hidden days even when the rescan emits no new rows
+  // for them. Subsequent deltas must also use the wider view.
+  if (deps.bucketStore.expandRecoveryWindow(target)) {
+    await deps.aggregateCache?.rebuildFromRows(deps.bucketStore.getRows());
+  }
+  const sync = await runSync(deps, undefined, 'backfill');
+  if (sync.ok) publish(await saveCollectRange(deps.dataDir, requested, target));
+  return { expanded: true, config: deps.getConfig(), sync };
 }
 
 export async function getSyncStatusPayload(

@@ -59,3 +59,8 @@ test('manual full sweep runs after a throttled poll', async () => {
   const run = createRecoverableSync({ run: async reason => reason, apply: async () => {}, recover: async () => {} });
   assert.deepEqual(await Promise.all([run('poll'), run('manual')]), ['poll', 'manual']);
 });
+
+test('a range backfill cannot join a narrower manual scan', async () => {
+  const run = createRecoverableSync({ run: async reason => reason, apply: async () => {}, recover: async () => {} });
+  assert.deepEqual(await Promise.all([run('manual'), run('backfill')]), ['manual', 'backfill']);
+});

@@ -577,6 +577,8 @@ export interface TudConfig {
    * Missing on older installs → treat as `statsSince`.
    */
   localCollectSince?: string;
+  /** Last covered floor while a wider collection is awaiting a successful scan. */
+  coveredBeforeBackfill?: string;
   hostname: string;
   dataDir: string;
   /**

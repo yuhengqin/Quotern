@@ -42,8 +42,9 @@ function fail(code = 'BACKUP_INVALID'): never { throw new Error(code); }
 
 function safeConfig(value: unknown): Record<string, unknown> {
   if (!record(value) || !stamp(value.statsSince) || value.localCollectSince !== undefined && !stamp(value.localCollectSince)
+    || value.coveredBeforeBackfill !== undefined && !stamp(value.coveredBeforeBackfill)
     || value.lastSyncAt !== undefined && value.lastSyncAt !== null && !stamp(value.lastSyncAt)) return fail();
-  return Object.fromEntries(['statsSince', 'localCollectSince', 'lastSyncAt'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
+  return Object.fromEntries(['statsSince', 'localCollectSince', 'coveredBeforeBackfill', 'lastSyncAt'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
 }
 
 function validateContent(path: string, content: string, onUsage?: (row: Record<string, unknown>) => void): void {

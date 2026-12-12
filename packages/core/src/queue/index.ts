@@ -104,7 +104,12 @@ async function clearCursorsUnlocked(dataDir: string): Promise<void> {
       ledgerReadings: Object.fromEntries(Object.entries(codex.ledgerReadings ?? {}).filter(([id]) => ids.has(id))),
     };
   }
-  await writeFileAtomic(join(dataDir, 'cursors.json'), JSON.stringify(next) + '\n');
+  // The queued runner checks again after any earlier scan finishes. Avoid
+  // replacing an already reset file when that scan did not write cursors.
+  const cached = cursorsCache.get(dataDir);
+  if (!cached?.stamp || !matchesCursorJson(next, cached.serialized)) {
+    await writeFileAtomic(join(dataDir, 'cursors.json'), JSON.stringify(next) + '\n');
+  }
   resetCursorsCache(dataDir);
 }
 

@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { withDataTransaction } from '../data-transaction.js';
+import { clearCursors } from '../queue/index.js';
 
 import { appendJsonLog, measureCpuPhase } from '../debug-log.js';
 import { notifySignalPath, syncLogPath } from '../paths.js';
@@ -100,7 +102,7 @@ export function createSyncRunner(deps: {
     reason: string,
     source?: string,
   ): Promise<SyncResult[]> => {
-    const key = (shouldStagger(reason, source) ? 'background:' : 'direct:') + (source ?? 'all');
+    const key = reason === 'backfill' ? 'backfill' : (shouldStagger(reason, source) ? 'background:' : 'direct:') + (source ?? 'all');
     if (inFlight) {
       if (scope === key) return inFlight;
       const next = () => runSync(reason, source);
@@ -159,7 +161,13 @@ export function createSyncRunner(deps: {
           });
           await deps.onRoundComplete?.(wroteAny);
         } else {
-          results = await runSyncAll(deps.dataDir, cfg, source);
+          // An older round could have committed its narrow cursors while this
+          // request waited. Start the wide scan from a clean offset under lock.
+          const scan = () => runSyncAll(deps.dataDir, cfg, source);
+          results = reason === 'backfill' ? await withDataTransaction(deps.dataDir, async () => {
+            await clearCursors(deps.dataDir);
+            return scan();
+          }) : await scan();
           if (deps.afterSync) {
             await measureCpuPhase(logPath, 'after_sync', {}, () =>
               deps.afterSync?.(results),

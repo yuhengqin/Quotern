@@ -364,3 +364,75 @@ test('interrupted commit replays absolute rows, then installs the staged cursors
   assert.equal((await syncAll(data, config, 'claude'))[0]?.bucketsWritten, 0);
   assert.equal((await queueTotals(data, config)).total, 100);
 }));
+
+test('failed backfill remains retryable across restart and concurrent retries', withHome(async () => {
+  const home = await makeHome();
+  const dataDir = await makeDataDir();
+  const { loadConfig, saveConfig } = await import('../src/config.js');
+  const { createLocalApiApp } = await import('../src/server/local-api.js');
+  let config = configForDays(7);
+  await writeClaudeSession(home, 'old.jsonl', [claudeLine({ id: 'late', timestamp: daysAgoIso(14), input: 60, output: 0 })]);
+  let calls = 0;
+  const makeApp = () => createLocalApiApp({
+    dataDir, getConfig: () => config, bucketStore: new BucketStore(), runSyncViaRunner: async () => {
+      if (++calls === 1) return [{ source: 'claude', filesProcessed: 0, eventsParsed: 0, bucketsWritten: 0, writtenBuckets: [], error: 'fault' }];
+      return syncAll(dataDir, config, 'claude');
+    },
+  });
+  let app = makeApp();
+  const ensure = async () => (await (await app.request('/functions/tud-ensure-local-range', { method: 'POST', body: '{"days":30}' })).json()).data;
+  const oldSettings = { ...config };
+  assert.equal((await ensure()).sync.ok, false);
+  assert.equal(config.coveredBeforeBackfill, oldSettings.localCollectSince);
+  await saveConfig(dataDir, oldSettings);
+  const pending = { ...config };
+  const covered = await ensureLocalCollectRange({ dataDir, getConfig: () => config, bucketStore: new BucketStore() }, 7);
+  assert.equal(covered.expanded, false);
+  config = (await loadConfig(dataDir)).config;
+  app = makeApp();
+  const [retry] = await Promise.all([ensure(), ensure()]);
+  assert.equal(retry.sync?.ok, true);
+  assert.equal(calls, 2);
+  assert.equal((await queueTotals(dataDir, config)).total, 60);
+  await saveConfig(dataDir, pending);
+  config = (await loadConfig(dataDir)).config;
+  assert.equal(config.coveredBeforeBackfill, undefined);
+  assert.equal((await ensure()).expanded, false);
+}));
+
+test('retry expands the live view and sealed days alongside imported recovery rows', withHome(async () => {
+  const home = await makeHome();
+  const dataDir = await makeDataDir();
+  const { createLocalApiApp } = await import('../src/server/local-api.js');
+  const { applySyncResults, createAggregateCache } = await import('../src/server/state.js');
+  const { saveRecoveryRows } = await import('../src/usage-recovery.js');
+  const config = configForDays(7);
+  const hour = daysAgoIso(2).slice(0, 10) + 'T12:00:00.000Z';
+  const usage = { input_tokens: 9, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0 };
+  await saveRecoveryRows(dataDir, [{
+    ...usage, source: 'claude', project: 'demo', model: 'claude-sonnet-4-5', hour_start: hour,
+    total_tokens: 9, conversation_count: 1, token_quality: 'recorded',
+    pricing_requests: [{ ...usage, id: 'a'.repeat(64), timestamp: hour }],
+  }]);
+  await writeClaudeSession(home, 'old.jsonl', [claudeLine({ id: 'older', timestamp: daysAgoIso(14), input: 60, output: 0 })]);
+  const bucketStore = new BucketStore();
+  await bucketStore.reload(dataDir, config.statsSince);
+  const aggregateCache = await createAggregateCache(dataDir, bucketStore.getRows());
+  const deps = { dataDir, getConfig: () => config, bucketStore, aggregateCache };
+  let calls = 0;
+  const app = createLocalApiApp({ ...deps, runSyncViaRunner: async () => {
+    if (++calls === 1) return [{ source: 'claude', filesProcessed: 0, eventsParsed: 0, bucketsWritten: 0,
+      writtenBuckets: [], sessionError: 'interrupted' }];
+    const results = await syncAll(dataDir, config, 'claude');
+    await applySyncResults(deps, results);
+    return results;
+  } });
+  const ensure = () => app.request('/functions/tud-ensure-local-range', { method: 'POST', body: '{"days":30}' });
+  const total = async () => (await (await app.request('/functions/tud-usage-summary')).json()).data.totalTokens;
+  assert.equal(await total(), 9);
+  assert.equal((await (await ensure()).json()).data.sync.status, 'partial');
+  assert.equal((await (await ensure()).json()).data.sync.ok, true);
+  assert.equal((await queueTotals(dataDir, config)).total, 60);
+  assert.equal(await total(), 69);
+  assert.equal(bucketStore.getRows().reduce((sum, row) => sum + row.total_tokens, 0), 69);
+}));

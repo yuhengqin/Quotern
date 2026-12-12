@@ -321,6 +321,13 @@ export async function saveConfig(dir: string, config: TudConfig): Promise<void> 
   await withConfigLock(dir, async () => {
     const persisted = await readPersistedConfig(dir);
     const next = { ...config };
+    // A stale settings snapshot cannot acknowledge or reopen a backfill.
+    if (persisted && (persisted.coveredBeforeBackfill || next.coveredBeforeBackfill)) {
+      next.coveredBeforeBackfill = persisted.coveredBeforeBackfill;
+      const floor = resolveLocalCollectSince(persisted);
+      if (Date.parse(floor) < Date.parse(resolveLocalCollectSince(next))) next.localCollectSince = floor;
+      if (Date.parse(persisted.statsSince) < Date.parse(next.statsSince)) next.statsSince = persisted.statsSince;
+    }
     ensureIdentity(next);
     // A settings snapshot may predate a completed background local sync.
     // These fields belong to the runtime, not to the settings writer.
@@ -330,9 +337,28 @@ export async function saveConfig(dir: string, config: TudConfig): Promise<void> 
       }
     }
     await writeConfigUnlocked(dir, next);
-    for (const field of ['lastSyncAt'] as const) {
-      if (field in next) config[field] = next[field];
+    config.statsSince = next.statsSince;
+    config.localCollectSince = next.localCollectSince;
+    if (next.coveredBeforeBackfill) config.coveredBeforeBackfill = next.coveredBeforeBackfill;
+    else delete config.coveredBeforeBackfill;
+    if ('lastSyncAt' in next) config.lastSyncAt = next.lastSyncAt;
+  });
+}
+
+/** Publish the requested range separately from completion of the actual scan. */
+export async function saveCollectRange(dir: string, config: TudConfig, completedTarget?: string): Promise<TudConfig> {
+  return withConfigLock(dir, async () => {
+    const next = await readPersistedConfig(dir) ?? { ...config };
+    if (completedTarget) {
+      if (resolveLocalCollectSince(next) === completedTarget) delete next.coveredBeforeBackfill;
+    } else {
+      next.localCollectSince = config.localCollectSince;
+      next.statsSince = config.statsSince;
+      next.coveredBeforeBackfill = config.coveredBeforeBackfill;
     }
+    ensureIdentity(next);
+    await writeConfigUnlocked(dir, next);
+    return next;
   });
 }
 

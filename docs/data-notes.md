@@ -4,6 +4,8 @@
 
 ## 统计桶与增量状态
 
+面板扩围时，`localCollectSince` 记录请求的最早日期，`coveredBeforeBackfill` 暂存此前成功覆盖的起点。只有补采完成且没有失败或部分失败时才清除该标记。失败后重试和重启后的同范围请求都会重新补采，已覆盖的短范围可继续查询。扩围等待在途采集结束后独立执行，保留队列和 Codex 待抵扣明细。
+
 [bucketKey](../packages/core/src/queue/keys.ts) 由 `source | collector | model | project | hour_start` 组成。`hour_start` 的名字虽含 hour，实际按 UTC 半小时对齐。队列按 UTC 月写入 JSONL，同 key 可以有多个版本；[读取队列](../packages/core/src/queue/index.ts)时以后出现的版本为准，不能把文件中的所有行直接求和。
 
 通用合并路径 [syncSourceBuckets](../packages/core/src/sync/index.ts) 用 `parsedFullRescan` 区分 parser 返回的两种桶语义：

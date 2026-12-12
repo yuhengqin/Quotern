@@ -37,7 +37,7 @@
     "test:island-ux-ui": "node apps/desktop/scripts/run-island-ux-smoke.mjs",
     "test:appearance-ui": "node apps/desktop/scripts/run-appearance-smoke.mjs",
     "test:session-pagination-ui": "node apps/desktop/scripts/run-session-pagination-smoke.mjs",
-    "test:dashboard-ui": "node apps/desktop/scripts/run-session-pagination-smoke.mjs --dashboard-fixes-only",
+    "test:dashboard-ui": "node apps/desktop/scripts/run-session-pagination-smoke.mjs --dashboard-fixes-only && node apps/desktop/scripts/range-retry-smoke.mjs",
     "test:heatmap-legend-ui": "node apps/desktop/scripts/run-session-pagination-smoke.mjs --heatmap-legend-only",
     "test:notifications-ui": "node apps/desktop/scripts/run-notifications-smoke.mjs",
     "test:dev-runtime": "node --test scripts/dev-runtime.test.mjs",

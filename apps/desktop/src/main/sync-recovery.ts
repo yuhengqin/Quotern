@@ -10,7 +10,7 @@ export function createRecoverableSync<T>(deps: {
   let scope: string | undefined;
   return function run(reason: string, source?: string): Promise<T> {
     const background = !source && (reason === 'poll' || reason === 'startup');
-    const key = (background ? 'background:' : 'direct:') + (source ?? 'all');
+    const key = reason === 'backfill' ? 'backfill' : (background ? 'background:' : 'direct:') + (source ?? 'all');
     if (inFlight) {
       if (scope === key) return inFlight;
       const next = () => run(reason, source);

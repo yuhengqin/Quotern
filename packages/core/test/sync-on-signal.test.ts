@@ -257,3 +257,21 @@ test('a partial commit requires disk recovery before subsequent incremental deli
   assert.equal(displayed, 130);
   assert.equal(attempts, 2);
 });
+
+test('a backfill waits for manual collection and ignores its narrow cursors', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-queued-range-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = baseConfig(dir);
+  const { loadCursors } = await import('../src/queue/index.js');
+  let rounds = 0;
+  const { runSync } = createSyncRunner({
+    dataDir: dir, getConfig: () => config, loadConfig: async () => ({ dir, config }),
+    syncAllFn: async () => {
+      if (++rounds === 1) await writeFile(join(dir, 'cursors.json'), '{"claude":{"files":{}}}');
+      else assert.deepEqual(await loadCursors(dir), {});
+      return [];
+    },
+  });
+  await Promise.all([runSync('manual'), runSync('backfill')]);
+  assert.equal(rounds, 2);
+});

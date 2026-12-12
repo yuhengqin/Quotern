@@ -312,7 +312,7 @@ test('ensureLocalCollectRange only clears cursors when the floor moves earlier',
 });
 
 test(
-  'sync worker: cursors cleared by another process only backfill once the cache is dropped',
+  'sync worker: cursors cleared by another process backfill exactly once without explicit eviction',
   withHome(async () => {
     const home = await makeHome();
     const dataDir = await makeDataDir();
@@ -326,18 +326,41 @@ test(
     await syncAll(dataDir, week, 'claude');
     assert.deepEqual(await queueTotals(dataDir, week), { total: 120, conversations: 1 });
 
-    // Desktop main clears cursors.json on disk; the worker still has the file
-    // cached in memory, so its parsers report "nothing new" and skip the
-    // backfill entirely.
     await writeFile(join(dataDir, 'cursors.json'), '{}\n', 'utf8');
-    const stale = await syncAll(dataDir, quarter, 'claude');
-    assert.equal(stale[0]?.bucketsWritten, 0);
-    assert.deepEqual(await queueTotals(dataDir, quarter), { total: 120, conversations: 1 });
-
-    // `invalidateCursors` drops that cached copy: the backfill lands and the
-    // already ingested row is replaced rather than added twice.
-    resetCursorsCache(dataDir);
-    await syncAll(dataDir, quarter, 'claude');
+    const backfill = await syncAll(dataDir, quarter, 'claude');
+    assert.ok(backfill[0]?.bucketsWritten);
     assert.deepEqual(await queueTotals(dataDir, quarter), { total: 360, conversations: 2 });
+    assert.equal((await syncAll(dataDir, quarter, 'claude'))[0]?.bucketsWritten, 0);
   }),
 );
+
+test('two processes alternate collection without counting the same increment twice', withHome(async () => {
+  const home = await makeHome();
+  const data = await makeDataDir();
+  const config = configForDays(7);
+  const timestamp = daysAgoIso(1);
+  const file = await writeClaudeSession(home, 'alternate.jsonl', [claudeLine({ id: 'first', timestamp, input: 100, output: 0 })]);
+  await syncAll(data, config, 'claude');
+  await appendFile(file, claudeLine({ id: 'second', timestamp, input: 30, output: 0 }) + '\n');
+  const { execFileSync } = await import('node:child_process');
+  const entry = new URL('../src/sync/index.js', import.meta.url).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    'import {syncAll} from ' + JSON.stringify(entry) + "; await syncAll(process.argv[1],JSON.parse(process.argv[2]),'claude')",
+    data, JSON.stringify(config)]);
+  assert.equal((await syncAll(data, config, 'claude'))[0]?.bucketsWritten, 0);
+  assert.equal((await queueTotals(data, config)).total, 130);
+}));
+
+test('interrupted commit replays absolute rows, then installs the staged cursors', withHome(async () => {
+  const home = await makeHome();
+  const data = await makeDataDir();
+  const config = configForDays(7);
+  await writeClaudeSession(home, 'interrupted.jsonl', [claudeLine({ id: 'first', timestamp: daysAgoIso(1), input: 100, output: 0 })]);
+  const [result] = await syncAll(data, config, 'claude');
+  await writeFile(join(data, '.next-cursors.json'), JSON.stringify(await loadCursors(data)));
+  await writeFile(join(data, 'cursors.json'), '{}');
+  await writeFile(join(data, '.pending-usage.json'), JSON.stringify({ version: 1, rows: result!.writtenBuckets }));
+  await appendFile(join(data, 'queue', result!.writtenBuckets[0]!.hour_start.slice(0, 7) + '.jsonl'), '{"incomplete":');
+  assert.equal((await syncAll(data, config, 'claude'))[0]?.bucketsWritten, 0);
+  assert.equal((await queueTotals(data, config)).total, 100);
+}));

@@ -29,7 +29,7 @@ test('saveCursors skips rewrite when serialized content is unchanged', async () 
   }
 });
 
-test('loadCursors returns the cached object without re-reading disk', async () => {
+test('loadCursors invalidates cached cursors after an external write', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tud-cursors-load-'));
   resetCursorsCache(dir);
   try {
@@ -37,8 +37,9 @@ test('loadCursors returns the cached object without re-reading disk', async () =
     const first = await loadCursors(dir);
     await writeFile(join(dir, 'cursors.json'), '{"tampered":true}\n', 'utf8');
     const second = await loadCursors(dir);
-    assert.equal(first, second);
-    assert.deepEqual(second.claude?.seenHashes, ['a']);
+    assert.notEqual(first, second);
+    assert.deepEqual(second, { tampered: true });
+    assert.equal(await loadCursors(dir), second);
   } finally {
     resetCursorsCache(dir);
     await rm(dir, { recursive: true, force: true });

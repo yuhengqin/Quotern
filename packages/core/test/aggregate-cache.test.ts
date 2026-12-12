@@ -126,7 +126,7 @@ test('AggregateCache seals history and serves daily without rescanning today-onl
     assert.equal(cache.sealedDayCount(), before);
 
     const raw = await readFile(join(dir, 'cache', 'daily-sealed.json'), 'utf8');
-    assert.ok(raw.includes('"version":8'));
+    assert.ok(raw.includes('"version":9'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -470,9 +470,20 @@ test('AggregateCache invalidates legacy v7 sealed cache so historical daily and 
     assert.equal(yHourly?.unpricedTokens, 12);
 
     const saved = JSON.parse(await readFile(path, 'utf8')) as { version: number };
-    assert.equal(saved.version, 8);
+    assert.equal(saved.version, 9);
   } finally {
     resetPricingRuntime();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('reopening reconciles changed and removed dates, even when already sealed', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-seals-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = makeRow('2025-01-02T00:00:00Z', 100);
+  await createAggregateCache(dir, [first, makeRow('2025-01-03T00:00:00Z', 70)]);
+  const rows = [makeRow(first.hour_start, 130)];
+  const restored = await createAggregateCache(dir, rows);
+  assert.equal(restored.getUsageSummary(rows, '2025-01-01').totalTokens, 130);
+  assert.deepEqual(restored.getDaily(rows, 1, '2025-01-01', {fromDate:'2025-01-01',toDate:'2025-01-03'}).days.map(d => d.tokens), [130]);
 });

@@ -56,7 +56,9 @@ export class BucketStore {
   }
 
   getRows(): QueueBucket[] {
-    return this.projected ?? Array.from(this.rows.values());
+    this.projected ??= Array.from(this.rows.values());
+    if (!Object.isFrozen(this.projected)) Object.freeze(this.projected);
+    return this.projected;
   }
 
   reportSince(collectSince: string): string {

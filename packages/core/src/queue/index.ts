@@ -1,12 +1,12 @@
 import { createReadStream, existsSync } from 'node:fs';
-import { readdir, readFile, appendFile, mkdir, unlink } from 'node:fs/promises';
+import { readdir, readFile, appendFile, mkdir, unlink, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { writeFileAtomicReplacing, type AtomicWriteIo } from '../atomic-file.js';
-import { withDataTransaction } from '../data-transaction.js';
+import { renameReplacing, writeFileAtomicReplacing, type AtomicWriteIo } from '../atomic-file.js';
+import { PENDING_BATCH, withDataTransaction } from '../data-transaction.js';
 import { matchesCursorJson } from './cursor-json.js';
 
-import type { ManifestFile, QueueBucket } from '../types.js';
+import type { CursorsFile, ManifestFile, QueueBucket } from '../types.js';
 import { bucketKey, monthFromHourStart } from './keys.js';
 import { manifestPath, queueDir } from '../paths.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, RECOVERY_FILE, recoveryFloor } from '../usage-recovery.js';
@@ -62,6 +62,7 @@ export async function loadBucketsForRange(
   statsSince: string,
   months?: string[],
 ): Promise<QueueBucket[]> {
+  await finishPendingBatch(dataDir);
   const monthList = months ?? (await listQueueMonths(dataDir));
   const since = new Date(statsSince).getTime();
   const seen = new Map<string, QueueBucket>();
@@ -113,7 +114,7 @@ export async function clearCursors(dataDir: string): Promise<void> {
 }
 async function clearCursorsUnlocked(dataDir: string): Promise<void> {
   await writeFileAtomic(join(dataDir, 'cursors.json'), '{}\n');
-  cursorsCache.set(dataDir, { value: {}, serialized: '{}' });
+  resetCursorsCache(dataDir);
 }
 
 /** Reset incremental cursors + local queue so the next sync can re-collect. */
@@ -130,7 +131,7 @@ export async function appendBuckets(
 ): Promise<void> {
   return withDataTransaction(dataDir, () => appendBucketsUnlocked(dataDir, buckets));
 }
-async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucket[]): Promise<void> {
+async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucket[], recover = false): Promise<void> {
   if (buckets.length === 0) return;
   const byMonth = new Map<string, QueueBucket[]>();
   for (const b of buckets) {
@@ -142,7 +143,7 @@ async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucket[]): P
     const file = join(queueDir(dataDir), `${month}.jsonl`);
     await mkdir(queueDir(dataDir), { recursive: true });
     const lines = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-    await appendFile(file, lines, 'utf8');
+    await appendFile(file, recover ? '\n' + lines : lines, 'utf8');
   }
   await updateManifest(dataDir, Array.from(byMonth.keys()), byMonth);
 }
@@ -228,7 +229,56 @@ async function updateManifest(
   await writeFileAtomic(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+// Publish the marker only after staging complete cursors. Absolute replacement
+// rows make replay idempotent, even if the last append ended mid-line.
+const NEXT_CURSORS = '.next-cursors.json';
+
+async function finishPendingBatch(dir: string): Promise<void> {
+  if (existsSync(join(dir, PENDING_BATCH))) await withDataTransaction(dir, async () => {});
+}
+
+/** Called under the data lock before another collection, clear or backup. */
+export async function recoverUsageBatch(dir: string): Promise<void> {
+  const marker = join(dir, PENDING_BATCH);
+  const staged = join(dir, NEXT_CURSORS);
+  resetCursorsCache(dir);
+  if (existsSync(staged)) {
+    const batch = JSON.parse(await readFile(marker, 'utf8'));
+    if (batch.version !== 1 || !Array.isArray(batch.rows)) throw new Error('Invalid pending usage batch');
+    await appendBucketsUnlocked(dir, batch.rows, true);
+    await renameReplacing(staged, join(dir, 'cursors.json'));
+  }
+  // An absent staged file means the rename completed before interruption.
+  await unlink(marker);
+}
+
+export async function commitUsageBatch(dir: string, rows: QueueBucket[], cursors: CursorsFile): Promise<void> {
+  await withDataTransaction(dir, async () => {
+    const marker = join(dir, PENDING_BATCH);
+    const staged = join(dir, NEXT_CURSORS);
+    const file = join(dir, 'cursors.json');
+    const serialized = JSON.stringify(cursors);
+    await writeFileAtomic(staged, serialized + '\n');
+    await writeFileAtomic(marker, JSON.stringify({ version: 1, rows }));
+    await appendBucketsUnlocked(dir, rows);
+    await renameReplacing(staged, file);
+    await unlink(marker);
+    cursorsCache.set(dir, { value: cursors, serialized, stamp: await cursorStamp(file) });
+  });
+}
+
+async function cursorStamp(file: string): Promise<string> {
+  try {
+    const s = await stat(file, { bigint: true });
+    return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
+}
+
 interface CursorsCacheEntry {
+  stamp: string;
   value: import('../types.js').CursorsFile;
   serialized: string;
 }
@@ -241,26 +291,17 @@ export function resetCursorsCache(dataDir?: string): void {
   else cursorsCache.clear();
 }
 
-export async function loadCursors(dataDir: string): Promise<import('../types.js').CursorsFile> {
+export async function loadCursors(dataDir: string): Promise<CursorsFile> {
+  await finishPendingBatch(dataDir);
+  const file = join(dataDir, 'cursors.json');
+  const stamp = await cursorStamp(file);
   const hit = cursorsCache.get(dataDir);
-  if (hit) return hit.value;
-
-  const path = join(dataDir, 'cursors.json');
-  if (!existsSync(path)) {
-    const empty = {};
-    cursorsCache.set(dataDir, { value: empty, serialized: '{}' });
-    return empty;
-  }
-  try {
-    const raw = await readFile(path, 'utf8');
-    const value = JSON.parse(raw) as import('../types.js').CursorsFile;
-    cursorsCache.set(dataDir, { value, serialized: raw.trim() });
-    return value;
-  } catch {
-    const empty = {};
-    cursorsCache.set(dataDir, { value: empty, serialized: '{}' });
-    return empty;
-  }
+  if (hit?.stamp === stamp) return hit.value;
+  const serialized = stamp ? (await readFile(file, 'utf8')).trim() : '{}';
+  const value = JSON.parse(serialized) as CursorsFile;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid cursors.json');
+  cursorsCache.set(dataDir, { value, serialized, stamp });
+  return value;
 }
 
 export async function saveCursors(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
@@ -277,7 +318,7 @@ export async function writeFileAtomic(
 
 async function saveCursorsUnlocked(dataDir: string, cursors: import('../types.js').CursorsFile): Promise<void> {
   const hit = cursorsCache.get(dataDir);
-  if (hit && matchesCursorJson(cursors, hit.serialized)) {
+  if (hit && hit.stamp === await cursorStamp(join(dataDir, 'cursors.json')) && matchesCursorJson(cursors, hit.serialized)) {
     hit.value = cursors;
     return;
   }
@@ -285,7 +326,7 @@ async function saveCursorsUnlocked(dataDir: string, cursors: import('../types.js
   // (dedup hashes); pretty-printing roughly doubles the serialize/write cost.
   const json = JSON.stringify(cursors);
   await writeFileAtomic(join(dataDir, 'cursors.json'), `${json}\n`);
-  cursorsCache.set(dataDir, { value: cursors, serialized: json });
+  cursorsCache.set(dataDir, { value: cursors, serialized: json, stamp: await cursorStamp(join(dataDir, 'cursors.json')) });
 }
 
 /** True when a sync round changed parser cursors and they must be persisted. */

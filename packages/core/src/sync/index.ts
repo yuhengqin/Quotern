@@ -55,7 +55,8 @@ import { parseMiniMaxCodeIncremental } from '../parsers/minimax-code.js';
 import { parseWpsComateIncremental } from '../parsers/wps-comate.js';
 import { withDataTransaction } from '../data-transaction.js';
 import {
-  appendBuckets,
+  commitUsageBatch,
+  resetCursorsCache,
   loadBucketsForRange,
   loadCursors,
   loadRecentBuckets,
@@ -317,10 +318,7 @@ async function syncSourceBuckets(
   }
 
   if (toAppend.length > 0) {
-    await appendBuckets(dataDir, toAppend);
-    // Buckets are on disk now; persist dedup/offset state immediately even in
-    // shared-cursors mode so a crash cannot double-count the appended rows.
-    await saveCursors(dataDir, cursors);
+    await commitUsageBatch(dataDir, toAppend, cursors);
   } else if (!shared) {
     await saveCursors(dataDir, cursors);
   }
@@ -549,8 +547,7 @@ export async function syncAutoclaw(dataDir: string, config: TudConfig, opts?: Sy
   }
 
   if (toAppend.length > 0) {
-    await appendBuckets(dataDir, toAppend);
-    await saveCursors(dataDir, cursors);
+    await commitUsageBatch(dataDir, toAppend, cursors);
   } else if (!shared) {
     await saveCursors(dataDir, cursors);
   }
@@ -753,8 +750,7 @@ export async function syncWorkbuddy(dataDir: string, config: TudConfig, opts?: S
   }
 
   if (toAppend.length > 0) {
-    await appendBuckets(dataDir, toAppend);
-    await saveCursors(dataDir, cursors);
+    await commitUsageBatch(dataDir, toAppend, cursors);
   } else if (!shared || cursorMarkerJustSet) {
     await saveCursors(dataDir, cursors);
   }
@@ -903,8 +899,7 @@ export async function syncCursor(
   }
 
   if (toAppend.length > 0) {
-    await appendBuckets(dataDir, toAppend);
-    await saveCursors(dataDir, cursors);
+    await commitUsageBatch(dataDir, toAppend, cursors);
   } else if (!shared) {
     await saveCursors(dataDir, cursors);
   }
@@ -1069,7 +1064,8 @@ async function syncAllUnlocked(dataDir: string, config: TudConfig, source?: stri
     if (filter === 'omp' && ompAgentDirCollidesWithPi()) {
       return [];
     }
-    return [await syncOneSource(dataDir, config, filter)];
+    try { return [await syncOneSource(dataDir, config, filter)]; }
+    catch (error) { resetCursorsCache(dataDir); throw error; }
   }
 
   // One cursors.json load/save per round instead of per channel.
@@ -1087,12 +1083,14 @@ async function syncAllUnlocked(dataDir: string, config: TudConfig, source?: stri
         ),
       );
     }
-  } finally {
-    if (syncMutatedCursors(results)) {
-      await measureCpuPhase(logPath, 'save_cursors', {}, () =>
-        saveCursors(dataDir, sharedCursors),
-      );
-    }
+  } catch (error) {
+    resetCursorsCache(dataDir);
+    throw error;
+  }
+  if (syncMutatedCursors(results)) {
+    await measureCpuPhase(logPath, 'save_cursors', {}, () =>
+      saveCursors(dataDir, sharedCursors),
+    );
   }
   return results;
 }
@@ -1175,12 +1173,14 @@ async function syncAllStaggeredUnlocked(dataDir: string, config: TudConfig, opti
         await sleep(gapMs);
       }
     }
-  } finally {
-    if (syncMutatedCursors(results)) {
-      await measureCpuPhase(logPath, 'save_cursors', {}, () =>
-        saveCursors(dataDir, sharedCursors),
-      );
-    }
+  } catch (error) {
+    resetCursorsCache(dataDir);
+    throw error;
+  }
+  if (syncMutatedCursors(results)) {
+    await measureCpuPhase(logPath, 'save_cursors', {}, () =>
+      saveCursors(dataDir, sharedCursors),
+    );
   }
 
   return results;

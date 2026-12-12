@@ -4,7 +4,9 @@ import {
   type LocalUsageMetrics,
 } from './local-metrics.js';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { writeFileAtomicReplacing } from './atomic-file.js';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
@@ -37,10 +39,9 @@ import type {
 } from './types.js';
 
 /**
- * v8: sealed daily/hourly rows preserve unpricedTokens alongside priced costs.
- * Bump required so pre-v8 seals (missing unpricedTokens) are rebuilt on load.
+ * v9 binds each seal to the underlying absolute rows, including recovered usage.
  */
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 /** Epoch lower bound so single-day aggregates are not clipped by statsSince. */
 const EPOCH_SINCE = '1970-01-01T00:00:00.000Z';
 
@@ -62,6 +63,7 @@ export interface SealedProjectRow {
 
 /** One closed calendar day of pre-aggregated usage. */
 export interface SealedDayEntry {
+  fingerprint: string;
   date: string;
   daily: DailyUsageRow;
   hourly: HourlyUsageRow[];
@@ -113,6 +115,7 @@ function buildSealedDay(
   rows: QueueBucket[],
   date: string,
   timeZone: string,
+  fingerprint: string,
 ): SealedDayEntry | null {
   const bounds = { fromDate: date, toDate: date };
   const daily = aggregateDaily(rows, 1, EPOCH_SINCE, timeZone, bounds);
@@ -124,6 +127,7 @@ function buildSealedDay(
   }
   return {
     date,
+    fingerprint,
     daily: dayRow ?? {
       date,
       tokens: 0,
@@ -329,7 +333,7 @@ export class AggregateCache {
       if (generation !== this.rebuildGeneration) return;
       await mkdir(dirname(path), { recursive: true });
       if (generation !== this.rebuildGeneration) return;
-      await writeFile(path, body, 'utf8');
+      await writeFileAtomicReplacing(path, body);
       if (generation === this.rebuildGeneration) this.dirty = false;
     });
     this.persisting = save;
@@ -399,7 +403,7 @@ export class AggregateCache {
       if (replace || fillGaps || touched.size) {
         for (const [index, row] of rows.entries()) {
           const { date } = localDateAndHour(row.hour_start, this.timeZone);
-          if (date < today && (replace || touched.has(date) || (fillGaps && !this.days.has(date)))) {
+          if (date < today && (replace || reconcileHistory || touched.has(date) || (fillGaps && !this.days.has(date)))) {
             let group = byDate.get(date);
             if (!group) { group = []; byDate.set(date, group); }
             group.push(row);
@@ -411,17 +415,26 @@ export class AggregateCache {
         }
       }
 
+      if (reconcileHistory) {
+        for (const date of this.days.keys()) if (!byDate.has(date)) touched.add(date);
+      }
       if (replace || byDate.size || touched.size) {
         const next = replace ? new Map<string, SealedDayEntry>() : new Map(this.days);
         for (const date of touched) next.delete(date);
         for (const [date, group] of byDate) {
-          const entry = buildSealedDay(group, date, this.timeZone);
+          const hash = createHash('sha256');
+          for (const row of group) hash.update(JSON.stringify(row));
+          const fingerprint = hash.digest('hex');
+          if (next.get(date)?.fingerprint === fingerprint) continue;
+          const entry = buildSealedDay(group, date, this.timeZone, fingerprint);
           if (entry) next.set(date, entry);
           await yieldToEventLoop();
           if (obsolete()) return;
         }
-        this.days = next;
-        this.dirty = true;
+        if (replace || next.size !== this.days.size || [...next].some(([d, entry]) => this.days.get(d) !== entry)) {
+          this.days = next;
+          this.dirty = true;
+        }
       }
       if (this.sealedAsOf !== today) {
         this.sealedAsOf = today;
@@ -433,10 +446,14 @@ export class AggregateCache {
     await this.persist();
   }
 
+  private currentDay?: { rows: QueueBucket[]; today: string; selected: QueueBucket[] };
+
   private todayRows(rows: QueueBucket[], today: string): QueueBucket[] {
-    return rows.filter(
-      (row) => localDateAndHour(row.hour_start, this.timeZone).date === today,
-    );
+    if (this.currentDay?.rows === rows && this.currentDay.today === today) return this.currentDay.selected;
+    const selected = rows.filter(row => localDateAndHour(row.hour_start, this.timeZone).date === today);
+    // BucketStore gives each revision a distinct, immutable array.
+    if (Object.isFrozen(rows)) this.currentDay = { rows, today, selected };
+    return selected;
   }
 
   getDaily(
@@ -445,7 +462,7 @@ export class AggregateCache {
     statsSince: string,
     bounds?: UsageBounds,
   ): DailyUsageResponse {
-    if (bounds?.fromTime || !this.days.size || this.pricingFingerprint !== getPricingFingerprint()) return aggregateDaily(rows, days, statsSince, this.timeZone, bounds);
+    if (bounds?.fromTime || !this.days.size || (this.scanningGeneration !== null && Object.isFrozen(rows)) || this.pricingFingerprint !== getPricingFingerprint()) return aggregateDaily(rows, days, statsSince, this.timeZone, bounds);
     const { fromDate, toDate } = resolveAggregateWindow(days, statsSince, this.timeZone, bounds);
     const today = localDateNow(this.timeZone);
     const statsDate =
@@ -482,7 +499,7 @@ export class AggregateCache {
     statsSince: string,
     bounds?: UsageBounds,
   ): HourlyUsageResponse {
-    if (bounds?.fromTime || !this.days.size || this.pricingFingerprint !== getPricingFingerprint()) return aggregateHourly(rows, days, statsSince, this.timeZone, bounds);
+    if (bounds?.fromTime || !this.days.size || (this.scanningGeneration !== null && Object.isFrozen(rows)) || this.pricingFingerprint !== getPricingFingerprint()) return aggregateHourly(rows, days, statsSince, this.timeZone, bounds);
     const { fromDate, toDate } = resolveAggregateWindow(days, statsSince, this.timeZone, bounds);
     const today = localDateNow(this.timeZone);
     const statsDate =
@@ -522,7 +539,7 @@ export class AggregateCache {
     statsSince: string,
     bounds?: UsageBounds,
   ): ModelBreakdownResponse {
-    if (bounds?.fromTime || !this.days.size || this.pricingFingerprint !== getPricingFingerprint()) return aggregateModelBreakdown(rows, days, statsSince, this.timeZone, bounds);
+    if (bounds?.fromTime || !this.days.size || (this.scanningGeneration !== null && Object.isFrozen(rows)) || this.pricingFingerprint !== getPricingFingerprint()) return aggregateModelBreakdown(rows, days, statsSince, this.timeZone, bounds);
     const { fromDate, toDate } = resolveAggregateWindow(days, statsSince, this.timeZone, bounds);
     const today = localDateNow(this.timeZone);
     const statsDate =
@@ -592,7 +609,7 @@ export class AggregateCache {
         : localDateAndHour(statsSince, this.timeZone).date;
 
     // If cache is empty, fall back to full scan (cold start before rebuild).
-    if (this.days.size === 0 || this.pricingFingerprint !== getPricingFingerprint()) {
+    if (this.days.size === 0 || (this.scanningGeneration !== null && Object.isFrozen(rows)) || this.pricingFingerprint !== getPricingFingerprint()) {
       return aggregateUsageSummary(rows, statsSince, this.timeZone);
     }
 

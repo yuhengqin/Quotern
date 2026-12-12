@@ -140,6 +140,12 @@ npm 不支持跨包原子发布。某个包已上传而后续步骤失败时，�
 
 ## Desktop 统一构建与验收
 
+[Desktop 安装升级验收](.github/workflows/desktop-upgrade.yml) 仅在 Actions 手动运行。它在 GitHub 托管的 macOS Apple Silicon、Intel 和 Windows x64、ARM64 环境中，先核对固定基线 v1.1.2 的安装包 SHA-256，再实际运行旧版与本次构建。只读仓库内容，不使用签名凭据，不上传安装包或创建 Release。
+
+- macOS 验证 ad-hoc 应用原位替换、历史延续、增量采集和进程恢复，使用下文的打包升级测试。
+- Windows 验证当前用户安装、NSIS 更新、安装位置与文件摘要、重启和便携版。通过隔离的 WebView2 核对首页与会话用量，退出后检查进程状态及采集文件。
+- 运行器结果只覆盖上述路径。交互式安装向导、全用户安装、Electron 迁移、签名自动更新和实体设备休眠仍需单独验收。更换基线时同时复核[校验值和启动参数](scripts/desktop-upgrade-ci.mjs)。
+
 入口为 [release-desktop.yml](./.github/workflows/release-desktop.yml)。`v*` tag push 和 Actions 手动运行默认只验证，不上传 GitHub Release。Windows、macOS、源码归档三个任务全部成功后，汇总任务再次校验实际文件、更新清单、blockmap、版本和 commit，生成 `desktop-release-verified` artifact 及 `checksums-sha256.txt`。
 
 macOS 使用明确的 `macos_signing` 选项：默认 `adhoc`，手动选择 `signed` 才启用 Developer ID 证书与公证。tag push 默认 `adhoc`；准备正式签名版时手动选择相同 tag 和 `signed`。模式不会根据 Secrets 是否存在自动切换。两种模式各自输出到 `apps/desktop/release/<version>/mac-adhoc/` 或 `mac-signed/`，文件名仍为 `Quotern-<version>-mac-<arch>.dmg/.zip`。单架构开发快捷命令 `build:desktop:mac:arm` 仅生成 ARM64 ad-hoc 测试包，不生成发布证明。

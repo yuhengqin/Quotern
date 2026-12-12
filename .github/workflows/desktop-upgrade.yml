@@ -1,0 +1,33 @@
+name: Desktop 安装升级验收
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  native-upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: rustup update stable --no-self-update
+      - run: corepack pnpm install --frozen-lockfile --prefer-offline
+      - if: runner.os == 'Windows'
+        run: |
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+          corepack pnpm build:desktop:win
+      - if: runner.os == 'macOS'
+        run: corepack pnpm --filter "quotern-desktop^..." build
+      - name: 核对历史包、安装、升级后续采和退出
+        run: node --experimental-strip-types scripts/desktop-upgrade-ci.mjs

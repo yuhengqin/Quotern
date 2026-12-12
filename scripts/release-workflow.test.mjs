@@ -6,7 +6,7 @@ import { macosBuildEnvironment, macosTauriArgs } from './macos-release-policy.mj
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 test('CI and release verification install fresh dependencies instead of restoring a global virtual store', async () => {
-  for (const file of ['.github/workflows/ci.yml', '.github/workflows/release-desktop.yml']) {
+  for (const file of ['.github/workflows/ci.yml', '.github/workflows/desktop-upgrade.yml', '.github/workflows/release-desktop.yml']) {
     const workflow = yaml.load(await read(file));
     for (const [name, job] of Object.entries(workflow.jobs)) {
       for (const step of job.steps) {
@@ -15,6 +15,19 @@ test('CI and release verification install fresh dependencies instead of restorin
       }
     }
   }
+});
+
+test('安装升级验收只允许手动执行，覆盖四种原生运行器，不发布安装包', async () => {
+  const workflow = yaml.load(await read('.github/workflows/desktop-upgrade.yml'));
+  assert.equal(workflow.on, 'workflow_dispatch');
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  const job = workflow.jobs['native-upgrade'];
+  assert.deepEqual(new Set(job.strategy.matrix.os), new Set(['macos-latest', 'macos-15-intel', 'windows-latest', 'windows-11-arm']));
+  assert.equal(job['runs-on'], '${{ matrix.os }}');
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
+  assert.ok(job.steps.some(step => step.run?.includes('scripts/desktop-upgrade-ci.mjs')));
+  assert.doesNotMatch(JSON.stringify(workflow), /secrets\.|upload-artifact|gh release|release:desktop:/);
 });
 
 test('desktop releases default to verification and limit write access to explicit draft publication', async () => {

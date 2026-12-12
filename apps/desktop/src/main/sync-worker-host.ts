@@ -13,6 +13,7 @@ interface WorkerInstance {
   pid?: number;
   ready: boolean;
   expectedExit: boolean;
+  disconnected?: boolean;
   exited: boolean;
   exit: Promise<void>;
   resolveExit: () => void;
@@ -54,7 +55,9 @@ function terminate(instance: WorkerInstance, error: Error): Promise<void> {
   instance.terminalError = error;
   instance.rejectReady?.(error);
   if (!instance.exited) {
-    try { instance.process.send({ type: 'stop' } satisfies SyncWorkerRequest, () => {}); } catch { /* may already be gone */ }
+    if (!instance.disconnected) {
+      try { instance.process.send({ type: 'stop' } satisfies SyncWorkerRequest, () => {}); } catch { /* may already be gone */ }
+    }
     try { instance.process.kill(); } catch { /* exit confirmation below remains required */ }
   }
   instance.terminating = waitForExit(instance).catch(err => {
@@ -105,6 +108,14 @@ export function startSyncWorker(dataDir: string): Promise<boolean> {
       spawned.stdout?.on('data', (buffer: Buffer) => process.stdout.write('[tud-sync-worker] ' + buffer.toString()));
       spawned.stderr?.on('data', (buffer: Buffer) => process.stderr.write('[tud-sync-worker] ' + buffer.toString()));
       spawned.on('message', data => handleMessage(active, data));
+      spawned.on('disconnect', () => {
+        if (active.exited || active.expectedExit || child !== active) return;
+        // A broken channel says nothing about the lock or an in-flight file write.
+        // Terminate now, but wait for exit before permitting recovery or another writer.
+        active.disconnected = true;
+        void terminate(active, new Error('sync worker disconnected'))
+          .catch(err => console.error('[tud-desktop] sync worker termination failed:', err));
+      });
       spawned.on('error', error => {
         console.error('[tud-desktop] sync worker fatal error:', { pid: active.pid, error });
         void terminate(active, error).catch(err => console.error('[tud-desktop] sync worker termination failed:', err));
@@ -114,15 +125,16 @@ export function startSyncWorker(dataDir: string): Promise<boolean> {
         active.exited = true;
         active.ready = false;
         const error = active.terminalError ?? new Error('sync worker exited (' + (code ?? 'null') + ')');
-        console[active.expectedExit ? 'log' : 'warn']('[tud-desktop] sync worker exited:', {
-          pid: active.pid, code, expected: active.expectedExit, pending: active.pending.size, restarts: crashRestarts,
+        const expected = active.expectedExit && !active.disconnected;
+        console[expected ? 'log' : 'warn']('[tud-desktop] sync worker exited:', {
+          pid: active.pid, code, expected, pending: active.pending.size, restarts: crashRestarts,
         });
         active.rejectReady?.(error);
         rejectAll(active, error);
         active.resolveExit();
         if (child !== active) return;
         child = null;
-        if (!active.expectedExit && !stopping && generation === token && lastDataDir && crashRestarts < 5) {
+        if (!expected && !stopping && generation === token && lastDataDir && crashRestarts < 5) {
           crashRestarts++;
           const dir = lastDataDir;
           restartTimer = setTimeout(() => {

@@ -141,6 +141,18 @@ async function measure(endpoint) {
     await until(() => observed('tud-sync-status', focused + 1000), 'periodic refresh', 70000);
     result.pollMs = now() - focused;
     result.recheckedTokens = (await api('/functions/tud-usage-summary')).totalTokens;
+    // Keep crash recovery outside all timings used for the initial and idle baselines.
+    const syncStart = now();
+    await post({ phase: 'interrupt-sync' });
+    if (!(await api('/functions/tud-trigger-sync', { method: 'POST' })).ok) throw Error('Replacement sync failed');
+    result.syncRestartMs = now() - syncStart;
+    const runtimeStart = now();
+    await post({ phase: 'interrupt-runtime' });
+    const restored = await api(list);
+    result.runtimeRestartMs = now() - runtimeStart;
+    result.restoredSessions = restored.pagination.totalSessions;
+    result.restoredTokens = (await api('/functions/tud-usage-summary')).totalTokens;
+    if (!(await api('/functions/tud-trigger-sync', { method: 'POST' })).ok) throw Error('Sync after runtime recovery failed');
     await post({ phase: 'done', result });
   } catch (error) {
     await post({ phase: 'error', message: String(error) });
@@ -151,22 +163,45 @@ await seed();
 let result, failure, start, readyMs, idleAt;
 const ps = promisify(execFile);
 const workers = role => [...Buffer.concat(outputLog).toString().matchAll(new RegExp('\\[tud-desktop\\] ' + role + ' worker ready pid=(\\d+)', 'g'))].map(match => Number(match[1]));
-async function interruptAnalysis() {
-  // 只在本次调试宿主、独立 owner 和分析进程三者亲子关系全部匹配时注入故障。
-  const pid = workers('session analysis')[0];
+const parent = async id => Number((await ps('/bin/ps', ['-o', 'ppid=', '-p', String(id)])).stdout.trim());
+const currentOwner = async () => {
+  const owner = JSON.parse(await readFile(ownerFile, 'utf8'));
+  assert.equal(owner.kind, 'desktop');
+  assert.ok(Number.isSafeInteger(owner.pid) && owner.pid > 1);
+  assert.equal(await parent(owner.pid), child.pid);
+  return owner.pid;
+};
+const gone = pid => {
+  try { process.kill(pid, 0); return false; }
+  catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+};
+let replacementOwner;
+async function interrupt(role) {
+  // 仅对本次测试的独立数据目录、宿主和已核实亲子关系的进程注入故障。
+  const runtime = await currentOwner();
+  const formerSync = workers('sync').at(-1);
+  const pid = role === 'runtime' ? runtime : workers(role).at(-1);
   assert.ok(Number.isSafeInteger(pid) && pid > 1);
-  const { pid: runtime, kind } = JSON.parse(await readFile(ownerFile, 'utf8'));
-  assert.equal(kind, 'desktop');
-  const parent = async id => Number((await ps('/bin/ps', ['-o', 'ppid=', '-p', String(id)])).stdout.trim());
-  assert.equal(await parent(runtime), child.pid);
-  assert.equal(await parent(pid), runtime);
+  if (pid !== runtime) assert.equal(await parent(pid), runtime);
+  const retired = role === 'runtime' ? [runtime, formerSync, workers('session analysis').at(-1)] : [pid];
+  assert.ok(retired.every(id => Number.isSafeInteger(id) && id > 1));
   process.kill(pid, 'SIGKILL');
-  for (let i = 0; i < 100; i++) {
-    await wait(30);
-    try { process.kill(pid, 0); }
-    catch (error) { if (error.code === 'ESRCH') return; throw error; }
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    await wait(50);
+    if (!retired.every(gone)) continue;
+    if (role === 'session analysis') return;
+    const nextSync = workers('sync').at(-1);
+    if (!nextSync || nextSync === formerSync) continue;
+    const nextOwner = await currentOwner();
+    assert.equal(await parent(nextSync), nextOwner);
+    if (role === 'runtime') {
+      assert.notEqual(nextOwner, runtime);
+      replacementOwner = nextOwner;
+    } else assert.equal(nextOwner, runtime);
+    return;
   }
-  throw Error('Analysis worker did not exit');
+  throw Error('Timed out waiting for ' + role + ' recovery');
 }
 const mime = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const server = createServer(async (req, res) => {
@@ -181,7 +216,9 @@ const server = createServer(async (req, res) => {
       }
       const message = JSON.parse(json);
       if (message.phase === 'ready') readyMs = Date.now() - start;
-      if (message.phase === 'interrupt-analysis') await interruptAnalysis();
+      if (message.phase === 'interrupt-analysis') await interrupt('session analysis');
+      if (message.phase === 'interrupt-sync') await interrupt('sync');
+      if (message.phase === 'interrupt-runtime') await interrupt('runtime');
       if (message.phase === 'polling') idleAt = Date.now();
       if (message.phase === 'done') result = message.result;
       if (message.phase === 'error') failure ??= message.message;
@@ -221,14 +258,14 @@ start = Date.now();
 const child = spawn(host, [], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 const outputLog = [];
 for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => outputLog.push(chunk));
-const watchdog = setTimeout(() => child.kill(), 120000);
+const watchdog = setTimeout(() => child.kill(), 165000);
 const ownerFile = join(data, 'tud.pid');
 const samples = [];
 let owner;
 const sampler = setInterval(async () => {
   try {
     owner ??= JSON.parse(await readFile(ownerFile, 'utf8'));
-    const pids = [child.pid, owner.pid, ...workers('sync'), ...workers('session analysis')];
+    const pids = [child.pid, owner.pid, replacementOwner, ...workers('sync'), ...workers('session analysis')].filter(Boolean);
     const { stdout } = await ps('/bin/ps', ['-o', 'pid=,pcpu=,rss=,time=', '-p', pids.join(',')]);
     samples.push({ at: Date.now(), processes: stdout.trim().split('\n').map(line => {
       const [pid, cpu, rss, time] = line.trim().split(/\s+/);
@@ -249,9 +286,16 @@ try {
   assert.equal(result?.totalTokens, 3000000);
   assert.equal(result.recheckedTokens, result.totalTokens);
   assert.equal(result.syncOk, true);
+  assert.equal(result.restoredTokens, result.totalTokens);
+  assert.equal(result.restoredSessions, sessions);
+  assert.ok(result.syncRestartMs > 0 && result.runtimeRestartMs > 0);
+  assert.ok(replacementOwner && replacementOwner !== owner.pid);
+  assert.ok(new Set(workers('sync')).size >= 3 && new Set(workers('session analysis')).size >= 3);
   assert.ok(result.frames > 0 && result.pollMs > 0 && result.frameP95Ms > 0);
   await assert.rejects(access(ownerFile), { code: 'ENOENT' });
+  await assert.rejects(access(join(data, 'tud.heartbeat')), { code: 'ENOENT' });
   await wait(200);
+  assert.ok([owner.pid, replacementOwner, ...workers('sync'), ...workers('session analysis')].every(gone), 'Test process remained after Quit');
   const [initial, replacement] = workers('session analysis');
   assert.ok(initial && replacement && initial !== replacement);
   assert.ok(readyMs > 0 && idleAt > 0);
@@ -268,7 +312,7 @@ try {
     assert.ok(Number.isFinite(idleCpu) && idleCpu >= 0);
     metrics[role] = { pid, peakRssKiB: Math.max(...rows.map(row => row.rssKiB)), idleRssKiB: last.rssKiB, idleCpuPct: Number(idleCpu.toFixed(2)) };
   }
-  const summary = { readyMs, ...result, initialAnalysis: initial, metrics, samples: samples.length, cleanExit: true };
+  const summary = { readyMs, ...result, initialAnalysis: initial, replacementOwner, metrics, samples: samples.length, cleanExit: true };
   await writeFile(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary));
 } finally {

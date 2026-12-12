@@ -52,7 +52,7 @@ Tauri 原生宿主管理窗口；Node sidecar 维护 BucketStore 和内存 local
 
 [sync-worker.ts](../apps/desktop/src/main/sync-worker.ts) 在独立 worker thread 中维护看门狗。同步进程每 30 秒喂活，连续 5 分钟无法调度时终止该进程，由宿主恢复。把超时器放在已经卡死的事件循环内不能解决这个问题。
 
-[sync-worker-host.ts](../apps/desktop/src/main/sync-worker-host.ts) 在完成一个同步结果或返回同步错误后清零崩溃次数，不在收到 `ready` 时清零。退出事件触发的连续自动重启最多 5 次；后续同步请求仍可能重新启动 worker，因此这不是永久停机开关。
+[sync-worker-host.ts](../apps/desktop/src/main/sync-worker-host.ts) 在完成一个同步结果或返回同步错误后清零崩溃次数，不在收到 `ready` 时清零。IPC 断连时立即停止接收该进程的新结果，确认退出后再启动新的写入进程。退出事件触发的连续自动重启最多 5 次；后续同步请求仍可能重新启动 worker，因此这不是永久停机开关。
 
 worker 的启动请求合并，每代进程仅处理自己的消息与等待请求；替换、停止及同步超时会确认旧进程退出，避免并行写入。异常退出记录 PID、退出码、等待请求数和重启计数；V8 fatal error 另记录类型与位置。worker 记录最后请求、看门狗触发和致命异常调用栈。
 
@@ -82,10 +82,12 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 4. 按变更覆盖缓存失效、标题删除、价格更新、附加账号及查询期间账号切换；进程层覆盖启动共享、超时/崩溃、停止中请求、等待冷启动后才恢复的旧请求和退出回收。会话/进程相关回归分别见 [Core 查询测试](../packages/core/test/session-query-api.test.ts)、[归属测试](../packages/core/test/runtime-pid.test.ts)、[分析宿主测试](../apps/desktop/src/main/session-analysis-host.test.ts) 和 [runtime 生命周期测试](../apps/desktop/src/main/local-runtime-lifecycle.test.ts)。
 5. 交付时记录测试与实际运行证据各自覆盖的范围；构建和单测不能替代 Tauri Desktop 实测。可运行 `node apps/desktop/scripts/tauri-webview-smoke.mjs [built host]` 检查真实 WebView 和基础桥接，但不能以小夹具代替代表性数据验收。私有原始 profile、日志和合成产物留在所属隔离目录，文档只保留脱敏结论及可重定位线索；按服务归属规则退出本次实例。安装包、多屏或其他系统未实测时明确标注范围。
 
+构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。常规测试和三平台 CI 都执行此检查。它覆盖唤醒处理逻辑，操作系统真实睡眠和原生事件传递仍需实机验收。
+
 可重复的本地基准使用以下两个入口。
 
 - `corepack pnpm bench:sessions --sessions 1000000 --samples 5` 在内存构造跨多年的独立会话，核对 Core 最近活动排序、分页、项目筛选、总数和首项，输出耗时和进程峰值 RSS。不含日志解析、窗口、IPC 和模型洞察。
-- `corepack pnpm bench:desktop:mac` 需要 macOS 图形会话和 Rust 调试构建环境。释放本次开发实例使用的端口后再运行，其他实例占用时直接报错。使用 Tauri 调试宿主与正式构建的 renderer，探针仅由临时回环服务提供。每轮新建 `.quotern-dev/webview-perf-*`，用隔离的 HOME、配置、价格、30,000 个桶和 5,000 个会话验证查询期间设置、并发查询、分析进程异常退出后重建、手动同步、聚焦、定时刷新和退出回收。故障只注入本轮父子 PID 均匹配的分析进程。
+- `corepack pnpm bench:desktop:mac` 需要 macOS 图形会话和 Rust 调试构建环境。释放本次开发实例使用的端口后再运行，其他实例占用时直接报错。使用 Tauri 调试宿主与正式构建的 renderer，探针仅由临时回环服务提供。每轮新建 `.quotern-dev/webview-perf-*`，用隔离的 HOME、配置、价格、30,000 个桶和 5,000 个会话验证查询期间设置、并发查询、分析进程异常退出后重建、手动同步、聚焦、定时刷新和退出回收。故障仅对本次隔离目录和宿主下已核对父子关系的进程注入。完成空闲采样后再依次中断同步进程和 Node sidecar，验证宿主自动更换进程、同步可用、用量与会话总数保持不变，退出后检查心跳和所有已知子进程。
 - 对比同机、同一入口的构建，另记下提交与是否有工作区修改。目录内 `summary.json` 的 `readyMs` 从启动宿主到页面就绪回执，`windowMs` 从页面导航开始。帧间隔只采到聚焦刷新完成。空闲段关闭探针帧循环，按 `ps` 进程 CPU 时间差与墙钟时间差计算占用率，RSS 按 PID 分开记录，未计入 WebKit 辅助进程。`processes.json`、`desktop.log` 和 `data/logs/sync.log` 可用于区分窗口延迟与后台耗时。窗口运行不覆盖签名安装、真实系统睡眠和其他平台。
 
 价格专项的旧 Electron 脚本 `node apps/desktop/scripts/run-pricing-sources-smoke.mjs [全新输出目录]` 使用合成历史及 30,000 桶/100 日的重算夹具；其结果不代表当前 Tauri Desktop 通过。对应变更仍需以不低于该数据规模的真实宿主验收，覆盖来源、核实日期、旧价、四语言、键盘、窄屏和重算时响应性；系统真实休眠/恢复及其他平台另行实测。

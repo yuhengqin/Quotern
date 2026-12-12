@@ -57,6 +57,9 @@ jobs:
       - name: 构建全部包
         run: corepack pnpm build
 
+      - name: 验证打包的 Desktop 运行时、连续唤醒与退出清理
+        run: corepack pnpm test:desktop:runtime
+
       - name: 测试上游协议检查器（离线）
         run: corepack pnpm test:upstream-contracts
 

@@ -168,3 +168,48 @@ test('a timed out sync cannot return until its writer has exited', async (t) => 
   children[0].emit('exit', 1);
   assert.match((await request).message, /timed out/);
 });
+
+test('a broken sync IPC channel retires the writer immediately but rejects only after exit', async t => {
+  const { host, children } = loadHost(t);
+  const start = host.startSyncWorker('data');
+  const writer = children[0];
+  writer.ready();
+  await start;
+  let settled = false;
+  const pending = host.runSyncViaWorker('poll').catch(error => { settled = true; return error; });
+  const id = writer.messages.at(-1)!.id;
+  writer.kill = () => { writer.killed = true; return true; };
+  try {
+    writer.emit('disconnect');
+    writer.emit('message', { type: 'syncDone', id, results: [] });
+    await Promise.resolve();
+    assert.equal(host.isSyncWorkerRunning(), false);
+    assert.equal(writer.killed, true);
+    assert.equal(settled, false);
+    assert.equal(children.length, 1);
+  } finally {
+    writer.emit('exit', 1);
+  }
+  assert.match((await pending).message, /disconnected/);
+  const next = host.startSyncWorker('data');
+  children[1].ready();
+  assert.equal(await next, true);
+  writer.emit('disconnect');
+  assert.equal(host.isSyncWorkerRunning(), true);
+});
+
+test('unexpected sync IPC loss during start settles promptly and keeps one supervised restart', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { host, children } = loadHost(t);
+  const start = host.startSyncWorker('data');
+  children[0].emit('disconnect');
+  await Promise.resolve();
+  assert.equal(children[0].killed, true);
+  assert.equal(await start, false);
+  t.mock.timers.tick(501);
+  assert.equal(children.length, 2);
+  children[1].ready();
+  assert.equal(await host.startSyncWorker('data'), true);
+  t.mock.timers.tick(5000);
+  assert.equal(children.length, 2);
+});

@@ -31,6 +31,10 @@ db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', 
 db.close();
 const cursorRow = [new Date().toISOString(), 'claude-4-sonnet', 1200, 1000, 500, 800, 2500, 0.05].join(',');
 const cursorEndpoint = createServer((request, response) => {
+  if (request.url === '/fixture-prices.json') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ exact: { 'claude-4-sonnet': { input: 3, output: 15 } } }));
+    return;
+  }
   if (request.url !== '/api/dashboard/export-usage-events-csv?strategy=tokens') {
     response.writeHead(404).end();
     return;
@@ -44,6 +48,7 @@ await once(cursorEndpoint, 'listening');
 const env = {SystemRoot:process.env.SystemRoot,TEMP:home,TMP:home,TMPDIR:home,
   HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:join(home,'xdg-config'),XDG_DATA_HOME:data,
   CURSOR_STATE_DB_PATH:cursorDb,CURSOR_WEB_BASE_URL:'http://127.0.0.1:'+cursorEndpoint.address().port,
+  TUD_PRICING_URL:'http://127.0.0.1:'+cursorEndpoint.address().port+'/fixture-prices.json',
   QUOTERN_CURSOR_TEST_LOOPBACK:'1',
   QUOTERN_CONFIG_HOME:config,QUOTERN_DATA_DIR:data,QUOTERN_DESKTOP_USER_DATA:profile,QUOTERN_DEV_ISOLATED:'1'};
 await prepareQuotaCliFixture(home, env);
@@ -67,7 +72,7 @@ lines.on('line',line=>{
 function send(channel,...args) {
   return new Promise((resolve,reject)=>{
     const key=++id;pending.set(key,{resolve,reject});
-    child.stdin.write(JSON.stringify({id:key,window:channel==='runtime:ping'?'host':'main',channel,args})+'\n');
+    child.stdin.write(JSON.stringify({id:key,window:channel.startsWith('runtime:')?'host':'main',channel,args})+'\n');
   });
 }
 child.on('exit',()=>{for (const call of pending.values()) call.reject(Error('Sidecar exited: '+diagnostics)); pending.clear();});
@@ -109,6 +114,12 @@ try {
   assert.equal(cursorUsage.body.data.totalTokens, 2500, 'bundled Desktop must collect Cursor usage');
   assert.equal(quota.providers.find(provider => provider.id === 'cursor')?.access?.method, 'local-session');
   assert.equal(JSON.parse(await readFile(join(data,'tud.pid'),'utf8')).pid,child.pid);
+  const ownerBeforeWake = await readFile(join(data, 'tud.pid'), 'utf8');
+  await Promise.all([send('runtime:wake'), send('runtime:wake')]);
+  assert.equal(await send('runtime:ping'), 'pong');
+  assert.equal(await readFile(join(data, 'tud.pid'), 'utf8'), ownerBeforeWake, 'wake must retain the runtime owner');
+  const afterWake = await send('tud:api-request', '/functions/tud-usage-summary?source=cursor');
+  assert.equal(afterWake.body.data.totalTokens, 2500, 'wake must preserve the collected usage');
   const heartbeat = async () => JSON.parse(await readFile(join(data, 'tud.heartbeat'), 'utf8'));
   const initialHeartbeat = await heartbeat();
   assert.equal(initialHeartbeat.pid, child.pid);
@@ -130,7 +141,7 @@ try {
   assert.equal(exitCode,0);
   await assert.rejects(access(join(data,'tud.pid')), {code:'ENOENT'});
   await assert.rejects(access(join(data, 'tud.heartbeat')), {code:'ENOENT'});
-  console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, heartbeat and clean shutdown passed.');
+  console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, repeated wake events, heartbeat and clean shutdown passed.');
 } catch (error) {
   console.error(diagnostics);
   throw error;

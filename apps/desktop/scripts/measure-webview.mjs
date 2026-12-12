@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { processMetrics } from './webview-metrics.mjs';
 import { mkdir, mkdtemp, readFile, writeFile, access } from 'node:fs/promises';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,9 +82,13 @@ async function measure(endpoint) {
     const calls = [];
     const request = window.tud.api.request;
     window.tud.api.request = async (...args) => {
-      const response = await request(...args);
-      calls.push({ route: args[0].split('?')[0], status: response.status, time: now() });
-      return response;
+      const call = { route: args[0].split('?')[0], started: now() };
+      calls.push(call);
+      try {
+        const response = await request(...args);
+        call.status = response.status;
+        return response;
+      } finally { call.time = now(); }
     };
     const api = async (path, init) => {
       const reply = await request(path, init);
@@ -127,19 +132,26 @@ async function measure(endpoint) {
     result.restartMs = now() - retry;
     result.syncOk = (await api('/functions/tud-trigger-sync', { method: 'POST' })).ok;
     await delay(800);
+    await until(() => document.visibilityState === 'visible'
+      && !calls.some(call => call.route.endsWith('tud-usage-dataset') && call.time === undefined), 'visible idle dashboard');
     const focused = now();
     window.dispatchEvent(new Event('focus'));
-    const observed = (route, after) => calls.some(call => call.route.endsWith(route) && call.status === 200 && call.time > after);
+    const observed = (route, after) => calls.find(call => call.route.endsWith(route) && call.status === 200 && call.started >= after);
     await until(() => observed('tud-usage-dataset', focused), 'focus refresh');
-    result.focusMs = now() - focused;
+    const refresh = observed('tud-usage-dataset', focused);
+    result.focusDispatchMs = refresh.started - focused;
+    result.focusRequestMs = refresh.time - refresh.started;
+    result.focusMs = refresh.time - focused;
     // Keep the polling interval quiet: the probe must not drive idle rendering.
     running = false;
     result.activeFrameGapMs = Math.max(...delays);
     result.frames = delays.length;
     result.frameP95Ms = delays.sort((a, b) => a - b)[Math.floor(delays.length * 0.95)];
     await post({ phase: 'polling', result });
-    await until(() => observed('tud-sync-status', focused + 1000), 'periodic refresh', 70000);
-    result.pollMs = now() - focused;
+    const earliestPoll = now() + 8000;
+    await until(() => observed('tud-sync-status', earliestPoll), 'periodic refresh', 70000);
+    result.pollMs = observed('tud-sync-status', earliestPoll).time - focused;
+    await post({ phase: 'polled' });
     result.recheckedTokens = (await api('/functions/tud-usage-summary')).totalTokens;
     // Keep crash recovery outside all timings used for the initial and idle baselines.
     const syncStart = now();
@@ -160,7 +172,7 @@ async function measure(endpoint) {
 }
 
 await seed();
-let result, failure, start, readyMs, idleAt;
+let result, failure, start, readyMs, idleAt, idleEndAt;
 const ps = promisify(execFile);
 const workers = role => [...Buffer.concat(outputLog).toString().matchAll(new RegExp('\\[tud-desktop\\] ' + role + ' worker ready pid=(\\d+)', 'g'))].map(match => Number(match[1]));
 const parent = async id => Number((await ps('/bin/ps', ['-o', 'ppid=', '-p', String(id)])).stdout.trim());
@@ -220,6 +232,7 @@ const server = createServer(async (req, res) => {
       if (message.phase === 'interrupt-sync') await interrupt('sync');
       if (message.phase === 'interrupt-runtime') await interrupt('runtime');
       if (message.phase === 'polling') idleAt = Date.now();
+      if (message.phase === 'polled') idleEndAt = Date.now();
       if (message.phase === 'done') result = message.result;
       if (message.phase === 'error') failure ??= message.message;
       console.log(JSON.stringify(message));
@@ -298,21 +311,16 @@ try {
   assert.ok([owner.pid, replacementOwner, ...workers('sync'), ...workers('session analysis')].every(gone), 'Test process remained after Quit');
   const [initial, replacement] = workers('session analysis');
   assert.ok(initial && replacement && initial !== replacement);
-  assert.ok(readyMs > 0 && idleAt > 0);
+  assert.ok(readyMs > 0 && idleAt > 0 && idleEndAt > idleAt);
+  assert.equal(result.focusMs, result.focusDispatchMs + result.focusRequestMs);
   const roles = { host: child.pid, sidecar: owner.pid, sync: workers('sync')[0], analysis: replacement };
   const metrics = {};
   for (const [role, pid] of Object.entries(roles)) {
     assert.ok(pid);
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-    const rows = samples.flatMap(sample => sample.processes.filter(row => row.pid === pid).map(row => ({ ...row, at: sample.at })));
-    const idle = rows.filter(row => row.at > idleAt + 3000 && row.at < idleAt + result.pollMs - 2000);
-    assert.ok(idle.length >= 2, 'insufficient idle samples for ' + role);
-    const first = idle[0], last = idle.at(-1);
-    const idleCpu = (last.cpuMs - first.cpuMs) / (last.at - first.at) * 100;
-    assert.ok(Number.isFinite(idleCpu) && idleCpu >= 0);
-    metrics[role] = { pid, peakRssKiB: Math.max(...rows.map(row => row.rssKiB)), idleRssKiB: last.rssKiB, idleCpuPct: Number(idleCpu.toFixed(2)) };
+    metrics[role] = processMetrics(samples, role, pid, { idleAt, idleEndAt });
   }
-  const summary = { readyMs, ...result, initialAnalysis: initial, replacementOwner, metrics, samples: samples.length, cleanExit: true };
+  const summary = { readyMs, ...result, initialAnalysis: initial, replacementOwner, idleAt, idleEndAt, metrics, samples: samples.length, cleanExit: true };
   await writeFile(join(root, 'summary.json'), JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary));
 } finally {

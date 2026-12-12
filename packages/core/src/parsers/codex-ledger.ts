@@ -15,7 +15,8 @@
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import type { TokenTotals } from '../types.js';
+import { normalizeProjectName } from '../project-label.js';
+import type { TokenTotals, QueueBucket } from '../types.js';
 import { codexHomeCandidates } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
@@ -56,6 +57,13 @@ export interface CodexLedgerThread {
   cwd: string;
   /** Last activity, falling back to creation; `0` when the ledger has neither. */
   timestampMs: number;
+}
+
+/** A provisional amount that later JSONL evidence can replace. */
+export interface LedgerGap {
+  timestampMs: number;
+  threadId: string;
+  row: QueueBucket;
 }
 
 /** What one rollout scan explained this round. Absent when the file was not read. */
@@ -217,7 +225,7 @@ export function loadCodexLedgerThreads(opts: LoadCodexLedgerOptions): LoadCodexL
 export interface ReconcileCodexLedgerOptions {
   ledgerTotals: Record<string, { tokens: number }>;
   ledgerReadings?: Record<string, number>;
-  onGap?: (sessionId: string, gap: number) => void;
+  onGap?: (sessionId: string, gap: number, record: LedgerGap) => void;
   jsonlEmitted: number;
   jsonlLifetime: number | null;
   jsonlObserved: number;
@@ -324,7 +332,11 @@ export function reconcileCodexLedgerThread(
         CODEX_LEDGER_COLLECTOR,
       );
       wrote = true;
-      opts.onGap?.(thread.id, gap);
+      opts.onGap?.(thread.id, gap, {
+        threadId: thread.id, timestampMs: thread.timestampMs,
+        row: { ...totals, source: 'codex', collector: CODEX_LEDGER_COLLECTOR, model: thread.model || UNKNOWN_MODEL,
+          project: normalizeProjectName(thread.cwd ? resolveProjectName(thread.cwd) : UNKNOWN_MODEL), hour_start: hourStart },
+      });
     }
   }
 
@@ -336,7 +348,8 @@ export interface ApplyCodexLedgerOptions {
   dbMtimes: Record<string, number>;
   ledgerTotals: Record<string, { tokens: number }>;
   ledgerReadings?: Record<string, number>;
-  onGap?: (sessionId: string, gap: number) => void;
+  onGap?: (sessionId: string, gap: number, record: LedgerGap) => void;
+  onReset?: (sessionId: string) => void;
   /** Rollout basenames present in the file cursor before this round. */
   priorRolloutNames: ReadonlySet<string>;
   /** Keyed by rollout basename. */
@@ -372,12 +385,16 @@ export function applyCodexLedger(opts: ApplyCodexLedgerOptions): ApplyCodexLedge
   if (!loaded.error) {
     for (const thread of loaded.threads) {
       const scan = scanForThread(thread, opts.scans);
+      const last = opts.ledgerReadings?.[thread.id];
+      if (last !== undefined && thread.tokensUsed > 0 && thread.tokensUsed < last) {
+        opts.onReset?.(scan.sessionId || thread.id);
+      }
       const rolloutName = thread.rolloutPath ? basename(logicalCodexPath(thread.rolloutPath)) : '';
       if (
         reconcileCodexLedgerThread(thread, {
           ledgerTotals: opts.ledgerTotals,
           ledgerReadings: opts.ledgerReadings,
-          onGap: opts.onGap,
+          onGap: (id, gap, record) => opts.onGap?.(scan.sessionId || id, gap, record),
           jsonlEmitted: scan.emitted,
           jsonlLifetime: scan.lifetime,
           jsonlObserved: scan.observed,

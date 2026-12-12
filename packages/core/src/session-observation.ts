@@ -1,3 +1,4 @@
+import { replayKey, inheritedPrefix } from './parsers/codex-replay.js';
 import { createHash } from 'node:crypto';
 import { computeRowCost, isModelPriced, explainRowCost, getModelPricingRates } from './pricing/index.js';
 import { claudeRequestPricingFact, normalizeClaudeUsage } from './parsers/claude.js';
@@ -325,7 +326,7 @@ export function extractSessionObservation(source: string, record: Obj, context: 
     ...(context.projectLabel ? { projectLabel: context.projectLabel } : {}), ...(context.profileId ? { profileId: context.profileId } : {}),
     ...(context.parentId ? { parentId: context.parentId } : {}), ...(source === 'codex' ? { replayKey: (() => {
       const info = obj(obj(payload.type === 'token_count' ? payload : payload.msg).info);
-      return digest([info.total_token_usage, info.last_token_usage]);
+      return replayKey(info);
     })() } : {}) };
 }
 
@@ -429,12 +430,7 @@ export function prepareSessionObservations(events: readonly SessionObservation[]
     if (!parentId) continue;
     const parent = bySession.get(parentId);
     if (!parent) { missingParents.add('codex'); continue; }
-    let copied = 0;
-    for (let start = 0; start < parent.length; start++) {
-      let length = 0;
-      while (length < rows.length && start + length < parent.length && rows[length]!.replayKey && rows[length]!.replayKey === parent[start + length]!.replayKey) length++;
-      copied = Math.max(copied, length);
-    }
+    const copied = inheritedPrefix(rows.map(event => event.replayKey), parent.map(event => event.replayKey));
     for (const event of rows.slice(0, copied)) inherited.add(event);
   }
   const compactionResponses = new Set<string>();

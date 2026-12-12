@@ -1022,3 +1022,29 @@ test('parseCodexIncremental keeps precise JSONL totals identical when the ledger
     await rm(tempHome, { recursive: true, force: true });
   }
 });
+
+test('late precise usage replaces provisional ledger tokens across rounds and buckets', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'quotern-ledger-late-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const file = ledgerRolloutPath(home, ROLLOUT_NAME);
+  const db = join(codexHome(home), 'state_5.sqlite');
+  await mkdir(join(file, '..'), { recursive: true });
+  await writeFile(file, ROLLOUT_JSONL + '\n');
+  await createLedger(db, [{ id: 'live-session', rolloutPath: file, tokensUsed: 100, model: 'gpt-5.6-sol', recencyAtMs: Date.parse('2026-06-10T01:10:00Z') }]);
+  await withIsolatedCodexHome(home, async () => {
+    const { syncCodex } = await import('../src/sync/index.js');
+    const { loadRecentBuckets, resetCursorsCache } = await import('../src/queue/index.js');
+    const { loadConfig } = await import('../src/config.js');
+    const dir = join(home, 'data');
+    const { config } = await loadConfig(dir);
+    config.localCollectSince = config.statsSince = SINCE;
+    for (const [i, amount] of [0, 15, 25, 0].entries()) {
+      if (amount) await writeFile(file, tokenLine({ timestamp: '2026-06-09T21:0' + i + ':00Z', input: amount }) + '\n', { flag: 'a' });
+      resetCursorsCache(dir);
+      await syncCodex(dir, config);
+      const rows = await loadRecentBuckets(dir, SINCE);
+      assert.equal(sumTokens(rows), 100);
+      assert.equal(sumTokens(ledgerBuckets(rows)), [40, 25, 0, 0][i]);
+    }
+  });
+});

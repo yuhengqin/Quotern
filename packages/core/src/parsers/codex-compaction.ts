@@ -35,7 +35,7 @@ export function compactionLifetime(state: CodexCompactionState, sessionId: strin
 }
 
 /** Conservative overlap accounting: the ledger has no response IDs or token breakdown. */
-export function allocateLedgerCoverage(state: CodexCompactionState, sessionId: string, gap: number): void {
+export function allocateLedgerCoverage(state: CodexCompactionState, sessionId: string, gap: number): number {
   let remaining = gap;
   for (const pending of Object.values(state.pending)) {
     if (pending.sessionId !== sessionId || remaining <= 0) continue;
@@ -44,6 +44,7 @@ export function allocateLedgerCoverage(state: CodexCompactionState, sessionId: s
     pending.ledgerCoveredTokens = covered + allocation;
     remaining -= allocation;
   }
+  return remaining;
 }
 
 /** A partial overlap cannot retain a trustworthy field split or request count. */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir, appendFile } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, appendFile, rm } from 'node:fs/promises';
 import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -468,5 +468,25 @@ test('parseCodexIncremental ignores malformed-timestamp total_token_usage withou
     assert.equal(result.buckets[0]?.input_tokens, 80);
     assert.equal(result.buckets[0]?.cached_input_tokens, 20);
     assert.equal(result.buckets[0]?.output_tokens, 30);
+  });
+});
+
+test('a growing parent never hides new usage after the inherited prefix', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'quotern-fork-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const folder = join(home, '.codex', 'sessions');
+  await mkdir(folder, { recursive: true });
+  const extra = (n: number) => JSON.stringify({ timestamp: '2026-06-09T21:30:00Z', type: 'event_msg',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n } } } }) + '\n';
+  await writeFile(join(folder, 'parent.jsonl'), SOURCE_FILE + '\n' + extra(10));
+  await writeFile(join(folder, 'child.jsonl'), FORK_FILE + '\n');
+  await withIsolatedCodexHome(home, async () => {
+    const cursors: CursorsFile = {};
+    const total = async () => (await parseCodexIncremental(cursors, '2026-01-01')).result.buckets.reduce((s, b) => s + b.total_tokens, 0);
+    assert.equal(await total(), 98);
+    await appendFile(join(folder, 'parent.jsonl'), extra(19));
+    await appendFile(join(folder, 'child.jsonl'), extra(23));
+    assert.equal(await total(), 42);
+    assert.equal(await total(), 0);
   });
 });

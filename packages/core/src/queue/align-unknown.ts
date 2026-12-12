@@ -188,7 +188,8 @@ export function alignUnknownIntoDominant(
       (row) => row.total_tokens > 0 || row.conversation_count > 0,
     );
 
-    if (!unknownHasUsage) {
+    // Ledger adjustments need the exact key of the provisional amount.
+    if (!unknownHasUsage || group[0]?.collector === 'codex-ledger') {
       out.push(...group);
       continue;
     }

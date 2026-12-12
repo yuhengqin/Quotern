@@ -198,6 +198,7 @@ async function syncSourceBuckets(
       eventsParsed: number;
       filesProcessed: number;
       fullRescan?: boolean;
+      ledgerReversals?: QueueBucket[];
       skipped?: boolean;
       error?: string;
     };
@@ -248,8 +249,9 @@ async function syncSourceBuckets(
   // Only buckets in months touched by this incremental parser can be merged.
   // Scanning every historical queue file here turns one Codex hook event into
   // a multi-gigabyte read as the append-only queue grows.
+  const affected = [...result.buckets, ...(result.ledgerReversals ?? [])];
   const touchedMonths = Array.from(
-    new Set(result.buckets.map((bucket) => monthFromHourStart(bucket.hour_start))),
+    new Set(affected.map((bucket) => monthFromHourStart(bucket.hour_start))),
   );
   const existing = await loadBucketsForRange(
     dataDir,
@@ -264,6 +266,16 @@ async function syncSourceBuckets(
 
   const toAppend: QueueBucket[] = [];
   const working = new Map(existingMap);
+  for (const reversal of result.ledgerReversals ?? []) {
+    const key = bucketKey(reversal);
+    const old = working.get(key);
+    if (!old || old.input_tokens < reversal.input_tokens || old.total_tokens < reversal.total_tokens) {
+      throw new Error('Codex ledger correction has no matching provisional bucket');
+    }
+    working.set(key, { ...old, input_tokens: old.input_tokens - reversal.input_tokens,
+      total_tokens: old.total_tokens - reversal.total_tokens,
+      conversation_count: Math.max(0, old.conversation_count - reversal.conversation_count) });
+  }
   for (const delta of result.buckets) {
     const key = bucketKey(delta);
     const prev = working.get(key);
@@ -271,7 +283,7 @@ async function syncSourceBuckets(
       snapshot || Boolean(delta.collector && options?.snapshotCollectors?.has(delta.collector));
     working.set(key, replaceBucket ? delta : prev ? mergeBuckets(prev, delta) : delta);
   }
-  const touched = new Set(result.buckets.map((bucket) => unknownAlignGroupKey(bucket)));
+  const touched = new Set(affected.map((bucket) => unknownAlignGroupKey(bucket)));
   const everyCodeUnknownGroups = new Set<string>();
   if (source === 'codex') {
     for (const row of working.values()) {

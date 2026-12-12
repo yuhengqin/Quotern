@@ -100,6 +100,7 @@ export interface CodexFileCursor {
   inode: number;
   offset: number;
   tokenCountSeen?: number;
+  inheritedRecords?: number;
   /** Rolling digest of the first `tokenCountSeen` token_count rows to verify full-rescan prefix identity. */
   countedHash?: string;
   prevTotal?: Record<
@@ -164,6 +165,7 @@ export interface CursorsFile {
     ledgerTotals?: Record<string, { tokens: number }>;
     /** Actual ledger readings, separate from the combined reported watermark. */
     ledgerReadings?: Record<string, number>;
+    ledgerGaps?: Record<string, import('./parsers/codex-ledger.js').LedgerGap[]>;
     /** mtimeMs of each `state_*.sqlite` last read. */
     dbMtimes?: Record<string, number>;
   };

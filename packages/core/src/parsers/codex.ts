@@ -1,3 +1,4 @@
+import { inheritedPrefix, replayKey } from './codex-replay.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
 import { serviceTierFromEvent, type RequestPricingFact } from '../pricing/request-pricing.js';
@@ -31,7 +32,7 @@ import {
 import {
   applyCodexLedger,
   codexLedgerDbPaths,
-  type CodexRolloutScan,
+  type CodexRolloutScan, type LedgerGap,
 } from './codex-ledger.js';
 
 interface SessionMeta {
@@ -227,6 +228,7 @@ function findMovedCodexCursor(
 }
 
 export interface ParseCodexResult {
+  ledgerReversals?: QueueBucket[];
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
@@ -254,6 +256,8 @@ export async function parseCodexIncremental(
   const seenHashes = new Set(codexCursor.seenHashes ?? []);
   const compactions = codexCursor.compactions ?? emptyCompactionState();
   const bucketState: BucketAccumulator = new Map();
+  const ledgerReversals: QueueBucket[] = [];
+  const gaps: Record<string, LedgerGap[]> = codexCursor.ledgerGaps ?? {};
   // Basenames already counted before this round. A file scanned now is not
   // "already counted" — that would seed away a same-round ledger tail.
   const priorRolloutNames = new Set(Object.keys(codexCursor.files).map((p) => basename(p)));
@@ -287,6 +291,22 @@ export async function parseCodexIncremental(
         forkedFrom: meta.forkedFromId,
       };
     }
+  }
+
+  const pathsBySession = new Map([...fileMeta].map(([path, m]) => [m.sessionId, path]));
+  const replayKeys = new Map<string, string[]>();
+  async function keys(path: string) {
+    const cached = replayKeys.get(path);
+    if (cached) return cached;
+    const result: string[] = [];
+    for await (const line of createCodexLineReader(path, 0)) {
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      const info = event && extractTokenCount(event)?.info;
+      if (info) result.push(replayKey(info));
+    }
+    replayKeys.set(path, result);
+    return result;
   }
 
   let eventsParsed = 0;
@@ -384,9 +404,10 @@ export async function parseCodexIncremental(
     };
     rolloutScans.set(basename(logicalPath), scan);
 
-    const replayTokenCountToSkip = meta.forkedFromId
-      ? (codexCursor.sessionIndex[meta.forkedFromId]?.tokenCount ?? 0)
-      : 0;
+    const parentPath = meta.forkedFromId && pathsBySession.get(meta.forkedFromId);
+    const fixedPrefix = startOffset || alreadyCountedRecords ? prev?.inheritedRecords : undefined;
+    const replayTokenCountToSkip = fixedPrefix ?? (parentPath
+      ? inheritedPrefix(await keys(filePath), await keys(parentPath)) : 0);
 
     let lastUsageSnapshot =
       startOffset > 0 ? prev?.lastUsageSnapshot : undefined;
@@ -625,7 +646,28 @@ export async function parseCodexIncremental(
         delta,
         delta.token_quality === 'ledger' ? 'codex-ledger' : undefined,
       );
-      scan.emitted += delta.total_tokens;
+      // Replace provisional amounts in their original buckets. A later request
+      // without cumulative evidence cannot be assumed to explain an older gap.
+      let net = delta.total_tokens;
+      const credits = sessionUuid && Object.hasOwn(gaps, sessionUuid) ? gaps[sessionUuid] : undefined;
+      if (credits && sessionUuid && !pending) {
+        for (const { row, timestampMs, threadId } of credits) {
+          const ceiling = codexCursor.ledgerTotals?.[threadId]?.tokens ?? 0;
+          const overlap = cumulative > 0 ? Math.max(0, ceiling - cumulative + net)
+            : Date.parse(ts) <= timestampMs ? net : 0;
+          const amount = Math.min(net, overlap, row.total_tokens);
+          if (!amount) continue;
+          row.input_tokens -= amount;
+          row.total_tokens -= amount;
+          ledgerReversals.push({ ...row, input_tokens: amount, total_tokens: amount,
+            conversation_count: row.total_tokens ? 0 : row.conversation_count });
+          net -= amount;
+          scan.observed -= amount;
+        }
+        gaps[sessionUuid] = credits.filter(item => item.row.total_tokens > 0);
+        if (!gaps[sessionUuid]!.length) delete gaps[sessionUuid];
+      }
+      scan.emitted += net;
       eventsParsed += 1;
     }
 
@@ -664,6 +706,7 @@ export async function parseCodexIncremental(
       inode,
       offset: reader.nextOffset,
       tokenCountSeen,
+      ...(meta.forkedFromId && replayTokenCountToSkip < tokenCountSeen ? { inheritedRecords: replayTokenCountToSkip } : {}),
       ...(hasValidCountedHash && countedHash ? { countedHash } : {}),
       lastUsageSnapshot,
       prevTotal: prevTotalSave,
@@ -688,7 +731,14 @@ export async function parseCodexIncremental(
       dbMtimes: codexCursor.dbMtimes,
       ledgerTotals: codexCursor.ledgerTotals,
       ledgerReadings: codexCursor.ledgerReadings,
-      onGap: (sessionId, gap) => allocateLedgerCoverage(compactions, sessionId, gap),
+      onReset: id => { delete gaps[id]; },
+      onGap: (sessionId, gap, record) => {
+        const remaining = allocateLedgerCoverage(compactions, sessionId, gap);
+        if (!remaining) return;
+        record.row.total_tokens = record.row.input_tokens = remaining;
+        if (!Object.hasOwn(gaps, sessionId)) Object.defineProperty(gaps, sessionId, { value: [], enumerable: true, writable: true, configurable: true });
+        gaps[sessionId]!.push(record);
+      },
       priorRolloutNames,
       scans: rolloutScans,
       sinceMs,
@@ -699,9 +749,10 @@ export async function parseCodexIncremental(
   }
 
   const buckets = bucketsFromState(bucketState, 'codex');
+  if (Object.keys(gaps).length) codexCursor.ledgerGaps = gaps;
   originalCursors.codex = codexCursor;
   return {
-    result: { buckets, eventsParsed, filesProcessed },
+    result: { buckets, eventsParsed, filesProcessed, ...(ledgerReversals.length ? { ledgerReversals } : {}) },
     cursors: originalCursors,
   };
 }

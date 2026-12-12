@@ -102,7 +102,9 @@ input_tokens + output_tokens + cached_input_tokens
 
 趋势图使用 API 提供的权威总量，拆分未覆盖的部分保留为 `otherTokens`。小时 API 的输入是未缓存输入：输入 10、缓存读 12,000、输出 8 时，图表仍应显示输入 10，总量 12,018。
 
-主面板和托盘复用 [dashboard-trend.ts](../packages/core/src/dashboard-trend.ts) 的投影；修改日期范围、来源筛选或趋势比较时，还要核对两份 `usage-filter.ts` 和 `dashboard-data.ts`。
+主面板和托盘复用 [dashboard-trend.ts](../packages/core/src/dashboard-trend.ts) 和[来源筛选](../packages/dashboard/src/lib/usage-filter.ts)。浏览器和 Desktop 通过各自的 `dashboard-data.ts` 调用[同一套范围和单日计算](../packages/dashboard/src/lib/dashboard-projection.ts)，一次计算使用同一时钟，宿主分别传入演示时间或系统时间。修改范围、小时、热力图或比较趋势时要检查两端的实际入口。
+
+日汇总、项目和来源明细保留原始费用精度，零费用明细不分摊其他模型的费用。旧日快照仅有 Token 权重时才按权重估算分项金额，整分金额保留原有余数分配，不足整分的金额按比例保留精度。旧格式只有总 Token 时，两端保留各自的输入和缓存比例估算，这些分项不能作为请求计量证据。
 
 证据：[趋势测试](../packages/core/test/dashboard-trend.test.ts)、[Dashboard 数据测试](../packages/dashboard/src/lib/dashboard-data.test.ts)、[来源筛选测试](../packages/dashboard/src/lib/usage-filter.test.ts)。
 

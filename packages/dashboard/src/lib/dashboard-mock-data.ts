@@ -3,18 +3,19 @@ import type {
   DashboardDataWithTrends,
   DashboardDistributionRow,
   DashboardMetricChanges,
-  DashboardProjectUsageRow,
   DashboardToolUsageInput,
   DashboardToolUsageRow,
   DashboardUsageSummary,
 } from './dashboard-model.ts';
 import { chartColor } from './chart-data.ts';
 import { DASHBOARD_WEEKDAYS, DASHBOARD_HOURS, weekdayForDate, type DashboardHourlyUsageRow } from './dashboard-hourly.ts';
-import { normalizeProjectName } from 'quotern-core/project-label';
+import { buildProjectModelUsage } from './dashboard-breakdown.ts';
 import { HEATMAP_LOOKBACK_DAYS } from 'quotern-core/dashboard-range';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { mergeCompleteLocalMetrics, mergeRequestCount, mergeKnownRequestCount } from './local-metric-details.ts';
 import type { DailyUsageRow, ModelBreakdownRow } from 'quotern-core';
+
+export { buildProjectModelUsage };
 
 /** Recent calendar dates ending today (UTC), used by the 7-day sample week. */
 function buildRecentSampleDates(count: number): string[] {
@@ -389,88 +390,6 @@ export function buildToolModelUsage(
         pct: percentage(values.tokens, tool.tokens),
       })),
   }));
-}
-
-export function buildProjectModelUsage(
-  rows: Array<{
-    project: string;
-    tokens: number;
-    costUsd: number;
-    pct?: number;
-    models?: Array<{
-      model: string;
-      source: string;
-      tokens: number;
-      costUsd: number;
-      pct?: number;
-    }>;
-  }>,
-  totalTokens = 0,
-): DashboardProjectUsageRow[] {
-  const byProject = new Map<
-    string,
-    {
-      project: string;
-      tokens: number;
-      costUsd: number;
-      models: Map<
-        string,
-        { model: string; source: string; tokens: number; costUsd: number }
-      >;
-    }
-  >();
-
-  for (const row of rows) {
-    if (row.tokens <= 0) continue;
-    const project = normalizeProjectName(row.project);
-    const current = byProject.get(project) ?? {
-      project,
-      tokens: 0,
-      costUsd: 0,
-      models: new Map(),
-    };
-    current.tokens += row.tokens;
-    current.costUsd += row.costUsd;
-    for (const model of row.models ?? []) {
-      if (model.tokens <= 0) continue;
-      const pairKey = `${model.source}\0${model.model}`;
-      const existing = current.models.get(pairKey) ?? {
-        model: model.model,
-        source: model.source,
-        tokens: 0,
-        costUsd: 0,
-      };
-      existing.tokens += model.tokens;
-      existing.costUsd += model.costUsd;
-      current.models.set(pairKey, existing);
-    }
-    byProject.set(project, current);
-  }
-
-  const merged = Array.from(byProject.values());
-  const tokenTotal =
-    totalTokens > 0
-      ? totalTokens
-      : merged.reduce((sum, row) => sum + row.tokens, 0);
-
-  return merged
-    .map((row) => ({
-      project: row.project,
-      label: row.project === 'unknown' ? '未知项目' : row.project,
-      tokens: row.tokens,
-      costUsd: row.costUsd,
-      pct: percentage(row.tokens, tokenTotal),
-      models: [...row.models.values()]
-        .map((model) => ({
-          model: model.model,
-          source: model.source,
-          tokens: model.tokens,
-          costUsd: model.costUsd,
-          pct: percentage(model.tokens, row.tokens),
-        }))
-        .sort((a, b) => b.tokens - a.tokens),
-    }))
-    .sort((a, b) => b.tokens - a.tokens);
 }
 
 function pickProfile(dayIndex: number, hour: number) {

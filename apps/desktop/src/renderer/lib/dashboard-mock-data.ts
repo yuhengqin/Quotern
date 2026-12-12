@@ -2,13 +2,13 @@ import type {
   DashboardDailyUsageRow,
   DashboardData,
   DashboardMetricChanges,
-  DashboardProjectUsageRow,
   DashboardToolUsageInput,
   DashboardToolUsageRow,
 } from '../../../../../packages/dashboard/src/lib/dashboard-model.ts';
-import { normalizeProjectName } from 'quotern-core/project-label';
 import type { LocalUsageMetrics } from 'quotern-core/local-metrics';
 import { mergeCompleteLocalMetrics } from '../../../../../packages/dashboard/src/lib/local-metric-details.ts';
+
+export { buildProjectModelUsage } from '../../../../../packages/dashboard/src/lib/dashboard-breakdown.ts';
 
 /** Empty state used while server data is loading or unavailable. */
 export const emptyDashboardData: DashboardData = {
@@ -58,88 +58,6 @@ export function buildToolModelUsage(rows: DashboardToolUsageInput[], totalTokens
     source, tokens: tool.tokens, costUsd: tool.costUsd, pct: totalTokens > 0 ? (tool.tokens / totalTokens) * 100 : 0,
     models: [...tool.models.entries()].map(([model, usage]) => ({ model, localMetrics: mergeCompleteLocalMetrics(usage.metricParts), tokens: usage.tokens, costUsd: usage.costUsd, pct: tool.tokens > 0 ? (usage.tokens / tool.tokens) * 100 : 0 })),
   })).sort((a, b) => b.tokens - a.tokens);
-}
-
-export function buildProjectModelUsage(
-  rows: Array<{
-    project: string;
-    tokens: number;
-    costUsd: number;
-    pct?: number;
-    models?: Array<{
-      model: string;
-      source: string;
-      tokens: number;
-      costUsd: number;
-      pct?: number;
-    }>;
-  }>,
-  totalTokens = 0,
-): DashboardProjectUsageRow[] {
-  const byProject = new Map<
-    string,
-    {
-      project: string;
-      tokens: number;
-      costUsd: number;
-      models: Map<
-        string,
-        { model: string; source: string; tokens: number; costUsd: number }
-      >;
-    }
-  >();
-
-  for (const row of rows) {
-    if (row.tokens <= 0) continue;
-    const project = normalizeProjectName(row.project);
-    const current = byProject.get(project) ?? {
-      project,
-      tokens: 0,
-      costUsd: 0,
-      models: new Map(),
-    };
-    current.tokens += row.tokens;
-    current.costUsd += row.costUsd;
-    for (const model of row.models ?? []) {
-      if (model.tokens <= 0) continue;
-      const pairKey = `${model.source}\0${model.model}`;
-      const existing = current.models.get(pairKey) ?? {
-        model: model.model,
-        source: model.source,
-        tokens: 0,
-        costUsd: 0,
-      };
-      existing.tokens += model.tokens;
-      existing.costUsd += model.costUsd;
-      current.models.set(pairKey, existing);
-    }
-    byProject.set(project, current);
-  }
-
-  const merged = Array.from(byProject.values());
-  const tokenTotal =
-    totalTokens > 0
-      ? totalTokens
-      : merged.reduce((sum, row) => sum + row.tokens, 0);
-
-  return merged
-    .map((row) => ({
-      project: row.project,
-      label: row.project === 'unknown' ? '未知项目' : row.project,
-      tokens: row.tokens,
-      costUsd: row.costUsd,
-      pct: tokenTotal > 0 ? (row.tokens / tokenTotal) * 100 : 0,
-      models: [...row.models.values()]
-        .map((model) => ({
-          model: model.model,
-          source: model.source,
-          tokens: model.tokens,
-          costUsd: model.costUsd,
-          pct: row.tokens > 0 ? (model.tokens / row.tokens) * 100 : 0,
-        }))
-        .sort((a, b) => b.tokens - a.tokens),
-    }))
-    .sort((a, b) => b.tokens - a.tokens);
 }
 
 export function buildMetricChanges(rows: DashboardDailyUsageRow[]): DashboardMetricChanges {

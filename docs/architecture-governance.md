@@ -51,7 +51,7 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 同步失败、退避与日志 | Core `sync/poll-backoff.ts`、`debug-log.ts`，Desktop `main/local-runtime.ts` | 采集错误按来源呈现，进程退出和读请求超时分别由其生命周期所有者处理 |
 | 窗口、托盘、快捷键和更新 | Desktop `src-tauri/src/`；preload 提供窗口内桥接 | 原生窗口与系统操作验证见[运行说明](runtime-notes.md)，合成 renderer 测试仅覆盖其装配的传输 |
 | 界面布局、交互与偏好 | Dashboard 与 Desktop renderer；现有共享组件见[UI 清单](ui-guidelines.md) | HTTP、演示时钟、桌面桥接和宿主窗口各有独立入口。语言资源由 `packages/i18n` 提供 |
-| Dashboard 视图数据与单日明细 | [视图模型](../packages/dashboard/src/lib/dashboard-model.ts)定义两端的公共字段及网页比较趋势；[明细投影](../packages/dashboard/src/lib/dashboard-breakdown.ts)从 Core 的统计结果构造范围汇总、项目与模型分布 | 网页、Desktop 主窗口与分享均从同一模型取数。比较日期和演示时钟由宿主提供 |
+| Dashboard 视图数据与单日明细 | [视图模型](../packages/dashboard/src/lib/dashboard-model.ts)定义公共字段。[范围与单日计算](../packages/dashboard/src/lib/dashboard-projection.ts)复用日汇总、小时和热力图数据。[明细计算](../packages/dashboard/src/lib/dashboard-breakdown.ts)合并项目、模型与来源 | 网页、Desktop 主窗口与分享均从同一模型取数。两端保留各自的时钟、空数据处理、旧格式估算和趋势算法。[双端对照测试](../apps/desktop/scripts/dashboard-projection.test.mjs)直接调用两个宿主的入口 |
 | Desktop 跨窗口偏好 | [sidecar preferences](../apps/desktop/src/sidecar/preferences.ts) 串行写入 `desktop-prefs.json`；[外观存储](../apps/desktop/src/main/appearance-store.ts)负责 `appearance.json` | 保存后同步语言、明暗、范围和外观给相关窗口。网页按 origin 保存偏好，演示再按快照隔离 |
 | 环境变量、开发实例与发布 | Core `paths.ts`；`scripts/dev-instance.mjs`；包清单、Vite 配置、根脚本和 CI | 各 worktree 隔离数据与端口；发行版依赖平台构建、升级与包验收，参见[发布规范](../RELEASE.md) |
 

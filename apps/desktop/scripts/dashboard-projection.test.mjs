@@ -83,3 +83,21 @@ test('both hosts select the exact rolling window and retain their own empty and 
     assert.equal(empty.summary.totalTokens, 0);
   }
 });
+
+test('only the browser applies the read-only demo clock to day and hour boundaries', t => {
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const referenceTime = '2026-10-17T02:00:00Z';
+  const textContent = JSON.stringify({ schemaVersion: 1, readOnly: true, referenceTime, exportedAt: referenceTime });
+  const previous = globalThis.document;
+  globalThis.document = { getElementById: id => id === 'quotern-demo' ? { textContent } : null };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const web = browser.buildDashboardDataFromDataset(dataset, 1);
+  const local = desktop.buildDashboardDataFromDataset(dataset, 1);
+  assert.equal(web.rangeDailyUsage[0].date, range.start);
+  assert.equal(web.todayHourlyUsage.length, 11);
+  assert.equal(local.rangeDailyUsage[0].date, range.end);
+  assert.equal(local.todayHourlyUsage.length, 15);
+});

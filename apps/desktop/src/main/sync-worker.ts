@@ -64,6 +64,8 @@ let runSyncFn: ((reason: string, source?: string) => Promise<SyncResult[]>) | nu
 let config: TudConfig | null = null;
 let dataDir = '';
 let activeRequest: { id: number; reason: string; source?: string } | null = null;
+let stopping = false;
+let pending = 0;
 
 function reportFailure(phase: string, error: unknown): void {
   const details = error as { name?: string; code?: string; stack?: string };
@@ -76,14 +78,28 @@ function reportFailure(phase: string, error: unknown): void {
 process.on('uncaughtExceptionMonitor', error => reportFailure('uncaughtException', error));
 
 function post(msg: SyncWorkerResponse): void {
-  process.send!(msg);
+  if (!stopping) process.send!(msg);
 }
 
 process.on('disconnect', () => process.exit(0));
 process.on('message', (message) => {
-  void handle(message as SyncWorkerRequest).catch(error => {
+  if (stopping) return;
+  const request = message as SyncWorkerRequest;
+  if (request.type === 'stop') {
+    stopping = true;
+    if (!pending) process.exit(0);
+    // Allow short transactions to commit. For a long request, run the
+    // lockfile exit handlers before the host's hard shutdown deadline.
+    setTimeout(() => process.exit(0), 2_000);
+    return;
+  }
+  pending++;
+  void handle(request).catch(error => {
     reportFailure('message-handler', error);
     process.exit(1);
+  }).finally(() => {
+    pending--;
+    if (stopping && !pending) process.exit(0);
   });
 });
 
@@ -120,11 +136,6 @@ async function handle(msg: SyncWorkerRequest): Promise<void> {
     // Without this the worker keeps serving its cached offsets, reports "no new
     // events" and the widened window never backfills.
     if (dataDir) resetCursorsCache(dataDir);
-    return;
-  }
-
-  if (msg.type === 'stop') {
-    runSyncFn = null;
     return;
   }
 

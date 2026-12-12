@@ -41,6 +41,12 @@ db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', 
 db.close();
 const cursorRow = [new Date().toISOString(), 'claude-4-sonnet', 1200, 1000, 500, 800, 2500, 0.05].join(',');
 let pricingRequests = 0;
+let heldExport;
+function serveExport(response) {
+  response.writeHead(200, { 'Content-Type': 'text/csv' }).end(
+    'Date,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n' + cursorRow + '\n',
+  );
+}
 const cursorEndpoint = createServer((request, response) => {
   if (request.url === '/fixture-prices.json') {
     pricingRequests++;
@@ -51,9 +57,8 @@ const cursorEndpoint = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(200, { 'Content-Type': 'text/csv' }).end(
-    'Date,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens,Cost\n' + cursorRow + '\n',
-  );
+  if (heldExport) heldExport.resolve(response);
+  else serveExport(response);
 });
 cursorEndpoint.listen(0, '127.0.0.1');
 await once(cursorEndpoint, 'listening');
@@ -178,12 +183,31 @@ try {
   }
   assert.equal(latestHeartbeat.pid, child.pid);
   assert.ok(latestHeartbeat.at > initialHeartbeat.at, 'the background watchdog must renew the heartbeat');
+  // Close during a real data transaction. A forced Windows termination leaves
+  // this lock behind even if both the owner file and heartbeat were removed.
+  heldExport = Promise.withResolvers();
+  const syncing = send('tud:api-request', '/functions/tud-trigger-sync', {
+    method: 'POST', body: JSON.stringify({ source: 'cursor' }),
+  });
+  const response = await Promise.race([heldExport.promise, syncing.then(() => {
+    throw Error('Expected a Cursor export during shutdown');
+  })]);
+  const transaction = join(data, '.data-transaction.lock');
+  await access(transaction);
+  const syncLog = join(data, 'logs', 'sync.log');
+  const previous = (await readFile(syncLog, 'utf8')).length;
   child.stdin.end();
+  await wait(100);
+  serveExport(response);
   const [exitCode]=await ended;
   assert.equal(exitCode,0);
+  await assert.rejects(access(transaction), { code: 'ENOENT' });
+  const completed = (await readFile(syncLog, 'utf8')).slice(previous).split('\n').filter(Boolean).map(line => JSON.parse(line));
+  assert.ok(completed.some(row => row.event === 'signal_sync_done' && row.reason === 'manual' && row.source === 'cursor'),
+    'a short in-flight sync must finish during normal shutdown');
   await assert.rejects(access(join(data,'tud.pid')), {code:'ENOENT'});
   await assert.rejects(access(join(data, 'tud.heartbeat')), {code:'ENOENT'});
-  console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, repeated wake events, heartbeat and clean shutdown passed.');
+  console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, repeated wake events, heartbeat and shutdown during sync passed.');
 } catch (error) {
   console.error(diagnostics);
   const files = await readdir(data).catch(error => [error.code]);

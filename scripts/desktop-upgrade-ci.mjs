@@ -77,7 +77,9 @@ async function windows(work, oldSetup) {
   await writeFile(join(profile, 'quota/preferences.json'), JSON.stringify({ channels }));
   const prefs = join(profile, 'desktop-prefs.json');
   await writeFile(prefs, JSON.stringify({ localePreference: 'ja', openAtLogin: false }));
-  const dataFiles = ['tud.pid', 'tud.heartbeat'].map(name => join(data, name));
+  const ownerFile = join(data, 'tud.pid'), heartbeatFile = join(data, 'tud.heartbeat');
+  const locks = ['.data-transaction.lock', '.runtime-owner.lock', 'config.json.lock'];
+  const remainingLocks = () => locks.filter(name => existsSync(join(data, name)));
 
   async function readUsage(executable, stage, expected) {
     const webview = join(work, stage, 'webview');
@@ -88,6 +90,7 @@ async function windows(work, oldSetup) {
     // runner requires a lower integrity level for its WebView2 environment.
     const direct = process.arch === 'x64';
     const launcher = direct ? executable : join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
+    const started = Date.now();
     const probe = await launchProbe(launcher, join(work, stage), {
       webview2: true, args: direct ? [] : [executable],
       prepare(env) {
@@ -121,13 +124,15 @@ async function windows(work, oldSetup) {
         await wait(250);
       } while (Date.now() < deadline);
       assert.deepEqual(actual, [expected, expected], stage);
-      assert.equal((await readJson(dataFiles[0])).kind, 'desktop');
-      assert.equal((await readJson(dataFiles[1])).pid, (await readJson(dataFiles[0])).pid);
+      const owner = await readJson(ownerFile), heartbeat = await readJson(heartbeatFile);
+      assert.equal(owner.kind, 'desktop');
+      assert.equal(heartbeat.pid, owner.pid);
+      assert.ok(heartbeat.at >= started, stage + ' 未写入本次启动的心跳');
     } catch (error) {
       console.error(JSON.stringify({ stage, webviewStarted: existsSync(join(webview, 'EBWebView')),
         portFile: existsSync(join(webview, 'EBWebView', 'DevToolsActivePort')),
-        configured: existsSync(join(data, 'config.json')), synced: existsSync(join(data, 'sync.done')),
-        owner: existsSync(dataFiles[0]), heartbeat: existsSync(dataFiles[1]) }));
+        configured: existsSync(join(data, 'config.json')), syncFile: existsSync(join(data, 'sync.done')),
+        owner: existsSync(ownerFile), heartbeat: existsSync(heartbeatFile), locks: remainingLocks() }));
       // Print error locations and numeric codes only. Never log page content or command lines.
       if (existsSync(browserLog)) {
         const log = await readFile(browserLog, 'utf8').catch(e => {
@@ -162,7 +167,8 @@ async function windows(work, oldSetup) {
       await probe.close();
     }
     assert.equal(probe.child.exitCode, 0, stage + ' 退出失败');
-    assert.ok(dataFiles.every(path => !existsSync(path)), stage + ' 有采集状态残留');
+    assert.ok(!existsSync(ownerFile) && !existsSync(heartbeatFile), stage + ' 有采集状态残留');
+    assert.deepEqual(remainingLocks(), [], stage + ' 退出后仍占用数据目录');
     assert.equal((await readJson(prefs)).localePreference, 'ja');
     console.log(JSON.stringify({ stage, tokens: expected, cleanExit: true }));
   }

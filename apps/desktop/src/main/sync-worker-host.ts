@@ -6,6 +6,7 @@ import type { SyncWorkerRequest, SyncWorkerResponse } from './sync-worker-protoc
 
 const START_TIMEOUT_MS = 15_000;
 const SYNC_TIMEOUT_MS = 10 * 60_000;
+const STOP_GRACE_MS = 3_000;
 const EXIT_TIMEOUT_MS = 5_000;
 type Waiter = { resolve: (results: SyncResult[]) => void; reject: (err: Error) => void };
 interface WorkerInstance {
@@ -48,22 +49,31 @@ async function waitForExit(instance: WorkerInstance): Promise<void> {
     })]);
   } finally { clearTimeout(timer); }
 }
-function terminate(instance: WorkerInstance, error: Error): Promise<void> {
+function terminate(instance: WorkerInstance, error: Error, graceful = false): Promise<void> {
   if (instance.terminating) return instance.terminating;
   instance.expectedExit = true;
   instance.ready = false;
   instance.terminalError = error;
   instance.rejectReady?.(error);
-  if (!instance.exited) {
-    if (!instance.disconnected) {
-      try { instance.process.send({ type: 'stop' } satisfies SyncWorkerRequest, () => {}); } catch { /* may already be gone */ }
-    }
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  const forceExit = () => {
+    clearTimeout(fallback);
+    if (instance.exited) return;
     try { instance.process.kill(); } catch { /* exit confirmation below remains required */ }
-  }
+  };
   instance.terminating = waitForExit(instance).catch(err => {
     rejectAll(instance, err instanceof Error ? err : new Error(String(err)));
     throw err;
-  });
+  }).finally(() => clearTimeout(fallback));
+  // On Windows kill() bypasses lockfile exit handlers. Let a healthy worker
+  // drain first, but retain the original exit deadline for a hung writer.
+  if (graceful && !instance.exited && !instance.disconnected) {
+    fallback = setTimeout(forceExit, STOP_GRACE_MS);
+    try { instance.process.send({ type: 'stop' } satisfies SyncWorkerRequest, err => { if (err) forceExit(); }); }
+    catch { forceExit(); }
+  } else {
+    forceExit();
+  }
   return instance.terminating;
 }
 
@@ -192,7 +202,7 @@ export async function stopSyncWorker(): Promise<void> {
   cancelRestart();
   const active = child;
   starting = null;
-  if (active) await terminate(active, new Error('sync worker stopped'));
+  if (active) await terminate(active, new Error('sync worker stopped'), true);
 }
 
 export async function runSyncViaWorker(reason: string, source?: string): Promise<SyncResult[]> {

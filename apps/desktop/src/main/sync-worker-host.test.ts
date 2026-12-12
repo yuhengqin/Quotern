@@ -11,6 +11,7 @@ class Child extends EventEmitter {
   stderr = new EventEmitter();
   messages: Array<{ type: string; id?: number }> = [];
   killed = false;
+  ignoreStop = false;
   failSend = false;
   failSendAsync = false;
   send(message: { type: string; id?: number }, callback: (error: Error | null) => void) {
@@ -19,6 +20,7 @@ class Child extends EventEmitter {
     this.messages.push(message);
     this.emit('sent', message);
     queueMicrotask(() => callback(null));
+    if (message.type === 'stop' && !this.ignoreStop) queueMicrotask(() => this.emit('exit', 0));
     return true;
   }
   kill() { this.killed = true; queueMicrotask(() => this.emit('exit', 0)); return true; }
@@ -105,6 +107,58 @@ test('stop during initialization prevents late ready or automatic restart', asyn
   children[0].ready();
   assert.equal(await start, false);
   assert.equal(host.isSyncWorkerRunning(), false);
+});
+
+test('normal shutdown lets a busy writer release its transaction before reporting stop', async t => {
+  const { host, children } = loadHost(t);
+  const started = host.startSyncWorker('data');
+  const writer = children[0];
+  writer.ready();
+  await started;
+  writer.ignoreStop = true;
+  let settled = false;
+  const pending = host.runSyncViaWorker('startup').catch(error => { settled = true; return error; });
+  const id = writer.messages.at(-1)!.id;
+  const stopped = host.stopSyncWorker();
+  try {
+    assert.equal(writer.messages.at(-1)!.type, 'stop');
+    assert.equal(writer.killed, false);
+    assert.equal(host.isSyncWorkerRunning(), false);
+    writer.emit('message', { type: 'syncDone', id, results: [] });
+    await Promise.resolve();
+    assert.equal(settled, false);
+  } finally {
+    writer.emit('exit', 0);
+    await stopped;
+  }
+  assert.match((await pending).message, /stopped/);
+  assert.equal(writer.killed, false);
+});
+
+test('shutdown still terminates a writer that ignores the stop request within the exit deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { host, children } = loadHost(t);
+  const started = host.startSyncWorker('data');
+  const writer = children[0];
+  writer.ready();
+  await started;
+  writer.ignoreStop = true;
+  const stopped = host.stopSyncWorker();
+  assert.equal(writer.killed, false);
+  t.mock.timers.tick(4_999);
+  await stopped;
+  assert.equal(writer.killed, true);
+});
+
+test('failed stop delivery terminates the writer without waiting for a reply', async t => {
+  const { host, children } = loadHost(t);
+  const started = host.startSyncWorker('data');
+  const writer = children[0];
+  writer.ready();
+  await started;
+  writer.failSendAsync = true;
+  await host.stopSyncWorker();
+  assert.equal(writer.killed, true);
 });
 
 test('a failed send rejects immediately without retaining a pending request', async (t) => {

@@ -52,6 +52,22 @@ export async function readProcessIdentity(pid: number, fresh = false): Promise<P
   return operation;
 }
 
+/** Read the exact start time without a WMI query on a Windows owner claim. */
+export async function readCurrentProcessStart(): Promise<string | null> {
+  if (selfStartedAt) return selfStartedAt;
+  if (process.platform === 'win32') {
+    // Win32_Process.CreationDate has microsecond precision. Keep the same
+    // stamp so old CLI/Desktop versions can still verify and transfer ownership.
+    const script = `$start = [Diagnostics.Process]::GetProcessById(${process.pid}).StartTime.ToUniversalTime(); $start.AddTicks(-($start.Ticks % 10)).ToString('o')`;
+    const stamp = clean(await output('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 5000));
+    if (stamp && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}0Z$/.test(stamp)) {
+      selfStartedAt = stamp;
+      return stamp;
+    }
+  }
+  return (await readProcessIdentity(process.pid)).startedAt;
+}
+
 /** The running process cannot reuse its own PID during its lifetime. */
 export function isCurrentProcessStart(startedAt: string | undefined): boolean {
   return Boolean(startedAt && selfStartedAt && startedAt === selfStartedAt);

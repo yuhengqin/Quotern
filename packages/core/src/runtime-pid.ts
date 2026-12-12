@@ -8,7 +8,7 @@ import { mkdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { resolveDataDir } from './paths.js';
-import { isCurrentProcessStart, readProcessIdentity, resetAsyncProcessIdentityCache } from './runtime-process-async.js';
+import { isCurrentProcessStart, readCurrentProcessStart, readProcessIdentity, resetAsyncProcessIdentityCache } from './runtime-process-async.js';
 
 /** Who holds exclusive sync/upload ownership in `tud.pid`. */
 export type RuntimeKind = 'cli' | 'desktop';
@@ -421,7 +421,9 @@ async function writeOwnerUnlocked(
   dataDir = resolveDataDir(),
 ): Promise<void> {
   await mkdir(dataDir, { recursive: true });
-  const startedAt = owner.startedAt ?? (await readProcessIdentity(owner.pid)).startedAt ?? undefined;
+  const startedAt = owner.startedAt ?? (owner.pid === process.pid
+    ? await readCurrentProcessStart()
+    : (await readProcessIdentity(owner.pid)).startedAt) ?? undefined;
   const record: RuntimeOwner = { pid: owner.pid, kind: owner.kind, ...(startedAt ? { startedAt } : {}) };
   if (owner.pid === process.pid) {
     record.instance = randomUUID();

@@ -88,6 +88,7 @@ test('claimRuntimeOwner becomes owner when no pid', async () => {
   assert.equal(parsed.pid, process.pid);
   assert.equal(parsed.kind, 'cli');
   assert.ok(parsed.startedAt);
+  if (process.platform === 'win32') assert.equal(parsed.startedAt, readProcessStart(process.pid));
   await releaseRuntimeOwner(dir, process.pid);
 });
 

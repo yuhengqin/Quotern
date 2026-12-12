@@ -4,10 +4,10 @@ import { writeFileAtomicReplacing } from '../atomic-file.js';
 import { localEvidence } from '../local-metrics.js';
 import { readTraeAccount, hasTraeGlobalStorage, TRAE_USAGE_COLLECTOR } from '../parsers/trae-account.js';
 import { fetchTraeUsage } from '../parsers/trae-usage.js';
-import { appendBuckets, loadBucketsForRange } from '../queue/index.js';
+import { commitUsageBatch, loadBucketsForRange, loadCursors } from '../queue/index.js';
 import { bucketKey } from '../queue/keys.js';
 import { localDateAndHour } from '../timezone.js';
-import type { QueueBucket } from '../types.js';
+import type { CursorsFile, QueueBucket } from '../types.js';
 import type { SyncResult } from './index.js';
 
 /** Zero previous API rows whose local date overlaps the local SQLite recovery. */
@@ -20,10 +20,11 @@ export function retractTraeApiSnapshot(
   if (coveredDates && coveredDates.size === 0) return [];
   const changed: QueueBucket[] = [];
   for (const previous of existing) {
-    if (previous.source !== 'trae' || previous.collector !== TRAE_USAGE_COLLECTOR || previous.hour_start < since) continue;
+    if (previous.source !== 'trae' || previous.collector !== TRAE_USAGE_COLLECTOR || Date.parse(previous.hour_start) < Date.parse(since)) continue;
     if (coveredDates && !coveredDates.has(localDateAndHour(previous.hour_start, timeZone).date)) continue;
+    if (previous.total_tokens === 0 && !previous.reported_cost_usd && !previous.conversation_count) continue;
     const next: QueueBucket = {
-      ...previous, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      ...previous, snapshot: { basis: 'trae-local-day' }, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
       reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, reported_cost_usd: 0, local_metrics: localEvidence(0),
     };
     if (JSON.stringify(next) !== JSON.stringify(previous)) changed.push(next);
@@ -36,9 +37,10 @@ export function replaceTraeSnapshot(existing: QueueBucket[], fresh: QueueBucket[
   const replacement = new Map(fresh.map(row => [bucketKey(row), row]));
   const changed: QueueBucket[] = [];
   for (const previous of existing) {
-    if (previous.source !== 'trae' || ![TRAE_USAGE_COLLECTOR, 'trae-ide', ''].includes(previous.collector ?? '') || previous.hour_start < since) continue;
+    if (previous.source !== 'trae' || ![TRAE_USAGE_COLLECTOR, 'trae-ide', ''].includes(previous.collector ?? '') || Date.parse(previous.hour_start) < Date.parse(since)) continue;
+    if (!replacement.has(bucketKey(previous)) && previous.total_tokens === 0 && !previous.reported_cost_usd && !previous.conversation_count) continue;
     const next = replacement.get(bucketKey(previous)) ?? {
-      ...previous, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+      ...previous, snapshot: { basis: 'trae-api' as const }, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
       reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, reported_cost_usd: 0, local_metrics: localEvidence(0),
     };
     replacement.delete(bucketKey(previous));
@@ -49,7 +51,7 @@ export function replaceTraeSnapshot(existing: QueueBucket[], fresh: QueueBucket[
 
 type TraeSyncState = { identity?: string; attemptIdentity: string; since: string; attemptedAt: number };
 
-export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0): Promise<{ ownsGlobal: boolean; relinquishedGlobal?: boolean; result: SyncResult }> {
+export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0, shared?: CursorsFile): Promise<{ ownsGlobal: boolean; relinquishedGlobal?: boolean; result: SyncResult }> {
   const result: SyncResult = { source: 'trae', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [] };
   // Kept outside parser cursors: range backfills clear cursors.json.
   const statePath = join(dataDir, 'trae-usage-state.json');
@@ -61,7 +63,10 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
   };
   const installed = hasTraeGlobalStorage();
   if (!installed && !previous) return { ownsGlobal: false, result };
-  let ownsGlobal = false;
+  // Once an API snapshot exists, a failed account switch must not fall back
+  // to local rows. Only a confirmed sign-out releases ownership.
+  let ownsGlobal = Boolean(previous?.identity);
+  let publishing = false;
   try {
     const account = await readTraeAccount();
     if (!account) {
@@ -72,7 +77,6 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
       result.error = 'Trae 国际版未登录，请打开 Trae 后登录；官网用量与数据库密钥无关。';
       return { ownsGlobal: false, ...(relinquishedGlobal ? { relinquishedGlobal: true } : {}), result };
     }
-    ownsGlobal = previous?.identity === account.identity;
     if (previous?.attemptIdentity === account.identity && previous.since === statsSince && Date.now() - previous.attemptedAt < minIntervalMs) {
       return { ownsGlobal, result: { ...result, skipped: true } };
     }
@@ -81,10 +85,15 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
     await saveState(state);
     const fresh = await fetchTraeUsage(account, statsSince);
     if ((await readTraeAccount())?.identity !== account.identity) throw new Error('TRAE_ACCOUNT_CHANGED');
-    const existing = await loadBucketsForRange(dataDir, new Date(0).toISOString());
-    const changedAccount = previous?.identity !== undefined && previous.identity !== account.identity;
-    const changes = replaceTraeSnapshot(existing, fresh, changedAccount ? new Date(0).toISOString() : statsSince);
-    await appendBuckets(dataDir, changes);
+    for (const row of fresh) row.snapshot = { basis: 'trae-api', ...(account.accountRef ? { accountRef: account.accountRef } : {}) };
+    publishing = true;
+    const existing = await loadBucketsForRange(dataDir, statsSince);
+    const changes = replaceTraeSnapshot(existing, fresh, statsSince);
+    if (changes.length) {
+      const cursors = shared ?? await loadCursors(dataDir);
+      if (cursors.trae?.seenHashes) cursors.trae.seenHashes = cursors.trae.seenHashes.filter(hash => !hash.startsWith('trae-ide:'));
+      await commitUsageBatch(dataDir, changes, cursors);
+    }
     await saveState({ ...state, identity: account.identity });
     ownsGlobal = true;
     result.writtenBuckets = changes;
@@ -92,6 +101,7 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
     result.eventsParsed = fresh.length;
     result.filesProcessed = 1;
   } catch (error) {
+    if (publishing) throw error;
     const code = error instanceof Error ? error.message : '';
     result.error = code === 'TRAE_AUTH_EXPIRED' ? 'Trae 国际版登录已过期，请在 Trae 中重新登录。'
       : code === 'TRAE_CACHE_WRITE_UNVERIFIED' ? 'Trae 返回了尚未验证的缓存 Token 口径，已保留上次用量。'

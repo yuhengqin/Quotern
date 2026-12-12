@@ -13,7 +13,7 @@ export const TRAE_API_ORIGINS = {
   sg: 'https://api-sg-central.trae.ai',
   us: 'https://api-us-east.trae.ai',
 } as const;
-export interface TraeAccount { token: string; identity: string; origin: string; }
+export interface TraeAccount { token: string; identity: string; origin: string; accountRef?: string; }
 export const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
@@ -63,7 +63,9 @@ export function parseTraeAccount(value: unknown, edition: TraeAccountRegion = 'g
   const subject = auth.userId ?? auth.user_id ?? claims.sub ?? claims.user_id;
   // Stable across token rotations when the local login provides an account id.
   const identity = createHash('sha256').update(`${edition}:${region ?? (edition === 'mainland' ? 'cn' : 'sg')}:${(typeof subject === 'string' || typeof subject === 'number') && subject ? subject : auth.token}`).digest('hex');
-  return { token: auth.token, identity, origin: edition === 'mainland' ? TRAE_CN_API_ORIGIN : TRAE_API_ORIGINS[region === 'us' ? 'us' : 'sg'] };
+  // Opaque token fingerprints are for backoff and race detection only.
+  const known = typeof subject === 'string' ? Boolean(subject.trim()) : Number.isSafeInteger(subject) && Boolean(subject);
+  return { token: auth.token, identity, ...(known ? { accountRef: identity } : {}), origin: edition === 'mainland' ? TRAE_CN_API_ORIGIN : TRAE_API_ORIGINS[region === 'us' ? 'us' : 'sg'] };
 }
 
 export async function readTraeAccount(region: TraeAccountRegion = 'global'): Promise<TraeAccount | null> {

@@ -571,3 +571,54 @@ test('syncTrae preserves older non-overlapping API day on logout and stays idemp
   const afterRetry = await loadBucketsForRange(retryDir, since);
   assert.equal(afterRetry.reduce((s, r) => s + computeTokens(r), 0), 100);
 });
+
+test('Trae switches only the queried interval and traces partial local-day replacement', async t => {
+  const { directory, login } = await fixture(t);
+  const oldDay = { ...session('earlier'), usage_time: now / 1000 - 3 * 86400 };
+  let rows = [oldDay, session()];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ total: rows.length, user_usage_group_by_sessions: rows }));
+  await syncTraeApi(directory, since);
+  await login({ ...auth, userId: 'other-account' });
+  rows = [session()];
+  const changed = await syncTraeApi(directory, '2026-11-04T00:00:00.000Z');
+  assert.equal(changed.result.bucketsWritten, 1);
+  const values = () => loadBucketsForRange(directory, since);
+  assert.equal((await values()).reduce((sum, b) => sum + b.total_tokens, 0), 2040);
+  const { readUsageTrace } = await import('../src/usage-history.js');
+  const cfg = { deviceId: 'test', hostname: 'test-host', dataDir: directory, statsSince: since, localCollectSince: since };
+  await writeFile(join(directory, 'config.json'), JSON.stringify(cfg));
+  const trace = () => readUsageTrace(directory, { all: true }, { now: new Date(now) });
+  assert.equal((await trace()).attribution.accounts.length, 2);
+  await login(null);
+  const path = join(directory, 'partial.db'), prev = process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  t.after(() => {
+    if (prev === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_IDE = prev;
+  });
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = path;
+  const db = new DatabaseSync(path);
+  db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT)');
+  db.prepare('INSERT INTO chat_turn VALUES (?, ?, ?)').run('local', JSON.stringify({ token_usage: { prompt_tokens: 4, completion_tokens: 1 } }), new Date(now).toISOString());
+  db.close();
+  await syncTrae(directory, cfg);
+  assert.equal((await syncTrae(directory, cfg)).bucketsWritten, 0);
+  const local = await trace();
+  assert.equal(local.summary.tokens, 1025);
+  assert.equal(local.attribution.unknownAccountTokens, 5);
+  assert.ok(local.records.some(r => r.revisions.some(v => v.deltaTokens === -1020 && v.changes.includes('evidence'))));
+});
+
+test('Trae never turns opaque credentials into an account or falls back on a failed switch', async t => {
+  const { directory, login } = await fixture(t);
+  await login({ token: auth.token });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ total: 1, user_usage_group_by_sessions: [session()] }));
+  await syncTraeApi(directory, since);
+  const [row] = await loadBucketsForRange(directory, since);
+  assert.deepEqual(row?.snapshot, { basis: 'trae-api' });
+  await login(auth);
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 500 }));
+  const failed = await syncTraeApi(directory, since);
+  assert.equal(failed.ownsGlobal, true);
+  assert.ok(failed.result.error);
+  assert.deepEqual(await loadBucketsForRange(directory, since), [row]);
+});

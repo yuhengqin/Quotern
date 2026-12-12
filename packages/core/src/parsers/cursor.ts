@@ -3,6 +3,7 @@ import {
   unwrapCursorAccessToken,
 } from '../quota/readers/cursor-safe-storage.js';
 import { proxyAwareFetch } from '../quota/readers/quota-fetch-state.js';
+import { accountReference } from '../account-reference.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -126,11 +127,14 @@ function readAccessToken(dbPath: string): string | null {
   return trimmed || null;
 }
 
-function sessionCookiesFromJwt(jwt: string, baseUrl: string): string[] {
+function sessionCookiesFromJwt(jwt: string, baseUrl: string) {
   const cliAuthId = baseUrl.startsWith('https:') ? readCliAuthId(cursorCliConfigPath()) : null;
-  return collectCursorSessionUserIds(jwt, cliAuthId).map(
+  const subjects = collectCursorSessionUserIds(jwt);
+  const cookies = collectCursorSessionUserIds(jwt, cliAuthId).map(
     (userId) => `${SESSION_COOKIE}=${userId}%3A%3A${jwt}`,
   );
+  // JWT candidates precede CLI-only fallbacks, which can be stale.
+  return { cookies, subject: subjects[0], subjectCookies: cookies.slice(0, subjects.length) };
 }
 
 async function fetchUsageCsvTrying(
@@ -255,7 +259,11 @@ async function fetchUsageCsv(cookie: string, baseUrl: string): Promise<string> {
   }
 }
 
-function parseCsvLine(line: string): string[] {
+function incompleteExport(): never {
+  throw new CursorSyncSkippedError('Cursor 用量导出格式异常或不完整，已保留上次数据。请稍后重新同步。');
+}
+
+function parseCsvLine(line: string, strict: boolean): string[] {
   const fields: string[] = [];
   let current = '';
   let inQuotes = false;
@@ -285,6 +293,7 @@ function parseCsvLine(line: string): string[] {
     }
     current += ch;
   }
+  if (strict && inQuotes) incompleteExport();
   fields.push(current);
   return fields;
 }
@@ -320,10 +329,14 @@ interface CursorCsvRecord {
 }
 
 export function parseCursorCsv(csvText: string): CursorCsvRecord[] {
-  const lines = csvText.split('\n').filter((l) => l.trim().length > 0);
-  if (lines.length < 2) return [];
+  return readCursorCsv(csvText, false);
+}
 
-  const headerFields = parseCsvLine(lines[0]!).map(stripQuotes);
+function readCursorCsv(csvText: string, strict: boolean): CursorCsvRecord[] {
+  const lines = csvText.split('\n').filter((l) => l.trim().length > 0);
+  if (!lines.length) return strict ? incompleteExport() : [];
+
+  const headerFields = parseCsvLine(lines[0]!, strict).map(stripQuotes);
   const columnIndex = new Map<string, number>();
   for (let i = 0; i < headerFields.length; i++) {
     columnIndex.set(headerFields[i]!, i);
@@ -339,17 +352,24 @@ export function parseCursorCsv(csvText: string): CursorCsvRecord[] {
   const costIdx = columnIndex.get('Cost');
 
   const required = [dateIdx, modelIdx, inputWithIdx, inputWithoutIdx, cacheReadIdx, outputIdx, totalIdx];
-  if (required.some((idx) => idx === undefined)) return [];
+  if (required.some((idx) => idx === undefined)) return strict ? incompleteExport() : [];
+  if (strict && columnIndex.size !== headerFields.length) incompleteExport();
 
   const minFields = Math.max(...required.filter((x): x is number => x !== undefined)) + 1;
   const records: CursorCsvRecord[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    const fields = parseCsvLine(lines[i]!);
+    const fields = parseCsvLine(lines[i]!, strict);
+    if (strict && (fields.length !== headerFields.length || !Number.isFinite(Date.parse(fields[dateIdx!]!)) ||
+      [inputWithIdx!, inputWithoutIdx!, cacheReadIdx!, outputIdx!, totalIdx!].some(idx => {
+        const raw = fields[idx]?.trim().replaceAll(',', '');
+        return !raw || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw));
+      }))) incompleteExport();
     if (fields.length < minFields) continue;
 
     const inputWithCache = toNum(fields[inputWithIdx!]);
     const inputWithoutCache = toNum(fields[inputWithoutIdx!]);
+    if (strict && inputWithCache < inputWithoutCache) incompleteExport();
     const record: CursorCsvRecord = {
       cacheComplete:
         [inputWithIdx!, inputWithoutIdx!, cacheReadIdx!].every((idx) => {
@@ -366,6 +386,7 @@ export function parseCursorCsv(csvText: string): CursorCsvRecord[] {
       costUsd: costIdx !== undefined ? toFloat(fields[costIdx]) : 0,
     };
 
+    if (strict && record.totalTokens > 0 && !normalizeCursorRecord(record)) incompleteExport();
     if (record.totalTokens <= 0 && record.inputTokens <= 0 && record.outputTokens <= 0) continue;
     records.push(record);
   }
@@ -527,9 +548,9 @@ export async function parseCursorIncremental(
       }
       throw new CursorSyncSkippedError('无法解密 Cursor 登录信息');
     }
-    const cookies = sessionCookiesFromJwt(jwt, baseUrl);
-    if (cookies.length === 0) throw new CursorSyncSkippedError('无法解析 Cursor 会话凭证');
-    return { rawToken, cookies };
+    const session = sessionCookiesFromJwt(jwt, baseUrl);
+    if (!session.cookies.length) throw new CursorSyncSkippedError('无法解析 Cursor 会话凭证');
+    return { rawToken, ...session };
   };
 
   try {
@@ -550,12 +571,15 @@ export async function parseCursorIncremental(
     }
 
     cookieCache = { cookie: fetched.cookie, dbPath, baseUrl, cachedAt: Date.now() };
-    const records = parseCursorCsv(fetched.csv);
+    const records = readCursorCsv(fetched.csv, true);
+    const accountRef = session.subject && session.subjectCookies.includes(fetched.cookie)
+      ? accountReference('cursor', session.subject) : undefined;
     const buckets = recordsToBuckets(records, statsSince);
+    for (const row of buckets) row.snapshot = { basis: 'cursor-export', ...(accountRef ? { accountRef } : {}) };
 
-    let latestTs = cursors.cursor.lastRecordTimestamp ?? null;
+    let latestTs: string | null = null;
     for (const record of records) {
-      if (!latestTs || record.date > latestTs) latestTs = record.date;
+      if (!latestTs || Date.parse(record.date) > Date.parse(latestTs)) latestTs = record.date;
     }
 
     cursors.cursor.lastRecordTimestamp = latestTs;

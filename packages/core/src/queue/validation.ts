@@ -1,4 +1,4 @@
-import { TOKEN_FIELDS, validRequestFact } from '../pricing/request-pricing.js';
+import { isUsageRef, TOKEN_FIELDS, validRequestFact } from '../pricing/request-pricing.js';
 import { validLocalEvidence } from '../local-metrics.js';
 import { validTokenQuality } from '../token-quality.js';
 import type { QueueBucket } from '../types.js';
@@ -16,8 +16,22 @@ export function validBucketCounts(value: unknown): value is QueueBucket {
     && [row.total_tokens, row.conversation_count, row.reported_cost_usd].every(n => n === undefined || amount(n));
 }
 
+export function validSnapshot(row: QueueBucket): boolean {
+  const proof = row.snapshot;
+  if (proof === undefined) return true;
+  if (!proof || typeof proof !== 'object' || Object.keys(proof).some(key => key !== 'basis' && key !== 'accountRef')) return false;
+  if (proof.accountRef !== undefined && (!isUsageRef(proof.accountRef) ||
+    !(proof.basis === 'cursor-export' || proof.basis === 'trae-api' && row.collector === 'trae-global-api'))) return false;
+  switch (proof.basis) {
+    case 'cursor-export': return row.source === 'cursor';
+    case 'trae-api':
+    case 'trae-local-day': return row.source === 'trae' && ['trae-global-api', 'trae-ide', ''].includes(row.collector ?? '');
+    default: return false;
+  }
+}
+
 export function validStoredBucket(value: unknown): boolean {
-  return validBucketCounts(value)
+  return validBucketCounts(value) && validSnapshot(value)
     && (value.token_quality === undefined || validTokenQuality(value.token_quality))
     && (value.local_metrics === undefined || validLocalEvidence(value.local_metrics))
     && (value.pricing_requests === undefined || Array.isArray(value.pricing_requests) && value.pricing_requests.every(validRequestFact));

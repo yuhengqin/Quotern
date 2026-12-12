@@ -15,10 +15,10 @@
 
 通用路径不会仅因旧 key 未再次出现就清除它；`unknown` 模型归并仍可能撤销旧桶。专用来源另有规则：
 
-- Cursor 每轮返回快照。非空快照直接替换同 key 桶，并在本轮涉及月份、不早于快照最早时间的范围内清零已消失的旧 Cursor key。
-- Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。未检测到国际版 API 登录态时，回退读取本地 `trae-agent` SQLite。
+- Cursor 以当前账号非空导出替换同 key 桶。在本轮涉及月份内，从快照最早半小时起，消失的旧桶连同费用一起清零。空导出没有覆盖下界，保留历史。格式损坏或导出期间换号时跳过本轮。
+- Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。切号只替换本次查询范围，完整分页明确返回空集也可撤回该范围。已由 API 接管时，换号拉取失败保留原值。退出登录后，按本地 SQLite 实际提供用量的北京时间自然日撤回对应 API 桶，即便只剩部分记录也采用本地数值，总量可能下降。无本地记录的日子保留 API 数据。
 - AutoClaw / WorkBuddy 还识别 parser 的 `fullRescan` 迁移标记，分别撤销迁移后不再产出的旧项目桶或旧 `unknown` 项目桶。
-- 上述路径收到空桶结果时提前返回，不据此清空已有统计。
+- 除 Trae 国际版已完成分页的 API 快照外，空桶结果不会清空已有统计。
 
 DevEco Code（[deveco.ts](../packages/core/src/parsers/deveco.ts)）、CodeArts Agent（[codearts-agent.ts](../packages/core/src/parsers/codearts-agent.ts)）和 PI-Desktop（[pi-desktop.ts](../packages/core/src/parsers/pi-desktop.ts)）的游标推进均要求在有效差额、时间戳和半小时槽位确认后再写入，避免原地更新的消息行或缺少时间戳的消息提前消耗累计总额。
 
@@ -89,7 +89,9 @@ compaction 与账本采取保守重叠口径：账本先补出差额时，可将
 
 [usageEventsForBucket](../packages/core/src/usage-event.ts) 将一个生效桶拆成互不重叠的本地事件。每条保留来源、采集器、模型、项目、半小时起点、五类用量和证据质量。完整请求为 `request`，明确配对的独立压缩为 `compaction`，只有差量依据时为 `delta`，账本补差为 `ledger`，未覆盖量为 `aggregate`。事件数不等于请求数。费用仍由桶级规则计算，来源上报金额不会按 Token 比例虚分到单个请求。
 
-Claude、Codex 的新明细仅在日志给出会话身份时附加来源内的 SHA-256 引用，可用 `usageSessionReference(source, sessionId)` 从已知本地会话核对。Claude 流式更新冲突时保留冲突标志。Codex 仅从已读的 `creator_account_id` 生成 OpenAI 账号引用，切换会话时清空，文件尾续扫从游标恢复。这是创建者证据，不能证明扣款账号、订阅或实付金额。历史缺失、手动恢复的数值记录和仅有汇总的来源都保留未知，不按时间、模型或当前登录人猜测。导入去重仍以来源和请求摘要为准。对外发送的聚合结构不包含这些引用。
+Claude、Codex 的新明细仅在日志给出会话身份时附加来源内的 SHA-256 引用，可用 `usageSessionReference(source, sessionId)` 从已知本地会话核对。Claude 流式更新冲突时保留冲突标志。Codex 仅从已读的 `creator_account_id` 生成 OpenAI 账号引用，切换会话时清空，文件尾续扫从游标恢复。这是创建者证据，不能证明扣款账号、订阅或实付金额。历史缺失、手动恢复的数值记录和无身份依据的来源都保留未知，不按时间、模型或当前登录人猜测。导入去重仍以来源和请求摘要为准。对外发送的聚合结构不包含这些引用。
+
+Cursor 和 Trae 按当前有效快照统计，重叠部分跨账号替换，不叠加。JSONL 修订的可选 `snapshot.basis` 记录 Cursor 导出、Trae 官网或本地日替换。仅当 Cursor 成功的候选身份来自当前令牌的明确主体，或 Trae 登录信息有稳定用户 ID 时，才给新快照附加匿名 `accountRef`。仅有旧 CLI 配置、无主体凭据或本地 SQLite 时保持未知。换号且用量相同仍追加证据修订。旧行保持原样，备份、恢复、重建保留修订，可在独立目录复核旧值。见[快照回归](../packages/core/test/snapshot-history.test.ts)。
 
 [计价和追溯](../packages/core/src/pricing/request-pricing.ts) 共用校验和扣减规则。重复、损坏或超过剩余分项的请求不消耗明细，未能解释的数量保留汇总定价。校验只影响证据使用，不改桶的五项总量。异常通过事件接口返回。覆盖样例见[增量与旧数据](../packages/core/test/usage-evidence.test.ts)和[压缩与会话切换](../packages/core/test/codex-compaction.test.ts)。
 

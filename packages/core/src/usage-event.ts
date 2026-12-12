@@ -1,3 +1,4 @@
+import { validSnapshot } from './queue/validation.js';
 import { createHash } from 'node:crypto';
 import { bucketKey, toUtcHalfHourStart } from './queue/keys.js';
 import { isUsageRef, partitionRequestEvidence, TOKEN_FIELDS, type RequestEvidenceIssue, type RequestPricingFact, type TokenParts } from './pricing/request-pricing.js';
@@ -31,7 +32,7 @@ export interface UsageEvent {
 }
 
 export type UsageEventIssue = RequestEvidenceIssue
-  | { code: 'invalid_metrics' | 'invalid_quality' }
+  | { code: 'invalid_metrics' | 'invalid_quality' | 'invalid_snapshot' }
   | { code: 'total_mismatch'; stored: number; calculated: number }
   | { code: 'session_conflict' | 'timestamp_mismatch'; evidenceRef: string };
 
@@ -43,6 +44,8 @@ const amount = (row: TokenParts) => TOKEN_FIELDS.reduce((sum, key) => sum + (row
 
 export function usageEventsForBucket(row: QueueBucket): { events: UsageEvent[]; issues: UsageEventIssue[] } {
   const events: UsageEvent[] = [], issues: UsageEventIssue[] = [];
+  const snapshotValid = validSnapshot(row);
+  if (!snapshotValid) issues.push({ code: 'invalid_snapshot' });
   const quality = validTokenQuality(row.token_quality) ? row.token_quality : null;
   if (row.token_quality !== undefined && !quality) issues.push({ code: 'invalid_quality' });
   if (row.local_metrics !== undefined && !validLocalEvidence(row.local_metrics)) issues.push({ code: 'invalid_metrics' });
@@ -66,6 +69,6 @@ export function usageEventsForBucket(row: QueueBucket): { events: UsageEvent[]; 
   }
   const tokens = amount(split.remainder);
   if (tokens || !events.length) events.push({ ...common, kind: row.collector === 'codex-ledger' || row.token_quality === 'ledger' ? 'ledger' : 'aggregate',
-    evidenceRef: null, requestRef: null, sessionRef: null, accountRef: null, timestamp: null, parts: split.remainder, tokens });
+    evidenceRef: null, requestRef: null, sessionRef: null, accountRef: snapshotValid && tokens ? row.snapshot?.accountRef ?? null : null, timestamp: null, parts: split.remainder, tokens });
   return { events, issues };
 }

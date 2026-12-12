@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { bucketKey, monthFromHourStart } from './queue/keys.js';
 import { cursorStamp, listQueueMonths, NEXT_CURSORS, PENDING_BATCH, PendingUsageError, pendingCursorStaged, readPendingBatch, visitJsonlFile } from './queue/storage.js';
-import { validBucketCounts } from './queue/validation.js';
+import { validBucketCounts, validSnapshot } from './queue/validation.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, RECOVERY_FILE, recoveryFloor } from './usage-recovery.js';
 import { computeTokens, explainRowCost, getPricingFingerprint, getPricingSnapshot, projectPricingSnapshot, roundCostUsd, TOKEN_FIELDS, withPersistedPricing, type RowCostExplanation } from './pricing/index.js';
 import { mergeTokenQuality } from './token-quality.js';
@@ -25,6 +25,7 @@ export interface UsageRevision extends Location {
   tokens: number;
   deltaTokens: number;
   changes: string[];
+  snapshot?: QueueBucket['snapshot'];
 }
 interface Page { limit: number; offset: number }
 function paging({ limit = 100, offset = 0 }: UsageHistoryPage): Page {
@@ -63,7 +64,7 @@ function changedFields(a: QueueBucket, b: QueueBucket) {
   // An absent list and [] both lack evidence. Explicit null is an invalid fact.
   const { pricing_requests: oldRequests = [] } = a;
   const { pricing_requests: newRequests = [] } = b;
-  if (!isDeepStrictEqual(oldRequests, newRequests)) reasons.push('evidence');
+  if (!isDeepStrictEqual(oldRequests, newRequests) || !isDeepStrictEqual(a.snapshot, b.snapshot)) reasons.push('evidence');
   if (a.total_tokens !== b.total_tokens && !reasons.includes('tokens')) reasons.push('stored_total');
   return reasons;
 }
@@ -181,7 +182,8 @@ async function collect(dir: string, query: UsageHistoryQuery, now: Date, snapsho
       }
       const tokens = computeTokens(row), deltaTokens = tokens - (previous ? computeTokens(previous) : 0);
       const changes = previous ? changedFields(previous, row) : ['added'];
-      list.push({ ...location, kind: origin ?? (!previous ? 'initial' : changes.length ? 'replacement' : 'repeated'), tokens, deltaTokens, changes });
+      list.push({ ...location, kind: origin ?? (!previous ? 'initial' : changes.length ? 'replacement' : 'repeated'), tokens, deltaTokens, changes,
+        ...(row.snapshot && validSnapshot(row) ? { snapshot: row.snapshot } : {}) });
       last.set(key, row);
     };
     if (page.length) {

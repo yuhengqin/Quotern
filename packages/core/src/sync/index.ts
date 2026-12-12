@@ -1,4 +1,4 @@
-import { localEvidence, mergeLocalEvidence } from '../local-metrics.js';
+import { mergeLocalEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
 import { mergePricingRequests } from '../pricing/request-pricing.js';
 import { resolveLocalCollectSince, setLastSyncAt } from '../config.js';
@@ -66,6 +66,7 @@ import {
 import { bucketKey, monthFromHourStart } from '../queue/keys.js';
 import {
   alignUnknownIntoDominant,
+  zeroBucket,
   UNKNOWN_MODEL,
   unknownAlignGroupKey,
 } from '../queue/align-unknown.js';
@@ -152,6 +153,7 @@ function mergeBuckets(a: QueueBucket, b: QueueBucket): QueueBucket {
 
 function bucketChanged(a: QueueBucket, b: QueueBucket): boolean {
   return (
+    a.snapshot?.basis !== b.snapshot?.basis || a.snapshot?.accountRef !== b.snapshot?.accountRef ||
     a.input_tokens !== b.input_tokens ||
     a.output_tokens !== b.output_tokens ||
     a.cached_input_tokens !== b.cached_input_tokens ||
@@ -385,6 +387,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     dataDir,
     collectSince,
     opts?.cursorMinFetchIntervalMs ? 10 * 60_000 : 0,
+    cursors,
   );
   if (remote.ownsGlobal && cursors.trae?.seenHashes?.length) {
     // replaceTraeSnapshot zeroes prior trae-ide buckets while API owns Global,
@@ -907,17 +910,7 @@ export async function syncCursor(
       if (row.hour_start < earliestBucket) continue;
       const key = bucketKey(row);
       if (newKeys.has(key)) continue;
-      const zeroed: QueueBucket = {
-        ...row,
-        input_tokens: 0,
-        output_tokens: 0,
-        cached_input_tokens: 0,
-        cache_creation_input_tokens: 0,
-        reasoning_output_tokens: 0,
-        total_tokens: 0,
-        conversation_count: 0,
-        ...(row.local_metrics ? { local_metrics: localEvidence(0) } : {}),
-      };
+      const zeroed: QueueBucket = { ...zeroBucket(row), snapshot: { basis: 'cursor-export' } };
       const prev = existingMap.get(key);
       if (!prev || bucketChanged(prev, zeroed)) {
         toAppend.push(zeroed);

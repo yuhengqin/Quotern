@@ -7,7 +7,14 @@ export type {
   LocalUsageMetrics,
 } from './local-metrics.js';
 
+/** Local evidence for an absolute replacement, never a billing identity. */
+export interface UsageSnapshotEvidence {
+  basis: 'cursor-export' | 'trae-api' | 'trae-local-day';
+  accountRef?: string;
+}
+
 export interface QueueBucket {
+  snapshot?: UsageSnapshotEvidence;
   pricing_requests?: import('./pricing/request-pricing.js').RequestPricingFact[];
   /** Local-only origin of token amounts. Omitted on unannotated historical rows. */
   token_quality?: import('./token-quality.js').TokenQuality;

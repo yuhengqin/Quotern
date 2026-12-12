@@ -1,6 +1,7 @@
-import { open, mkdir, writeFile, rename, unlink } from 'node:fs/promises';
+import { open, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { writeFileAtomicReplacing } from '../atomic-file.js';
+import { createHash } from 'node:crypto';
 import { parseQuotaReport, type QuotaReport, type QuotaRuntimeSource } from './report.js';
 
 const MAX_BYTES = 1024 * 1024;
@@ -52,9 +53,7 @@ export function createQuotaSnapshotPublisher(directory: string, runtime: QuotaRu
         const value = queued; queued = null;
         const body = JSON.stringify(value);
         if (Buffer.byteLength(body) > MAX_BYTES) throw new Error('quota snapshot too large');
-        const target = snapshotPath(directory, runtime), temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
-        try { await writeFile(temporary, body, { mode: 0o600, flag: 'wx' }); await rename(temporary, target); }
-        finally { await unlink(temporary).catch(() => {}); }
+        await writeFileAtomicReplacing(snapshotPath(directory, runtime), body, { mode: 0o600 });
       }
     })().catch(error => {
       // All callers in this batch observe the failure; retry only on a new publish.

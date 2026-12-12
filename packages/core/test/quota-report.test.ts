@@ -89,7 +89,9 @@ test('runtime publishes an empty snapshot after all channels are disabled, inclu
   const disabled = Object.fromEntries(SUBSCRIPTION_CHANNELS.map(c => [c.id, false]));
   let runtime: Awaited<ReturnType<typeof createQuotaRuntime>> | undefined;
   const waitForEmpty = async () => {
-    for (let i = 0; i < 100; i++) {
+    // Allow the bounded Windows atomic-replacement retry ladder to finish.
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
       const report = await readQuotaReport(dir, { runtime: 'cli' });
       if (report.availability === 'ready' && report.providers.length === 0) return;
       await new Promise(resolve => setTimeout(resolve, 10));
@@ -145,4 +147,38 @@ test('snapshot directory failures reject the batch and allow a later explicit pu
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', source], { timeout: 5000 });
     assert.deepEqual(await readdir(path.join(dir, 'quota-snapshots')), ['cli.json']);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('quota publication survives transient Windows destination locks and still rejects permanent failures', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'quotern-quota-lock-'));
+  const publisher = createQuotaSnapshotPublisher(dir, 'cli');
+  const report = projectQuotaReport(fixture(), 'cli', now);
+  const empty = { ...report, providers: [] };
+  const fs = (await import('node:fs/promises')).default;
+  const { syncBuiltinESMExports } = await import('node:module');
+  const rename = fs.rename;
+  const target = path.join(dir, 'quota-snapshots', 'cli.json');
+  const failures = ['EPERM', 'EACCES', 'EBUSY'];
+  await publisher.publish(report);
+  const spy = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to === target && failures.length) {
+      assert.ok((await readQuotaReport(dir, { runtime: 'cli', now })).providers.length);
+      throw Object.assign(new Error('destination in use'), { code: failures.shift() });
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    await publisher.publish(empty);
+    assert.equal((await readQuotaReport(dir, { runtime: 'cli', now })).providers.length, 0);
+    await publisher.publish(report);
+    failures.push('EIO');
+    await assert.rejects(publisher.publish(empty), { code: 'EIO' });
+    assert.ok((await readQuotaReport(dir, { runtime: 'cli', now })).providers.length);
+    assert.deepEqual(await readdir(path.dirname(target)), ['cli.json']);
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

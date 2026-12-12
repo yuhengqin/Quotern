@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { mkdtemp, mkdir, readFile, access, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, access, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -38,8 +38,10 @@ const fixtureToken = 'e30.' + Buffer.from('{"sub":"auth0|user_synthetic"}').toSt
 db.prepare('INSERT INTO ItemTable VALUES (?, ?)').run('cursorAuth/accessToken', fixtureToken);
 db.close();
 const cursorRow = [new Date().toISOString(), 'claude-4-sonnet', 1200, 1000, 500, 800, 2500, 0.05].join(',');
+let pricingRequests = 0;
 const cursorEndpoint = createServer((request, response) => {
   if (request.url === '/fixture-prices.json') {
+    pricingRequests++;
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ exact: { 'claude-4-sonnet': { input: 3, output: 15 } } }));
     return;
   }
@@ -64,9 +66,10 @@ const exe=join(desktop,'src-tauri','binaries','quotern-node-'+hostNodeTriple()+(
 const script=join(desktop,'out','sidecar','quotern-desktop-runtime.cjs');
 const child=spawn(exe,[script],{cwd:dirname(script),env,windowsHide:true,stdio:['pipe','pipe','pipe']});
 const ended = once(child,'exit');
+const started = performance.now();
 let id=0, diagnostics='', events=0;
 const pending=new Map();
-child.stderr.on('data',data=>{ diagnostics=(diagnostics+data.toString()).slice(-12000); });
+child.stderr.on('data',data=>{ diagnostics=(diagnostics+`[${Math.round(performance.now()-started)}ms] `+data.toString()).slice(-12000); });
 const lines=createInterface({input:child.stdout});
 lines.on('line',line=>{
   const reply=JSON.parse(line);
@@ -85,10 +88,11 @@ function send(channel,...args) {
 }
 child.on('exit',()=>{for (const call of pending.values()) call.reject(Error('Sidecar exited: '+diagnostics)); pending.clear();});
 const timeout=setTimeout(()=>child.kill(),90000);
+let quota;
 try {
   assert.equal(await send('runtime:ping'), 'pong');
   assert.equal((await send('locale:get')).preference,'system');
-  let quota=await send('quota:get');
+  quota=await send('quota:get');
   assert.equal(quota.providers.length,17);
   assert.ok(quota.providers.every(p=>p.access?.url.startsWith('https://')));
   assert.ok(quota.providers.filter(p=>p.access.method==='api-key').every(p=>!p.access.connected&&p.fetchedAt===null));
@@ -180,6 +184,9 @@ try {
   console.log('Bundled Node: IPC, 17 subscription cards, local API, session worker, preferences, repeated wake events, heartbeat and clean shutdown passed.');
 } catch (error) {
   console.error(diagnostics);
+  const files = await readdir(data).catch(error => [error.code]);
+  console.error('Sidecar smoke diagnostics:', JSON.stringify({ elapsedMs: Math.round(performance.now() - started), pricingRequests,
+    files, providers: quota?.providers.map(({ id, status, queriedAt, refreshing, diagnostic }) => ({ id, status, queriedAt, refreshing, diagnostic })) }));
   throw error;
 } finally {
   clearTimeout(timeout);

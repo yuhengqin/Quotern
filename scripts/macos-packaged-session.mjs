@@ -4,29 +4,14 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SEEDED_CODEX, seedCodexSession } from '../packages/core/test/platform-fixtures.ts';
 import { QUOTA_PROVIDER_DESCRIPTORS } from '../packages/core/src/quota/shared/provider-descriptors.ts';
+import { packagedProcessGroup } from './macos-packaged-process.mjs';
 
 const exec = promisify(execFile);
 const driver = fileURLToPath(new URL('./macos-packaged-ui.js', import.meta.url));
-
-function groupSignal(pid, signal) {
-  try { process.kill(-pid, signal); return true; }
-  catch (error) {
-    if (error.code === 'ESRCH') return false;
-    if (signal === 0 && error.code === 'EPERM') return true;
-    throw error;
-  }
-}
-
-async function waitForExit(child, timeoutMs) {
-  const end = Date.now() + timeoutMs;
-  while (groupSignal(child.pid, 0) && Date.now() < end) await delay(100);
-  return !groupSignal(child.pid, 0);
-}
 
 async function main() {
   if (process.platform !== 'darwin' || !process.argv[2]) throw Error('Usage on macOS: macos-packaged-session.mjs /path/to/Quotern.app');
@@ -57,7 +42,7 @@ async function main() {
   const sessionTitle = 'Quotern release acceptance';
   const total = SEEDED_CODEX.inputTokens + SEEDED_CODEX.outputTokens;
   const log = await open(join(root, 'desktop.log'), 'w');
-  let child;
+  let group;
   let passed = false;
   process.on('SIGINT', abort);
   process.on('SIGTERM', abort);
@@ -75,8 +60,9 @@ async function main() {
       QUOTERN_DESKTOP_USER_DATA: profile,
     };
     interrupted.signal.throwIfAborted();
-    child = spawn(executable, [], { env, cwd: root, detached: true, stdio: ['ignore', log.fd, log.fd] });
+    const child = spawn(executable, [], { env, cwd: root, detached: true, stdio: ['ignore', log.fd, log.fd] });
     await new Promise((accept, reject) => { child.once('spawn', accept); child.once('error', reject); });
+    group = packagedProcessGroup(child);
     const pid = String(child.pid);
     const { stdout } = await ui('session', pid, app, sessionTitle, SEEDED_CODEX.model, String(total));
     const { homeTokens, reopenedTokens, detailTokens } = JSON.parse(stdout);
@@ -91,7 +77,7 @@ async function main() {
       .filter(([, , group]) => group === child.pid);
     assert.ok(processes.some(([id, parent]) => id === owner.pid && parent === child.pid), 'Owner must be the packaged app’s sidecar');
     await ui('quit', pid, app);
-    assert.ok(await waitForExit(child, 30_000), 'Quotern processes remained after normal Quit');
+    assert.ok(await group.waitForExit(30_000), 'Quotern processes remained after normal Quit');
     assert.equal(child.exitCode, 0, 'Quotern did not exit normally');
     for (const name of ['tud.pid', 'tud.heartbeat']) assert.equal(existsSync(join(data, name)), false, `Stale ${name} after Quit`);
     const { stdout: system } = await exec('/usr/bin/sw_vers', ['-productVersion']);
@@ -102,13 +88,7 @@ async function main() {
     passed = true;
   } finally {
     try {
-      if (child?.pid && groupSignal(child.pid, 0)) {
-        groupSignal(child.pid, 'SIGTERM');
-        if (!await waitForExit(child, 5000)) {
-          groupSignal(child.pid, 'SIGKILL');
-          assert.ok(await waitForExit(child, 5000), 'Could not reap this test process group');
-        }
-      }
+      await group?.cleanup();
     } finally {
       process.off('SIGINT', abort);
       process.off('SIGTERM', abort);

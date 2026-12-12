@@ -5,8 +5,37 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { appleCredentials, assertAppIdentity, assertAdhocIdentity, assertArchitecture, notarizeDmg, signNativeDecoder, verifyNativeArchitecture, verifyMacosArtifacts } from './release-macos.mjs';
 import { publicKey, writeMacUpdater } from './release-test-vector.mjs';
+import { packagedProcessGroup } from './macos-packaged-process.mjs';
 
 const team = 'ABCDE12345';
+test('packaged acceptance requires both the host exit and the disappearance of its isolated group', async t => {
+  const child = { pid: 1234, exitCode: null, signalCode: null };
+  const checks = ['EPERM', 'ESRCH'];
+  const probe = t.mock.method(process, 'kill', (pid, signal) => {
+    assert.equal(pid, -child.pid);
+    assert.equal(signal, 0);
+    throw Object.assign(new Error('probe'), { code: checks.shift() });
+  });
+  const group = packagedProcessGroup(child);
+  assert.equal(await group.waitForExit(0), false);
+  assert.equal(probe.mock.callCount(), 0);
+  child.exitCode = 0;
+  assert.equal(await group.waitForExit(0), false);
+  assert.equal(await group.waitForExit(0), true);
+  await group.cleanup();
+  assert.equal(probe.mock.callCount(), 2, 'a confirmed exit must not signal a reused process group');
+});
+
+test('packaged cleanup reports denied termination of a live group', async t => {
+  assert.throws(() => packagedProcessGroup({ pid: 1 }));
+  t.mock.method(process, 'kill', (pid, signal) => {
+    assert.equal(pid, -1234);
+    if (signal === 0) return true;
+    throw Object.assign(new Error('denied'), { code: 'EPERM' });
+  });
+  await assert.rejects(packagedProcessGroup({ pid: 1234 }).cleanup(), { code: 'EPERM' });
+});
+
 test('ad-hoc acceptance rejects unsigned or certificate-signed code', () => {
   assertAdhocIdentity('Signature=adhoc\nTeamIdentifier=not set');
   for (const details of ['code object is not signed at all', `Authority=Developer ID Application: Test (${team})\nTeamIdentifier=${team}`, `Signature=adhoc\nTeamIdentifier=${team}`]) assert.throws(() => assertAdhocIdentity(details), /ad.hoc|team/i);

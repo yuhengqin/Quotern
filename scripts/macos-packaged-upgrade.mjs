@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { SEEDED_CODEX, seedCodexSession } from '../packages/core/test/platform-fixtures.ts';
 import { QUOTA_PROVIDER_DESCRIPTORS } from '../packages/core/src/quota/shared/provider-descriptors.ts';
+import { packagedProcessGroup } from './macos-packaged-process.mjs';
 
 const exec = promisify(execFile);
 const driver = fileURLToPath(new URL('./macos-packaged-ui.js', import.meta.url));
@@ -82,15 +83,7 @@ async function main() {
     const child = spawn(join(app, 'Contents/MacOS/Quotern'), ['--hidden'],
       { env, cwd: root, detached: true, stdio: ['ignore', log.fd, log.fd] });
     await once(child, 'spawn');
-    const groupAlive = () => {
-      try { process.kill(-child.pid, 0); return true; }
-      catch (e) { if (e.code === 'ESRCH') return false; throw e; }
-    };
-    async function waitForExit(ms) {
-      const end = Date.now() + ms;
-      while (groupAlive() && Date.now() < end) await delay(100);
-      return !groupAlive();
-    }
+    const group = packagedProcessGroup(child);
     async function ready(notBefore, prior) {
       const deadline = Date.now() + 65_000;
       do {
@@ -130,7 +123,7 @@ async function main() {
         replacement = await ready(interrupted, owner);
       }
       await exec('/usr/bin/osascript', ['-l', 'JavaScript', driver, 'quit', String(child.pid), app], { timeout: 15_000 });
-      assert.ok(await waitForExit(30_000), 'Packaged processes remained after Quit');
+      assert.ok(await group.waitForExit(30_000), 'Packaged processes remained after Quit');
       assert.equal(child.exitCode, 0);
       assert.ok(!existsSync(ownerFile) && !existsSync(heartbeat), 'Runtime state remained after Quit');
       const settings = await json(prefs);
@@ -151,13 +144,7 @@ async function main() {
       assert.equal(tokens, expected);
       rounds.push({ host: child.pid, owner, replacement, tokens });
     } finally {
-      if (groupAlive()) {
-        process.kill(-child.pid, 'SIGTERM');
-        if (!await waitForExit(5000)) {
-          process.kill(-child.pid, 'SIGKILL');
-          assert.ok(await waitForExit(5000), 'Upgrade test process group remained');
-        }
-      }
+      await group.cleanup();
     }
   }
 

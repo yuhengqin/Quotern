@@ -303,8 +303,8 @@ export async function parseCodexIncremental(
     for await (const line of createCodexLineReader(path, 0)) {
       let event;
       try { event = JSON.parse(line); } catch { continue; }
-      const info = event && extractTokenCount(event)?.info;
-      if (info) result.push(replayKey(info));
+      const token = event && extractTokenCount(event);
+      if (token?.info) result.push(replayKey(token.info, token.timestamp));
     }
     replayKeys.set(path, result);
     return result;

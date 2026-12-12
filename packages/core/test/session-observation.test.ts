@@ -151,3 +151,19 @@ test('attribution links session total costs including recorded zero without dupl
     assert.deepEqual(costRow.sessionRefs, [{ source: 'pi', sessionId: 'a' }]);
   }
 });
+
+test('Codex cumulative fork events keep distinct clocks and ignore JSON property order', () => {
+  const parent: ObservationContext = { sessionId: 'parent' };
+  const child: ObservationContext = { sessionId: 'child', parentId: 'parent' };
+  const event = (minute: number, n: number, total: number, context: ObservationContext, reversed = false) =>
+    extractSessionObservation('codex', { type: 'event_msg', timestamp: new Date(Date.UTC(2026, 9, 12, 8, minute)).toISOString(),
+      payload: { type: 'token_count', info: {
+        total_token_usage: { input_tokens: total, total_tokens: total },
+        last_token_usage: reversed ? { total_tokens: n, input_tokens: n } : { input_tokens: n, total_tokens: n },
+      } } }, context)!;
+  const result = aggregateSessionActivity([
+    event(1, 60, 60, parent), event(2, 10, 70, parent), event(1, 60, 60, child, true), event(3, 10, 70, child),
+  ], [], { totalTokens: 80 });
+  assert.equal(result.attributedTokens, 80);
+  assert.equal(result.sessions.find(s => s.sessionId === 'child')?.tokens, 10);
+});

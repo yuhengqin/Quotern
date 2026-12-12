@@ -326,7 +326,7 @@ export function extractSessionObservation(source: string, record: Obj, context: 
     ...(context.projectLabel ? { projectLabel: context.projectLabel } : {}), ...(context.profileId ? { profileId: context.profileId } : {}),
     ...(context.parentId ? { parentId: context.parentId } : {}), ...(source === 'codex' ? { replayKey: (() => {
       const info = obj(obj(payload.type === 'token_count' ? payload : payload.msg).info);
-      return replayKey(info);
+      return replayKey(info, clock);
     })() } : {}) };
 }
 

@@ -490,3 +490,26 @@ test('a growing parent never hides new usage after the inherited prefix', async 
     assert.equal(await total(), 0);
   });
 });
+
+for (const reordered of [false, true]) test('fork identity includes event time and ignores field order: ' + reordered, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'quotern-fork-id-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const folder = join(home, '.codex', 'sessions');
+  await mkdir(folder, { recursive: true });
+  const meta = (id: string, parent?: string) => JSON.stringify({ type: 'session_meta', payload: { id, forked_from_id: parent } });
+  const event = (minute: number, amount: number, total: number, reverse = false) => JSON.stringify({
+    timestamp: new Date(Date.UTC(2026, 5, 9, 20, minute)).toISOString(), type: 'event_msg',
+    payload: { type: 'token_count', info: {
+      last_token_usage: reverse ? { total_tokens: amount, input_tokens: amount } : { input_tokens: amount, total_tokens: amount },
+      total_token_usage: { input_tokens: total, total_tokens: total },
+    } },
+  });
+  await writeFile(join(folder, 'p.jsonl'), [meta('p'), event(1, 60, 60), reordered ? '' : event(2, 10, 70), ''].join('\n'));
+  await writeFile(join(folder, 'c.jsonl'), [meta('c', 'p'), event(1, 60, 60, reordered),
+    reordered ? event(3, 40, 100) : event(3, 10, 70), ''].join('\n'));
+  await withIsolatedCodexHome(home, async () => {
+    const first = await parseCodexIncremental({}, '2026-01-01');
+    assert.equal(first.result.buckets.reduce((n, b) => n + b.total_tokens, 0), reordered ? 100 : 80);
+    assert.equal((await parseCodexIncremental(first.cursors, '2026-01-01')).result.eventsParsed, 0);
+  });
+});

@@ -43,6 +43,7 @@ function markRelationCycles(rows: SessionActivity[]): void {
 /** Per-runtime caches. Page numbers never duplicate the expensive range snapshot. */
 export class SessionQueryService {
   private readonly ranges = new Map<string, RangeState>();
+  private readonly usage = new Map<string, { usageSources: string[]; totalTokens: number }>();
   private readonly historyIds = new WeakMap<SessionObservation[], number>();
   private nextHistoryId = 0;
   private prepared = new WeakMap<SessionObservation[], PreparedSessionObservations>();
@@ -54,13 +55,32 @@ export class SessionQueryService {
 
   private refreshCaches(): string {
     const revision = JSON.stringify([this.deps.bucketStore.getRevision(), resolveLocalCollectSince(this.deps.getConfig()), getPricingFingerprint()]);
-    if (revision !== this.cacheRevision) { this.cacheRevision = revision; this.ranges.clear(); }
+    if (revision !== this.cacheRevision) { this.cacheRevision = revision; this.ranges.clear(); this.usage.clear(); }
     const pricing = getPricingSnapshot();
     if (pricing.builtin !== this.pricing.builtin || pricing.overlay !== this.pricing.overlay || pricing.manual !== this.pricing.manual) {
       this.pricing = pricing; this.prepared = new WeakMap();
     }
     for (const [key, state] of this.ranges) if (!canCacheSessionHistory(state.history)) this.ranges.delete(key);
     return revision;
+  }
+
+  private summarizeUsage(options: UsageBounds & { fromDate: string; toDate: string; sources?: string[] }) {
+    const key = JSON.stringify([options.fromDate, options.toDate, options.fromTime, options.toTime, options.sources]);
+    const cached = this.usage.get(key);
+    if (cached) return cached;
+    const sources = new Set<string>();
+    let totalTokens = 0;
+    for (const row of this.deps.bucketStore.getRows()) {
+      if (options.sources && !options.sources.includes(row.source)) continue;
+      const date = localDateAndHour(row.hour_start).date;
+      if (date < options.fromDate || date > options.toDate || !inTimeBounds(row.hour_start, options)) continue;
+      sources.add(row.source);
+      totalTokens += computeTokens(row);
+    }
+    const summary = { usageSources: [...sources].sort(), totalTokens };
+    this.usage.set(key, summary);
+    if (this.usage.size > 12) this.usage.delete(this.usage.keys().next().value!);
+    return summary;
   }
 
   private async range(query: SessionRangeQuery): Promise<RangeState> {
@@ -82,16 +102,12 @@ export class SessionQueryService {
     const window = resolveAggregateWindow(query.days, this.deps.bucketStore.reportSince(resolveLocalCollectSince(this.deps.getConfig())), undefined, query.bounds);
     const fromDate = query.collected ? window.statsSinceDate : window.fromDate > window.statsSinceDate ? window.fromDate : window.statsSinceDate;
     const options = { ...query.bounds, fromDate, toDate: window.toDate, ...(query.sources?.length ? { sources: [...new Set(query.sources)].sort() } : {}) };
-    const rows = this.deps.bucketStore.getRows().filter(row => {
-      const date = localDateAndHour(row.hour_start).date;
-      return date >= fromDate && date <= window.toDate && inTimeBounds(row.hour_start, query.bounds) && (!options.sources?.length || options.sources.includes(row.source));
-    });
-    const usageSources = [...new Set(rows.map(row => row.source))];
+    const { usageSources, totalTokens } = this.summarizeUsage(options);
     const history = await this.readHistory(this.deps.dataDir, usageSources, options);
     if (this.refreshCaches() !== revision || !isSessionHistoryCurrent(history)) continue;
     let historyId = this.historyIds.get(history.observations);
     if (!historyId) { historyId = ++this.nextHistoryId; this.historyIds.set(history.observations, historyId); }
-    const key = JSON.stringify([historyId, bucketRevision, options, history.missingSources, usageSources.sort(), Boolean(query.collected)]);
+    const key = JSON.stringify([historyId, bucketRevision, options, history.missingSources, usageSources, Boolean(query.collected)]);
     const hit = this.ranges.get(key);
     if (hit) { this.ranges.delete(key); this.ranges.set(key, hit); return hit; }
     let prepared = this.prepared.get(history.observations);
@@ -99,7 +115,7 @@ export class SessionQueryService {
     const observed = new Set(history.observations.filter(event => event.usageKnown).map(event => event.source));
     const missingSources = [...new Set([...history.missingSources, ...usageSources.filter(source => !observed.has(source))])];
     const snapshot = aggregateSessionActivity([], history.messages, { ...options, prepared, modelDetails: false, missingSources,
-      totalTokens: rows.reduce((sum, row) => sum + computeTokens(row), 0), now: this.deps.demo ? Date.parse(this.deps.demo.referenceTime) : undefined });
+      totalTokens, now: this.deps.demo ? Date.parse(this.deps.demo.referenceTime) : undefined });
     snapshot.range = { fromDate, toDate: window.toDate, ...(query.bounds?.fromTime ? { fromTime: query.bounds.fromTime } : {}), ...(query.bounds?.toTime ? { toTime: query.bounds.toTime } : {}), kind: query.collected ? 'collected' : 'selected' };
     const metadata = new Map<string, SessionEvidence[]>();
     for (const event of history.evidence) if (event.kind === 'metadata') {
@@ -155,9 +171,11 @@ export class SessionQueryService {
 
   async list(query: SessionRangeQuery, filters: SessionListQuery): Promise<SessionListPage> {
     const state = await this.range(query);
-    const sessions = await this.titled(state);
-    if (filters.sort === 'duration') for (const row of sessions) row.taskSeconds = this.timing(state, row).taskSeconds;
-    const page = pageSessionList({ ...state.snapshot, sessions, billing: state.snapshot.billing.map(row => ({ ...row })) }, filters);
+    const search = Boolean(filters.q?.trim());
+    let sessions = search ? await this.titled(state) : state.snapshot.sessions;
+    if (filters.sort === 'duration') sessions = sessions.map(row => ({ ...row, taskSeconds: this.timing(state, row).taskSeconds }));
+    const page = pageSessionList({ ...state.snapshot, sessions }, filters);
+    if (!search) page.sessions = await this.titled(state, page.sessions);
     page.sessions = page.sessions.map(row => {
       const timing = this.timing(state, row);
       return { source: row.source, sessionId: row.sessionId, sessionTitle: row.sessionTitle, projectLabel: row.projectLabel, model: row.model,

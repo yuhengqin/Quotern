@@ -437,3 +437,53 @@ test('exhausted snapshot retries return a JSON error and the next stable request
   assert.equal(recovered.status, 200);
   assert.equal((await recovered.json()).data.pagination.totalSessions, 27);
 });
+
+test('pagination reuses only the matching bucket summary and still revalidates session history', async t => {
+  const { dataDir, bucketStore } = await fixture(t);
+  const row = { source: 'claude', model: 'fixture', project: 'fixture', hour_start: '2026-10-16T04:00:00Z', input_tokens: 1000, output_tokens: 0,
+    cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 1000, conversation_count: 1 };
+  bucketStore.apply([row, { ...row, source: 'codex', hour_start: '2026-10-16T05:00:00Z' }]);
+  const scans = t.mock.method(bucketStore, 'getRows');
+  let historyReads = 0;
+  const service = new SessionQueryService({ dataDir, bucketStore, getConfig: () => ({ statsSince: '2026-01-01T00:00:00Z' } as TudConfig) },
+    async (...args) => { historyReads++; return readSessionHistory(...args); });
+  const query = { days: 7, bounds: { fromDate: '2026-10-16', toDate: '2026-10-16' } };
+  assert.equal((await service.list(query, {})).totalTokens, 2000);
+  await service.list(query, { page: 2, sort: 'tokens' });
+  assert.equal(historyReads, 2);
+  assert.equal(scans.mock.callCount(), 1);
+  assert.equal((await service.list({ ...query, sources: ['claude'] }, {})).totalTokens, 1000);
+  assert.equal((await service.list({ ...query, bounds: { ...query.bounds, fromTime: '2026-10-16T04:30:00Z', toTime: '2026-10-16T05:30:00Z' } }, {})).totalTokens, 1000);
+  assert.equal(scans.mock.callCount(), 3);
+  bucketStore.apply([{ ...row, input_tokens: 5000, total_tokens: 5000 }]);
+  assert.equal((await service.list(query, {})).totalTokens, 6000);
+  assert.equal(scans.mock.callCount(), 4);
+});
+
+test('a page without title search resolves only visible names, while search still sees all titles', async t => {
+  const { dataDir, bucketStore } = await fixture(t);
+  const history = await readSessionHistory(dataDir, ['claude']);
+  const reads = t.mock.method(history.titles, 'get');
+  const service = new SessionQueryService({ dataDir, bucketStore, getConfig: () => ({ statsSince: '2026-01-01T00:00:00Z' } as TudConfig),
+    demo: { referenceTime: '2026-10-17T00:00:00Z' } as import('../src/demo/types.js').DemoSnapshot }, async () => history);
+  const query = { days: 7, bounds: { fromDate: '2026-10-16', toDate: '2026-10-16' } };
+  const page = await service.list(query, { page: 2, pageSize: 12 });
+  assert.equal(page.sessions[0]?.sessionTitle, 'Session 14');
+  assert.equal(reads.mock.callCount(), 12);
+  const results = await service.list(query, { q: 'Session 0' });
+  assert.deepEqual(results.sessions.map(row => row.sessionId), ['s00']);
+});
+
+test('a deep dispatch chain walks each parent a bounded number of times and keeps cycles visible', async () => {
+  const { sessionTree } = await import('../src/session-list.js');
+  let reads = 0;
+  const rows = Array.from({ length: 500 }, (_, i) => ({ source: 'claude', sessionId: String(i),
+    relation: { get parentId() { reads++; return i ? String(i - 1) : null; }, relationConflict: false, relationKind: 'subagent' } }));
+  const { roots, children } = sessionTree(rows as unknown as import('../src/session-observation.js').SessionActivity[]);
+  assert.equal(roots.length, 1);
+  assert.equal(children.size, 499);
+  assert.ok(reads < rows.length * 10, 'parent relationships were re-traversed for each descendant');
+  const cycle = rows.slice(0, 3);
+  cycle[0] = { ...cycle[0]!, relation: { ...cycle[0]!.relation, parentId: '1' } };
+  assert.equal(sessionTree(cycle as unknown as import('../src/session-observation.js').SessionActivity[]).roots.length, 3);
+});

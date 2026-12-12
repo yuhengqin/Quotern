@@ -64,6 +64,11 @@ function start(dataDir: string): Instance {
     instance.pending.delete(message.id); waiter.resolve(message.result);
   });
   child.on('error', () => { void terminate(instance, new Error('session analysis worker failed')).catch(console.error); });
+  child.once('disconnect', () => {
+    if (!instance.exited && !instance.closing) {
+      void terminate(instance, new Error('session analysis worker disconnected')).catch(console.error);
+    }
+  });
   const onExit = (code: number | null) => {
     if (instance.exited) return;
     instance.exited = true;
@@ -79,7 +84,11 @@ function start(dataDir: string): Instance {
 export async function runSessionAnalysisRequest(url: string, init: AnalysisRequestInit | undefined, context: AnalysisContext): Promise<AnalysisResult> {
   if (!isSessionAnalysisRequest(url, init?.method)) throw new Error('invalid session analysis request');
   const token = generation;
-  if (active && (active.closing || active.dataDir !== context.dataDir)) await terminate(active, new Error('session analysis worker replaced'));
+  if (active && (active.closing || active.dataDir !== context.dataDir)) {
+    await terminate(active, new Error('session analysis worker replaced'));
+    // Another caller may already have installed a different directory's worker.
+    if (active && active.dataDir !== context.dataDir) throw new Error('session analysis worker replaced');
+  }
   if (token !== generation) throw new Error('session analysis worker stopped');
   const instance = active ?? start(context.dataDir);
   await instance.ready;

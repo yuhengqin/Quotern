@@ -100,3 +100,43 @@ test('a spawn failure followed by close settles startup', async t => {
   children[0]!.emit('close', null);
   await assert.rejects(pending, /worker failed/);
 });
+
+test('a lost IPC channel fails all work immediately and retries with a fresh snapshot', async t => {
+  const { host, children } = loadHost(t);
+  const pending = [1, 2].map(() => host.runSessionAnalysisRequest(url, undefined, context()).catch(error => error));
+  const old = children[0]!;
+  old.ready(); await flush();
+  old.emit('disconnect'); await flush();
+  assert.equal(old.killed, true);
+  for (const error of await Promise.all(pending)) assert.match(error.message, /disconnect/);
+  const retry = host.runSessionAnalysisRequest(url, undefined, context());
+  const replacement = children[1]!;
+  replacement.ready(); await flush();
+  const request = replacement.messages[0]!;
+  assert.deepEqual(request.snapshot.rows, []);
+  assert.ok(request.snapshot.pricing);
+  old.emit('disconnect');
+  replacement.emit('message', { type: 'result', id: request.id, result: { status: 200, body: 'new' } });
+  assert.equal((await retry).body, 'new');
+});
+
+test('concurrent replacements cannot send another data directory to a newly started worker', async t => {
+  const { host, children } = loadHost(t);
+  const old = host.runSessionAnalysisRequest(url, undefined, context()).catch(error => error);
+  const a = host.runSessionAnalysisRequest(url, undefined, { ...context(), dataDir: 'a' }).catch(error => error);
+  const b = host.runSessionAnalysisRequest(url, undefined, { ...context(), dataDir: 'b' }).catch(error => error);
+  await flush();
+  for (const child of children) child.ready();
+  await flush();
+  for (const child of children) {
+    assert.ok(new Set(child.messages.map(item => item.snapshot.dataDir)).size <= 1);
+    for (const { id, snapshot } of child.messages) child.emit('message', { type: 'result', id, result: { status: 200, body: snapshot.dataDir } });
+  }
+  assert.match((await old).message, /replaced/);
+  const results = await Promise.all([a, b]);
+  assert.equal(results.filter(r => r.status === 200).length, 1);
+  for (const [i, row] of results.entries()) {
+    if (row.status) assert.equal(row.body, i === 0 ? 'a' : 'b');
+    else assert.match(row.message, /replaced|stopped/);
+  }
+});

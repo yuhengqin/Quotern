@@ -68,6 +68,8 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 
 历史缓存以内部弱引用关联来源代次；来源替换、删除、损坏或成功写入后，释放所有引用旧代次的历史组合与查询范围。桶、采集起点或价格变更也释放旧范围。容量淘汰只取消缓存资格，不使本次已读数据无效；连续版本变化最多在同一查询内重读三次，仍无法取得有效快照时返回 `503` / `SESSION_HISTORY_CHANGED` 标准 JSON 错误，下一次请求可以恢复。不能在同 key 的 pending 查询中重新等待自身。
 
+会话分页仅复用同一桶版本、有效范围与来源的总数，仍逐次检查会话历史。普通翻页只为当前页解析标题，文字搜索覆盖整个筛选范围。分析进程的 IPC 断开时立即拒绝在途请求，下一次查询重建进程并传完整快照。并发切换目录时，被替换的请求失败，不向另一个目录的进程发送数据。
+
 分析进程按需启动，启动最多等待 15 秒、单次请求最多 30 秒；故障/超时拒绝所属请求并回收，后续请求可重建，绝不静默回退 sidecar 分析。停止 runtime 同时回收同步与分析进程。诊断时按 PID 区分 Tauri 宿主、Node sidecar、同步与分析进程；`logs/sync.log` 中 `cpu_phase/session_query` 的 `role=session-analysis`、route、status、wallMs 与 cpuMs 标识真实查询耗时。
 
 ## 卡顿排查与回归验收
@@ -79,6 +81,12 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 3. 性能相关修改使用代表性历史数据或足够规模的合成数据。覆盖冷加载、重复相同查询、至少一轮受影响的周期刷新、聚焦/同步后重验证，并在加载期间操作设置或菜单。对照改前改后结果、主进程采样与窗口响应；测试夹具的小数据集不能单独证明大历史下流畅。
 4. 按变更覆盖缓存失效、标题删除、价格更新、附加账号及查询期间账号切换；进程层覆盖启动共享、超时/崩溃、停止中请求、等待冷启动后才恢复的旧请求和退出回收。会话/进程相关回归分别见 [Core 查询测试](../packages/core/test/session-query-api.test.ts)、[归属测试](../packages/core/test/runtime-pid.test.ts)、[分析宿主测试](../apps/desktop/src/main/session-analysis-host.test.ts) 和 [runtime 生命周期测试](../apps/desktop/src/main/local-runtime-lifecycle.test.ts)。
 5. 交付时记录测试与实际运行证据各自覆盖的范围；构建和单测不能替代 Tauri Desktop 实测。可运行 `node apps/desktop/scripts/tauri-webview-smoke.mjs [built host]` 检查真实 WebView 和基础桥接，但不能以小夹具代替代表性数据验收。私有原始 profile、日志和合成产物留在所属隔离目录，文档只保留脱敏结论及可重定位线索；按服务归属规则退出本次实例。安装包、多屏或其他系统未实测时明确标注范围。
+
+可重复的本地基准使用以下两个入口。
+
+- `corepack pnpm bench:sessions --sessions 1000000 --samples 5` 在内存构造跨多年的独立会话，核对 Core 最近活动排序、分页、项目筛选、总数和首项，输出耗时和进程峰值 RSS。不含日志解析、窗口、IPC 和模型洞察。
+- `corepack pnpm bench:desktop:mac` 需要 macOS 图形会话和 Rust 调试构建环境。释放本次开发实例使用的端口后再运行，其他实例占用时直接报错。使用 Tauri 调试宿主与正式构建的 renderer，探针仅由临时回环服务提供。每轮新建 `.quotern-dev/webview-perf-*`，用隔离的 HOME、配置、价格、30,000 个桶和 5,000 个会话验证查询期间设置、并发查询、分析进程异常退出后重建、手动同步、聚焦、定时刷新和退出回收。故障只注入本轮父子 PID 均匹配的分析进程。
+- 对比同机、同一入口的构建，另记下提交与是否有工作区修改。目录内 `summary.json` 的 `readyMs` 从启动宿主到页面就绪回执，`windowMs` 从页面导航开始。帧间隔只采到聚焦刷新完成。空闲段关闭探针帧循环，按 `ps` 进程 CPU 时间差与墙钟时间差计算占用率，RSS 按 PID 分开记录，未计入 WebKit 辅助进程。`processes.json`、`desktop.log` 和 `data/logs/sync.log` 可用于区分窗口延迟与后台耗时。窗口运行不覆盖签名安装、真实系统睡眠和其他平台。
 
 价格专项的旧 Electron 脚本 `node apps/desktop/scripts/run-pricing-sources-smoke.mjs [全新输出目录]` 使用合成历史及 30,000 桶/100 日的重算夹具；其结果不代表当前 Tauri Desktop 通过。对应变更仍需以不低于该数据规模的真实宿主验收，覆盖来源、核实日期、旧价、四语言、键盘、窄屏和重算时响应性；系统真实休眠/恢复及其他平台另行实测。
 

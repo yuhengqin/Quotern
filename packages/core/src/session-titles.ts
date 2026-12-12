@@ -57,7 +57,7 @@ export function readSessionTitleDatabase(path: string, source: 'codex' | 'openco
 }
 
 export async function attachSessionTitles(sessions: SessionActivity[], stored: Map<string, SessionTitle>): Promise<void> {
-  const titles = new Map([...stored].map(([key, value]) => [key, value.title]));
+  const titles = new Map<string, string>();
   if (sessions.some(row => row.source === 'codex')) {
     for (const path of newestCodexLedgerPaths(codexLedgerDbPaths())) {
       for (const [id, title] of readSessionTitleDatabase(path, 'codex')) titles.set(sessionTitleKey('codex', id), title);
@@ -70,7 +70,8 @@ export async function attachSessionTitles(sessions: SessionActivity[], stored: M
     for (const [id, title] of readSessionTitleDatabase(opencodeDbPath(), 'opencode')) titles.set(sessionTitleKey('opencode', id), title);
   }
   for (const row of sessions) {
-    const title = titles.get(sessionTitleKey(row.source, row.sessionId));
+    const key = sessionTitleKey(row.source, row.sessionId);
+    const title = titles.get(key) ?? stored.get(key)?.title;
     if (title) row.sessionTitle = title;
   }
 }

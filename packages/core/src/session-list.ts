@@ -14,19 +14,23 @@ export const sessionKey = (row: Pick<SessionActivity, 'source' | 'sessionId'>): 
 const modelNames = (row: SessionActivity) => row.modelNames ?? row.models?.map(model => model.model) ?? [row.model];
 
 export function sessionTree(rows: readonly SessionActivity[]) {
-  const byId = new Map(rows.map(row => [sessionKey(row), row]));
   const children = new Map<string, SessionActivity[]>(), roots: SessionActivity[] = [];
+  if (!rows.some(row => (row.relation ?? row.insights)?.parentId)) return { roots: [...rows], children };
+  const byId = new Map(rows.map(row => [sessionKey(row), row]));
+  const reachesCycle = new Map<SessionActivity, boolean>();
   for (const row of rows) {
     const relation = row.relation ?? row.insights;
     let cursor: SessionActivity | undefined = row;
-    const visited = new Set<string>();
+    const visited = new Set<SessionActivity>();
     let cycle = false;
     while (cursor && (cursor.relation ?? cursor.insights)?.parentId) {
-      const id = sessionKey(cursor);
-      if (visited.has(id)) { cycle = true; break; }
-      visited.add(id);
+      const known = reachesCycle.get(cursor);
+      if (known !== undefined) { cycle = known; break; }
+      if (visited.has(cursor)) { cycle = true; break; }
+      visited.add(cursor);
       cursor = byId.get(sessionKey({ source: cursor.source, sessionId: (cursor.relation ?? cursor.insights)!.parentId! }));
     }
+    for (const member of visited) reachesCycle.set(member, cycle);
     const parent = relation?.parentId ? sessionKey({ source: row.source, sessionId: relation.parentId }) : null;
     if (parent && !cycle && !relation?.relationConflict && byId.has(parent)) {
       const group = children.get(parent) ?? []; group.push(row); children.set(parent, group);

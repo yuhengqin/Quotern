@@ -26,3 +26,12 @@ test('基准只接受正整数规模参数，不接受已有数据目录', async
   await assert.rejects(run('--days', '1.5'), /--days/);
   await assert.rejects(run('--data-dir', '/'), /--data-dir/);
 });
+
+test('会话压力基准核对真实分页、排序和项目筛选后的首项与总数', async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, ['scripts/session-list-benchmark.mjs', '--sessions', '1000', '--samples', '2']);
+  const result = JSON.parse(stdout);
+  assert.equal(result.recent.matches, 1000);
+  assert.equal(result.project.matches, 8);
+  assert.equal(result.totalTokens, 500500);
+  assert.ok(result.peakRssKiB > 0 && result.recent.p95Ms >= 0);
+});

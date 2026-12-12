@@ -131,13 +131,15 @@ export function petPointerRegion(
   return { overSprite, hovering };
 }
 
-interface Summary { todayTokens?: number; todayCostUsd?: number; totalTokens?: number; totalCostUsd?: number }
+interface Summary { todayTokens?: number; todayCostUsd?: number | null; todayUnpricedTokens?: number; totalTokens?: number; totalCostUsd?: number }
 interface DailyRow { date: string; tokens: number }
 interface BreakdownRow { model: string; source: string; tokens: number; pct: number }
 
 export interface PetStats {
+  todayDate: string;
   todayTokens: number;
-  todayCostUsd: number;
+  todayCostUsd: number | null;
+  todayUnpricedTokens: number;
   conversations: number;
   last7dTokens: number;
   last7dActiveDays: number;
@@ -176,8 +178,10 @@ export function toPetStats(
   }
   const last30dTokens = latest30.reduce((sum, row) => sum + row.tokens, 0);
   return {
+    todayDate,
     todayTokens: Math.max(0, summary.todayTokens ?? 0),
-    todayCostUsd: Math.max(0, summary.todayCostUsd ?? 0),
+    todayCostUsd: summary.todayCostUsd == null ? null : Math.max(0, summary.todayCostUsd),
+    todayUnpricedTokens: summary.todayUnpricedTokens ?? 0,
     conversations: sessions?.complete === true ? Math.max(0, sessions.sessionCount ?? 0) : 0,
     last7dTokens: latest7.reduce((sum, row) => sum + row.tokens, 0),
     last7dActiveDays: latest7.filter(row => row.tokens > 0).length,
@@ -188,4 +192,15 @@ export function toPetStats(
     topModels: (breakdown.models ?? []).filter(row => row.tokens > 0).sort((a, b) => b.tokens - a.tokens).slice(0, 10)
       .map(row => ({ name: row.model, tokens: row.tokens, percent: Math.round(row.pct * 10) / 10, source: row.source })),
   };
+}
+
+/** A new calendar day starts a new counter, even if the pet slept through midnight. */
+export function petUsageDelta(previous: PetStats, current: PetStats) {
+  if (previous.todayDate !== current.todayDate || !previous.todayTokens || current.todayTokens <= previous.todayTokens) return null;
+  const unpricedTokens = current.todayUnpricedTokens - previous.todayUnpricedTokens;
+  const tokensDelta = current.todayTokens - previous.todayTokens;
+  const comparable = unpricedTokens >= 0 && unpricedTokens <= tokensDelta;
+  const costDelta = comparable && current.todayCostUsd != null && previous.todayCostUsd != null && current.todayCostUsd >= previous.todayCostUsd
+    ? current.todayCostUsd - previous.todayCostUsd : null;
+  return { tokensDelta, costDelta, unpricedTokens };
 }

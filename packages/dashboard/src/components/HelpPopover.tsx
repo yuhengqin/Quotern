@@ -26,6 +26,14 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
     setLocalOpen(next);
     onOpenChange?.(next);
   }, [onOpenChange]);
+  // A quick click can open the help before the hover timer fires. After dismissal
+  // ignore that pending preview until the next interaction with the trigger.
+  const dismissed = useRef(false);
+  const allowPreview = () => { dismissed.current = false; };
+  const dismiss = useCallback(() => {
+    dismissed.current = true;
+    changeOpen(false);
+  }, [changeOpen]);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
@@ -33,7 +41,7 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
     ref: contentRef,
     isDisabled: !open,
     onInteractOutside: event => {
-      if (!anchorRef.current?.contains(event.target as Node)) changeOpen(false);
+      if (!anchorRef.current?.contains(event.target as Node)) dismiss();
     },
   });
   useEffect(() => {
@@ -41,7 +49,7 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
     const ownerDocument = anchorRef.current?.ownerDocument;
     const onScroll = (event: Event) => {
       const anchor = anchorRef.current;
-      if (anchor && event.target instanceof Node && event.target.contains(anchor)) changeOpen(false);
+      if (anchor && event.target instanceof Node && event.target.contains(anchor)) dismiss();
     };
     // Hover does not move focus, so Escape may originate outside this overlay.
     const onKeyDown = (event: KeyboardEvent) => {
@@ -51,7 +59,7 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
       if (contentRef.current?.contains(ownerDocument?.activeElement ?? null)) {
         anchorRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
       }
-      changeOpen(false);
+      dismiss();
     };
     ownerDocument?.addEventListener('scroll', onScroll, true);
     ownerDocument?.addEventListener('keydown', onKeyDown, true);
@@ -59,14 +67,18 @@ export function HelpPopup({ title, showTitle = true, children, trigger, isOpen, 
       ownerDocument?.removeEventListener('scroll', onScroll, true);
       ownerDocument?.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [open, changeOpen]);
-  return <span ref={anchorRef} className="inline-flex shrink-0 align-middle">
-    <PreviewTrigger delay={150} closeDelay={150} isOpen={open} onOpenChange={changeOpen}>
+  }, [open, dismiss]);
+  return <span ref={anchorRef} className="inline-flex shrink-0 align-middle"
+    onPointerEnter={allowPreview} onPointerDownCapture={allowPreview} onFocusCapture={allowPreview}>
+    <PreviewTrigger delay={150} closeDelay={150} isOpen={open} onOpenChange={next => {
+      if (!next || !dismissed.current) changeOpen(next);
+    }}>
       {typeof trigger === 'function' ? trigger(() => changeOpen(true)) : trigger}
-      <Popover.Content ref={contentRef} isNonModal maxHeight={448} placement="bottom start" offset={8} aria-label={showTitle ? undefined : title} aria-labelledby={showTitle ? headingId : undefined} className={cn('help-popup', !showTitle && 'help-popup--plain')}>
+      {/* An exiting hover preview can otherwise reappear at (0, 0) on the next pointer move. */}
+      {open && <Popover.Content ref={contentRef} isNonModal maxHeight={448} placement="bottom start" offset={8} aria-label={showTitle ? undefined : title} aria-labelledby={showTitle ? headingId : undefined} className={cn('help-popup', !showTitle && 'help-popup--plain')}>
         {showTitle && <h2 id={headingId} className="help-popup__title">{title}</h2>}
         <div className="help-popup__content">{children}</div>
-      </Popover.Content>
+      </Popover.Content>}
     </PreviewTrigger>
   </span>;
 }

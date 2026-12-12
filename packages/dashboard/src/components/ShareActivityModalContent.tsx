@@ -55,8 +55,10 @@ export function ShareSession({ initial, activeIndex, onActiveIndexChange }: {
   const cost = useShareReport(filters, Boolean(data) && !loading && !error);
   const preview = useMemo(() => {
     if (!data) return null;
-    const snapshot = buildShareSnapshot(data, filters, locale);
     const report = cost.report;
+    const snapshot = buildShareSnapshot(data, filters, locale, report?.breakdowns?.daily ? {
+      rows: report.breakdowns.daily, limited: report.coverage?.limited, range: { start: report.fromDate, end: report.toDate },
+    } : undefined);
     if (!report?.breakdowns) return snapshot;
     return { ...snapshot,
       summary: { ...snapshot.summary, totalTokens: report.summary.tokens, totalCostUsd: report.summary.knownCostUsd,

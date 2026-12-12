@@ -625,6 +625,8 @@ export interface UsageSummary {
   totalCostUsd: number;
   todayTokens: number;
   todayCostUsd: number;
+  /** Missing on older runtimes. A positive count makes todayCostUsd a subtotal. */
+  todayUnpricedTokens?: number;
   statsSince: string;
   bySource: SourceUsageRow[];
 }

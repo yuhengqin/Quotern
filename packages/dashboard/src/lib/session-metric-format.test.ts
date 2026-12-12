@@ -67,5 +67,8 @@ test('small nonzero session costs stay distinguishable from zero and unknown sub
   assert.equal(formatSessionUsd(0.0001, 'en'), '<$0.01');
   assert.equal(formatSessionUsd(-0.001, 'en'), '>-$0.01');
   assert.equal(formatSessionUsd(1.422123456789, 'en', { lowerBound: true }), '≥ $1.42');
+  assert.equal(formatSessionUsd(1.239, 'en', { lowerBound: true }), '≥ $1.23');
+  assert.equal(formatSessionUsd(1.15, 'en', { lowerBound: true }), '≥ $1.15');
+  assert.equal(formatSessionUsd(0, 'en', { lowerBound: true }), '≥ $0');
   assert.equal(formatSessionUsd(0.00000123, 'en', { lowerBound: true }), '> $0');
 });

@@ -13,6 +13,7 @@ import { useRollingDayRange } from '@/hooks/useRollingDayRange';
 import type { SessionListPage } from 'quotern-core';
 import { isCliBackend } from '@/lib/api';
 import { isDemoMode } from '@/lib/demo-runtime';
+import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';
 import { sourceLabel } from '../lib/tokens';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { parseSessionPageSearch, selectSessionPageRange, sessionAttributionKey, sessionPageRows, sessionTimeRangeControl, updateSessionPageSearch, type SessionPageSearch } from '../lib/session-page';
@@ -42,8 +43,12 @@ export function SessionsPage() {
   const list = useSessionList(search, dateRange, local && !target);
   const { data, error, retry } = target ? focused : list;
   const applied = target ? search : list.applied ?? search;
+  const boundLabel = (time: string | undefined, date: string | undefined) => time
+    ? new Date(time).toLocaleString(i18n.resolvedLanguage, { dateStyle: 'short', timeStyle: 'short', timeZone: DEFAULT_STATS_TIMEZONE })
+    : date;
   const previousScope = data && !target && !list.currentData ? [
-    data.range?.fromDate ?? applied.start, data.range?.toDate ?? applied.end, ...applied.scopeSources.map(sourceLabel), ...applied.sources.map(sourceLabel),
+    boundLabel(data.range?.fromTime, data.range?.fromDate ?? applied.start),
+    boundLabel(data.range?.toTime, data.range?.toDate ?? applied.end), ...applied.scopeSources.map(sourceLabel), ...applied.sources.map(sourceLabel),
     applied.project, applied.model, applied.q,
   ].filter(Boolean).join(' · ') : '';
   const pageData = data && 'pagination' in data && 'facets' in data ? data as SessionListPage : undefined;
@@ -86,7 +91,7 @@ export function SessionsPage() {
         <Button size="sm" variant="tertiary" onPress={() => update({ group: undefined })}>{t('usage.activity.allSessions')}</Button>
       </div>}
       {!data ? !error && <p role="status" className="py-12 text-center text-sm text-muted">{t('usage.activity.loading')}</p> : <>
-        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} applied={applied} exportDisabled={!list.currentData || Boolean(error)} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
+        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} applied={applied} stale={!list.currentData} exportDisabled={Boolean(error)} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
         <SessionCoverageNote snapshot={data} />
       </>}
     </>}

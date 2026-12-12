@@ -89,7 +89,7 @@ export async function createDesktopService(profile: string, emit: (channel: stri
             if (mode === 'quota') title = quotaTrayTitle(providers,locale);
             else {
               const response = await localApiRequest('/functions/tud-usage-summary');
-              const body = response.body as {success?:boolean;data?:{todayCostUsd?:number;todayTokens?:number}};
+              const body = response.body as {success?:boolean;data?:Parameters<typeof formatTrayUsage>[0]};
               if (body.success && body.data) title = formatTrayUsage(body.data, mode, tokenUnit, locale);
             }
           }

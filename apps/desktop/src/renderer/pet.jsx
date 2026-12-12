@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { formatTokens, formatUsd } from "../../../../packages/dashboard/src/lib/format";
+import { formatTokens, formatUsageCost } from "../../../../packages/dashboard/src/lib/format";
 import { useTokenUnitMode } from "../../../../packages/dashboard/src/hooks/useTokenUnitMode";
 import {
   buildQuipPool,
@@ -71,10 +71,11 @@ const TAP_ANIMATIONS = [
 // Idle variety: rotate every 12–25s, weighted toward the calm "living" pose.
 function readPetUsage() {
   const tk = Number(window.__ttPetTokens);
-  const cost = Number(window.__ttPetCostUsd);
+  const cost = window.__ttPetCostUsd;
   return {
     tokens: Number.isFinite(tk) ? tk : 0,
-    costUsd: Number.isFinite(cost) ? cost : 0,
+    costUsd: Number.isFinite(cost) ? cost : null,
+    unpricedTokens: window.__ttPetStats?.todayUnpricedTokens,
   };
 }
 
@@ -87,7 +88,8 @@ function readPetStats() {
   const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
   return {
     todayTokens: num(s?.todayTokens, today.tokens),
-    todayCostUsd: num(s?.todayCostUsd, today.costUsd),
+    todayCostUsd: today.costUsd,
+    todayUnpricedTokens: today.unpricedTokens,
     conversations: num(s?.conversations),
     last7dTokens: num(s?.last7dTokens),
     last7dActiveDays: num(s?.last7dActiveDays),
@@ -800,7 +802,7 @@ function Pet() {
       tokens: s.todayTokens,
       tokensText: formatTokens(s.todayTokens, unitSystem, locale),
       unitSystem,
-      costText: formatUsd(costValue, locale),
+      costText: formatUsageCost({ costUsd: costValue, tokens: s.todayTokens, unpricedTokens: s.todayUnpricedTokens }, locale),
       costValue,
       limitText: formatPetLimitSummary(locale, limitSummaries[0] || null),
       isSyncing,
@@ -880,7 +882,7 @@ function Pet() {
     };
   }).filter(Boolean);
   const tokenUsageText = today.tokens > 0
-    ? `${L.today} ${formatTokens(today.tokens, unitSystem, locale)} · ${formatUsd(today.costUsd, locale)}`
+    ? `${L.today} ${formatTokens(today.tokens, unitSystem, locale)} · ${formatUsageCost(today, locale)}`
     : "";
   const usageText = isDisconnected
     ? L.offline
@@ -894,7 +896,7 @@ function Pet() {
       const costValue = modelStatus.costDelta;
       // A host that can't attribute the increase to a model sends no name.
       const label = modelStatus.modelName || L.newUsage;
-      bubbleText = `${label} · +${formatTokens(modelStatus.tokensDelta, unitSystem, locale)} (${formatUsd(costValue, locale)})`;
+      bubbleText = `${label} · +${formatTokens(modelStatus.tokensDelta, unitSystem, locale)} (${formatUsageCost({ costUsd: costValue, tokens: modelStatus.tokensDelta, unpricedTokens: modelStatus.unpricedTokens }, locale)})`;
     } else if (hovering) {
       bubbleText = usageText;
     }
@@ -907,7 +909,7 @@ function Pet() {
     ? {
       tokenText: today.tokens > 0 ? formatTokens(today.tokens, unitSystem, locale) : "",
       costText: today.tokens > 0
-        ? `${formatUsd(today.costUsd, locale)} · ${L.today}`
+        ? `${formatUsageCost(today, locale)} · ${L.today}`
         : "",
       limits: limitItems,
       ariaLabel: [tokenUsageText, limitText].filter(Boolean).join(" · "),

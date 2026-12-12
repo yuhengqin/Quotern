@@ -740,7 +740,7 @@ function percentChange(current: number, previous: number) {
 
 function percentage(part: number, total: number) {
   if (total <= 0) return 0;
-  return Math.round((part / total) * 1_000) / 10;
+  return (part / total) * 100;
 }
 
 function slugify(value: string) {

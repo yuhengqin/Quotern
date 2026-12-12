@@ -46,7 +46,7 @@ function buildModelRowsFromDailyModels(
         costUsd: costs[index] ?? 0,
         pct:
           tokenTotal > 0
-            ? Math.round((tokens / tokenTotal) * 1000) / 10
+            ? (tokens / tokenTotal) * 100
             : 0,
       };
     })
@@ -107,7 +107,7 @@ function buildProjectRowsFromDaily(
             costUsd: modelCosts[index] ?? 0,
             pct:
               project.tokens > 0
-                ? Math.round((tokens / project.tokens) * 1000) / 10
+                ? (tokens / project.tokens) * 100
                 : 0,
           };
         })
@@ -119,7 +119,7 @@ function buildProjectRowsFromDaily(
         costUsd: projectCosts[projectIndex] ?? 0,
         pct:
           dayTokenTotal > 0
-            ? Math.round((project.tokens / dayTokenTotal) * 1000) / 10
+            ? (project.tokens / dayTokenTotal) * 100
             : 0,
         models,
       };
@@ -198,14 +198,14 @@ function buildBySourceFromModels(
       localMetrics: mergeCompleteLocalMetrics(v.metricParts),
       tokens: v.tokens,
       costUsd: Math.round(v.costUsd * 1e8) / 1e8,
-      pct: grand > 0 ? Math.round((v.tokens / grand) * 1000) / 10 : 0,
+      pct: grand > 0 ? (v.tokens / grand) * 100 : 0,
       models: Array.from(v.models.entries())
         .map(([model, m]) => ({
           model,
           localMetrics: mergeCompleteLocalMetrics(m.metricParts),
           tokens: m.tokens,
           costUsd: Math.round(m.costUsd * 1e8) / 1e8,
-          pct: v.tokens > 0 ? Math.round((m.tokens / v.tokens) * 1000) / 10 : 0,
+          pct: v.tokens > 0 ? (m.tokens / v.tokens) * 100 : 0,
         }))
         .sort((a, b) => b.tokens - a.tokens),
     }))

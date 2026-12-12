@@ -7,6 +7,7 @@ import {
   petDockTarget,
   petPointerRegion,
   petWindowSize,
+  petUsageDelta,
   toPetStats,
 } from './pet-core.js';
 
@@ -104,4 +105,13 @@ test('rolling windows exclude older active days when the daily series is sparse'
   assert.equal(stats.last7dActiveDays, 2);
   assert.equal(stats.last30dTokens, 170);
   assert.equal(stats.last30dAvgPerDay, 6);
+});
+
+test('pet increments use the same day and carry partial cost coverage', () => {
+  const stats = (date: string, todayTokens: number, todayUnpricedTokens: number) =>
+    toPetStats({ todayTokens, todayUnpricedTokens, todayCostUsd: 0 }, {}, {}, date);
+  const previous = stats('2026-10-15', 5, 5);
+  assert.equal(petUsageDelta(previous, stats('2026-10-16', 10, 5)), null);
+  assert.deepEqual(petUsageDelta(previous, stats('2026-10-15', 10, 8)), { tokensDelta: 5, costDelta: 0, unpricedTokens: 3 });
+  assert.equal(petUsageDelta(previous, stats('2026-10-15', 10, 0))?.costDelta, null);
 });

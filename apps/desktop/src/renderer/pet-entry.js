@@ -14,7 +14,7 @@ function applyState(state) {
   window.__quoternPetCatalog = state.catalog || [];
   window.__ttPetStats = stats;
   window.__ttPetTokens = stats.todayTokens || 0;
-  window.__ttPetCostUsd = stats.todayCostUsd || 0;
+  window.__ttPetCostUsd = stats.todayCostUsd ?? null;
   window.__ttPetConnected = state.connected;
   window.__ttPetLocale = state.locale || 'zh-CN';
   window.__ttPetCharacter = state.settings?.character || 'clawd';

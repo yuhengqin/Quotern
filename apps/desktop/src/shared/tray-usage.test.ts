@@ -24,6 +24,10 @@ test('formats tray usage with cost and tokens', () => {
   // Sub-cent cost
   assert.equal(formatTrayUsage({ todayCostUsd: 0.004, todayTokens: 500 }), '500 Token · <$0.01');
 
+  assert.equal(formatTrayUsage({ todayCostUsd: 0.004, todayTokens: 500, todayUnpricedTokens: 250 }), '500 Token · > $0');
+  assert.equal(formatTrayUsage({ todayCostUsd: 0, todayTokens: 500, todayUnpricedTokens: 500 }), '500 Token · —');
+  assert.equal(formatTrayUsage({ todayCostUsd: 0, todayTokens: 500, todayUnpricedTokens: 250 }), '500 Token · ≥ $0');
+
   // Free model (cost 0, but tokens > 0)
   assert.equal(formatTrayUsage({ todayCostUsd: 0, todayTokens: 45200 }), '45.2K Token · $0');
   assert.equal(formatTrayUsage({ todayCostUsd: 0, todayTokens: 800 }), '800 Token · $0');

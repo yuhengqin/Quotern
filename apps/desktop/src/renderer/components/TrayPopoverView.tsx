@@ -295,7 +295,7 @@ export function TrayPopoverView() {
   const costLoading = !trendCost && !reportSummary && costExplanation.loading && !costExplanation.error;
   const costUnavailable = !trendCost && !reportSummary && Boolean(costExplanation.error);
   const costUnknown = trendCost
-    ? (trendCost.tokens > 0 && (trendCost.unpricedTokens >= trendCost.tokens || (trendCost.costUsd === null && trendCost.knownCostUsd === 0)))
+    ? (trendCost.tokens > 0 && (trendCost.unpricedTokens >= trendCost.tokens || (trendCost.costUsd === null && !trendCost.unpricedTokens)))
     : Boolean(reportSummary && reportSummary.tokens > 0 && reportSummary.costExplanation.unpricedTokens >= reportSummary.tokens);
   const costHasUnpriced = trendCost
     ? (trendCost.unpricedTokens > 0 || (trendCost.tokens > 0 && trendCost.costUsd === null))

@@ -4,9 +4,9 @@ import { Button, Card, Modal } from '@heroui/react';
 import { UNSAFE_PortalProvider } from 'react-aria/PortalProvider';
 import { useTranslation } from 'quotern-i18n/react';
 import { normalizeLocale } from 'quotern-i18n';
-import { buildModelRibbonGeometry, buildModelTokenShare, type ModelRibbonRow } from '../lib/model-token-share';
+import { buildModelRibbonGeometry, buildModelTokenShare, unknownCost, type ModelRibbonRow } from '../lib/model-token-share';
 import { formatDashboardMetric } from '../lib/dashboard-metric-format';
-import { formatPct, formatTokens, formatUsd } from '../lib/format';
+import { formatPct, formatTokens, formatUsageCost, formatUsd } from '../lib/format';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
 import { DistributionRowList } from './UsageDistributionCard';
 import './model-token-share.css';
@@ -28,6 +28,9 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const view = useMemo(() => buildModelTokenShare(rows, metric, hiddenIds), [rows, metric, hiddenIds]);
   const { items } = view;
+  const totalLabel = metric === 'cost' && view.hasUnknownCosts
+    ? formatUsd(view.hasKnownCosts ? view.total : null, locale, { lowerBound: true })
+    : formatDashboardMetric(metric, view.total, locale);
 
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -70,9 +73,9 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
       <div className="min-w-0">
         <Card.Title>{title}</Card.Title>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
-          <span>{view.hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens' : t('usage.common.estimatedCost')}
-            {metric === 'cost' && view.hasUnknownCosts && ` · ${t('usage.explorer.knownSubtotal')}`}</span>
-          <strong key={formatDashboardMetric(metric, metric === 'cost' && view.hasUnknownCosts && !view.hasKnownCosts ? Number.NaN : view.total, locale)} className="metric-reading font-medium text-foreground tabular-nums" data-model-share-total>{formatDashboardMetric(metric, metric === 'cost' && view.hasUnknownCosts && !view.hasKnownCosts ? Number.NaN : view.total, locale)}</strong>
+          <span>{view.hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens'
+            : t(view.hasUnknownCosts && view.hasKnownCosts ? 'usage.explorer.knownSubtotal' : 'usage.common.estimatedCost')}</span>
+          <strong key={totalLabel} className="metric-reading font-medium text-foreground tabular-nums" data-model-share-total>{totalLabel}</strong>
         </p>
       </div>
       <DashboardMetricTabs ariaLabel={t('usage.distribution.metricAria', { title })} metrics={METRICS} selectedMetric={metric} onMetricChange={setMetric} />
@@ -106,11 +109,11 @@ export const ModelTokenShareCard = memo(function ModelTokenShareCard({ rows }: {
                   <span className="model-share-topline">
                     <span className="model-share-dot" style={{ backgroundColor: item.color }} aria-hidden="true" />
                     <span className="model-share-name">{name}</span>
-                    <span id={`${itemDescription}-share`} className="model-share-percentage tabular-nums">{item.hidden || (metric === 'cost' && !Number.isFinite(item.costUsd)) ? '—' : formatPct(item.share)}</span>
+                    <span id={`${itemDescription}-share`} className="model-share-percentage tabular-nums">{item.hidden || (metric === 'cost' && unknownCost(item)) ? '—' : formatPct(item.share)}</span>
                   </span>
                   <span id={`${itemDescription}-metrics`} className="model-share-meta tabular-nums">
                     <span>{formatTokens(item.tokens)} Token</span><span aria-hidden="true">·</span>
-                    <span>{t('usage.distribution.estimatedCost', { amount: formatUsd(item.costUsd) })}</span>
+                    <span>{t('usage.distribution.estimatedCost', { amount: formatUsageCost(item, locale) })}</span>
                   </span>
                   <span className="model-share-mini-bar" aria-hidden="true"><span style={{ width: `${item.share}%`, backgroundColor: item.color }} /></span>
                 </button>

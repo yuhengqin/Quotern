@@ -124,7 +124,7 @@ function SessionList({ rows, total, scope, range }: { rows: SessionActivity[]; t
   </>;
 }
 
-export function SessionBrowser({ rows, availableSessions = rows, usage, value, applied = value, exportDisabled = false, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; applied?: SessionPageSearch; exportDisabled?: boolean; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
+export function SessionBrowser({ rows, availableSessions = rows, usage, value, applied = value, stale = false, exportDisabled = false, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; applied?: SessionPageSearch; stale?: boolean; exportDisabled?: boolean; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
   const { t, i18n } = useTranslation();
   const { q: query, sources, project, sort, direction } = value;
   // Router navigation is asynchronous; acknowledge edits before it updates the URL.
@@ -219,7 +219,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
     resultTop.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [loading, result.page, value.pageSize]);
   const exportCsv = async () => {
-    if (exporting || loading || exportDisabled || searchQuery !== query) return;
+    if (exporting || loading || stale || exportDisabled || searchQuery !== query) return;
     setExporting(true); setExportError(false);
     try {
       const csv = onExport ? await onExport() : sessionCsv(filtered);
@@ -283,7 +283,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
         <SessionSortControl sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} onChange={onChange} />
       </div>
       <div role="group" aria-label={t('usage.activity.listActions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 border-l border-separator pl-3">
-        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading || exportDisabled || searchQuery !== query}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
+        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading || stale || exportDisabled || searchQuery !== query}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
       </div>
       </div>
       {hasFilters && <div role="group" aria-label={t('usage.activity.selectedFilters')} className="panel-arrival flex min-w-0 flex-wrap items-center gap-1">
@@ -302,7 +302,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
         </p>
       </div>
       {exportError && <p role="status" className="text-xs text-warning">{t('usage.activity.exportFailed')}</p>}
-      {filtered.length ? groups.map(group=><section inert={applied !== value} key={group.label}>{group.label&&<h2 className="my-3 break-words text-sm font-medium">{group.label}</h2>}<SessionRows rows={group.sessions} availableSessions={availableSessions} childrenByParent={threads.children} showTokenShare={Boolean(usage)} range={range} sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} /></section>) : <p className="py-8 text-center text-sm text-muted">{t('usage.activity.noMatches')}</p>}
+      {filtered.length ? groups.map(group=><section inert={stale} key={group.label}>{group.label&&<h2 className="my-3 break-words text-sm font-medium">{group.label}</h2>}<SessionRows rows={group.sessions} availableSessions={availableSessions} childrenByParent={threads.children} showTokenShare={Boolean(usage)} range={range} sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} /></section>) : <p className="py-8 text-center text-sm text-muted">{t('usage.activity.noMatches')}</p>}
     </div>
     <SessionPagination page={result.page} pages={result.pages} pageSize={value.pageSize} totalRoots={totalRoots} loading={loading} onChange={onChange} />
   </section>;

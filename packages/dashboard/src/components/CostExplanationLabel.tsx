@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { HelpPopover } from './HelpPopover';
 import { useTranslation } from 'quotern-i18n/react';
 import type { UsageReport } from 'quotern-core';
-import { formatTokens, formatUsd } from '../lib/format';
+import { formatPercentageValue, formatTokens, formatUsd } from '../lib/format';
 
 /** Keep the explanation brief; disclose only pricing exceptions on request. */
 export function CostExplanationLabel({ report, loading, error }: {
@@ -31,7 +31,7 @@ export function CostExplanationLabel({ report, loading, error }: {
                   {explanation.estimatedCostUsd > 0 && <><span className="text-muted">{t('usage.cost.priceEstimate')}</span><span className="text-right">{formatUsd(explanation.estimatedCostUsd)}</span></>}
                   <p className="col-span-2 text-muted">{t('usage.cost.reportedMayBeEstimate')}</p>
                 </div>}
-                {explanation.defaultPricedTokens > 0 && <p className="text-warning">{t('usage.cost.defaultPriceTokens', { tokens: formatTokens(explanation.defaultPricedTokens), percent: explanation.totalTokens ? (explanation.defaultPricedTokens / explanation.totalTokens * 100).toFixed(1) : '0' })}</p>}
+                {explanation.defaultPricedTokens > 0 && <p className="text-warning">{t('usage.cost.defaultPriceTokens', { tokens: formatTokens(explanation.defaultPricedTokens), percent: explanation.totalTokens ? formatPercentageValue(explanation.defaultPricedTokens / explanation.totalTokens * 100) : '0' })}</p>}
                 {explanation.unpricedTokens > 0 && <p className="text-warning">{t('usage.cost.unpricedTokens', { tokens: formatTokens(explanation.unpricedTokens), amount: formatUsd(partial ? explanation.knownCostUsd : null, undefined, { lowerBound: true }) })}</p>}
                 {affectedEntries.length > 0 && <details>
                   <summary className="w-fit cursor-pointer rounded text-muted outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{t('usage.cost.affectedModels', { count: affectedEntries.length })}</summary>

@@ -53,7 +53,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   const { q: initialQuery, models: sessionModels } = useMemo(() => parsePricingSearch(search), [search]);
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setInput] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [providerFilters, setProviderFilters] = useState<string[]>([]);
   const [advancedFilters, setAdvancedFilters] = useState<PricingAdvancedFilters>(EMPTY_PRICING_FILTERS);
@@ -81,17 +81,18 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const closeEditor = () => { setEditingModel(null); requestAnimationFrame(() => { (editorReturn.current?.isConnected ? editorReturn.current : editorTrigger.current)?.focus({ preventScroll: true }); }); };
   const { currency, setCurrency, exchangeRate, exchangeStatus, refreshExchangeRate, setManualExchangeRate } = usePricingCurrency();
 
-  useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
+  useEffect(() => { setInput(initialQuery); }, [initialQuery]);
+  const setQuery = (q: string) => {
+    setInput(q);
+    void navigate({
+      to: '/pricing', search: previous => ({ ...parsePricingSearch(previous), q }),
+      replace: true, resetScroll: false,
+    });
+  };
   useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      setDebouncedQuery(query);
-      if (query !== initialQuery) void navigate({
-        to: '/pricing', search: previous => ({ ...parsePricingSearch(previous), q: query }),
-        replace: true, resetScroll: false,
-      });
-    }, 160);
+    const timeout = window.setTimeout(() => setDebouncedQuery(query), 160);
     return () => window.clearTimeout(timeout);
-  }, [query, initialQuery, navigate]);
+  }, [query]);
   useEffect(() => {
     let cancelled = false;
     let sequence = 0;
@@ -175,7 +176,14 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
     return provider?.key === 'unknown' ? t('pricing.provider.other') : provider?.label ?? key;
   };
   const clearSessionModels = (q = query) => { void navigate({ to: '/pricing', search: { q } }); };
-  const clearFilters = () => { setQuery(''); setDebouncedQuery(''); setProviderFilters([]); setAdvancedFilters(EMPTY_PRICING_FILTERS); setUsedOnly(false); if (sessionModels?.length) clearSessionModels(''); };
+  const clearFilters = () => {
+    if (sessionModels?.length) clearSessionModels('');
+    else setQuery('');
+    setDebouncedQuery('');
+    setProviderFilters([]);
+    setAdvancedFilters(EMPTY_PRICING_FILTERS);
+    setUsedOnly(false);
+  };
   const tableTimestamp = catalog?.generatedAt ?? catalog?.updatedAt;
   const dateLabel = tableTimestamp && Number.isFinite(Date.parse(tableTimestamp)) ? new Date(tableTimestamp).toLocaleString(locale, { hour12: false }) : t('pricing.summary.unknownDate');
   const tableDateKind = catalog?.generatedAt ? t('pricing.summary.generatedAt') : t('pricing.summary.updatedAt');

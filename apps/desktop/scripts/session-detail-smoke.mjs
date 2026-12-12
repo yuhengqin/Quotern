@@ -591,6 +591,9 @@ async function main() {
   assert.equal(await selectedBrowser.evaluate(`(() => { const p=[...document.querySelectorAll('[role="dialog"]')].at(-1); return p.innerText.includes('北京时间（UTC+8）') && !p.innerText.includes('可能不涵盖会话全部历史'); })()`), true, 'regular period help does not explain notification history');
   await selectedBrowser.key('Escape');
   await until(() => selectedBrowser.evaluate('document.querySelectorAll("[role=dialog]").length===1'), 'selected period help closes');
+  // Keep the pointer on the trigger past the 150 ms hover delay.
+  await wait(200);
+  assert.equal(await selectedBrowser.evaluate('document.querySelectorAll("[role=dialog]").length'), 1, 'a pending hover cannot reopen dismissed help');
   await selectedBrowser.click(button('含关联会话'));
   const seededCalls = activityCalls.length;
   await selectedBrowser.click(childLink);

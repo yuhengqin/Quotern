@@ -37,3 +37,14 @@ test('pet hints follow token preference and preserve small positive costs', () =
   assert.match(local.hoverText, /<\$0\.01/);
   assert.match(buildDshPetCompanion(state, null, 'international').hoverText, /3\.7M/);
 });
+
+test('companions distinguish missing prices from zero and partial costs', () => {
+  const cost = (todayUnpricedTokens: number, todayCostUsd?: number) => buildDshPetCompanion({
+    connected: true, syncing: false, locale: 'en',
+    stats: toPetStats({ todayTokens: 20, todayCostUsd, todayUnpricedTokens }, {}, {}, '2026-10-22'),
+  }, null).quips[1];
+  assert.equal(cost(20, 0), 'Reference cost —');
+  assert.equal(cost(0), 'Reference cost —');
+  assert.equal(cost(4, 0.004), 'Reference cost > $0');
+  assert.equal(cost(0, 0), 'Reference cost $0');
+});

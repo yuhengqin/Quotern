@@ -17,6 +17,7 @@ import type { DailyUsageRow, ModelBreakdownRow } from '@/lib/api';
 import {
   formatTokens,
   formatTokensExact,
+  formatPercentageValue,
   formatUsd,
 } from '../../../../../packages/dashboard/src/lib/format';
 import { cn } from '../../../../../packages/dashboard/src/lib/utils';
@@ -125,7 +126,7 @@ export const DashboardOverviewCard = memo(function DashboardOverviewCard({
       caption:
         cacheHitRate == null
           ? null
-          : t('usage.overview.cacheHitRate', { percent: (cacheHitRate * 100).toFixed(1) }),
+          : t('usage.overview.cacheHitRate', { percent: formatPercentageValue(cacheHitRate * 100) }),
       trend: {
         comparison: metricTrends.inputTokens,
         display: 'tokens' as const,

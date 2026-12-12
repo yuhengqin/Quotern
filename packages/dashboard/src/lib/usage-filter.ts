@@ -469,7 +469,7 @@ export function filterProjectRowsBySources(
       costUsd,
       models: models.map((model) => ({
         ...model,
-        pct: tokens > 0 ? Math.round((model.tokens / tokens) * 1_000) / 10 : 0,
+        pct: tokens > 0 ? (model.tokens / tokens) * 100 : 0,
       })),
     });
   }
@@ -498,20 +498,23 @@ export function buildToolModelDistributions(
     color: chartColor(index),
     tokens: row.tokens,
     costUsd: row.costUsd,
+    unpricedTokens: row.unpricedTokens,
     durationMinutes: 0,
   }));
 
   const modelTotals = new Map<string, {
     tokens: number;
     costUsd: number;
+    unpricedTokens: number;
     metricParts: (LocalUsageMetrics | undefined)[];
   }>();
   for (const tool of activeTools) {
     for (const model of tool.models) {
       if (!model.model || model.tokens <= 0) continue;
-      const entry = modelTotals.get(model.model) ?? { tokens: 0, costUsd: 0, metricParts: [] };
+      const entry = modelTotals.get(model.model) ?? { tokens: 0, costUsd: 0, unpricedTokens: 0, metricParts: [] };
       entry.tokens += model.tokens;
       entry.costUsd += model.costUsd;
+      entry.unpricedTokens += model.unpricedTokens ?? 0;
       entry.metricParts.push(model.localMetrics);
       modelTotals.set(model.model, entry);
     }
@@ -526,6 +529,7 @@ export function buildToolModelDistributions(
       color: chartColor(index),
       tokens: usage.tokens,
       costUsd: usage.costUsd,
+      unpricedTokens: usage.unpricedTokens,
       durationMinutes: 0,
     }));
 

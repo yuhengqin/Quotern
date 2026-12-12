@@ -1,4 +1,4 @@
-import { formatTokenCount, formatUsd, type TokenUnitMode } from 'quotern-i18n/usage-numbers';
+import { formatTokenCount, formatUsageCost, type TokenUnitMode } from 'quotern-i18n/usage-numbers';
 import type { PetState } from '../../shared/pet.js';
 import type { QuotaState } from '../../shared/quota.js';
 
@@ -28,7 +28,7 @@ export function buildDshPetCompanion(state: Pick<PetState, 'stats' | 'connected'
   const s = state.stats;
   const tokens = `${m[0]} ${number(s.todayTokens)} tokens`;
   // This aggregate includes estimates; never describe it as a bill or account balance.
-  const cost = `${m[1]} ${formatUsd(s.todayCostUsd, key)}`;
+  const cost = `${m[1]} ${formatUsageCost({ costUsd: s.todayCostUsd, tokens: s.todayTokens, unpricedTokens: s.todayUnpricedTokens }, key)}`;
   const limits = (quota?.providers ?? []).filter(provider => provider.status === 'ready' && !provider.stale)
     .flatMap(provider => provider.windows.filter(window => window.analysisEligible !== false && Number.isFinite(window.usedPercent))
       .map(window => `${provider.label} · ${[window.groupLabel, window.label].filter(Boolean).join(' ')} ${m[10]} ${Math.round(window.usedPercent)}%`));

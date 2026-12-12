@@ -12,7 +12,7 @@ import {
   type ProjectModelChartSeries,
   type ProjectModelStackedChartRow,
 } from '../lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '../lib/format';
+import { formatPct, formatTokens, formatUsageCost } from '../lib/format';
 import { sourceLabel } from '../lib/tokens';
 import { cn } from '../lib/utils';
 import { HelpPopover } from './HelpPopover';
@@ -22,7 +22,7 @@ const PROJECT_ROW_HEIGHT = 56;
 const MAX_VISIBLE_PROJECT_ROWS = 5;
 function percentage(part: number, total: number) {
   if (total <= 0) return 0;
-  return Math.round((part / total) * 1_000) / 10;
+  return (part / total) * 100;
 }
 
 function isUnknownProject(row: Pick<DashboardProjectUsageRow, 'project' | 'label'>): boolean {
@@ -174,7 +174,7 @@ function ProjectStackedList({
   const { t } = useTranslation();
   return (
     <div aria-labelledby={headingId} className="w-full min-w-0 space-y-1">
-      {rows.map(row => <UsageRowDetails key={row.project} title={isUnknownProject(row) ? t('usage.project.unknown') : row.label} tokens={row.tokens} costUsd={row.costUsd}
+      {rows.map(row => <UsageRowDetails key={row.project} title={isUnknownProject(row) ? t('usage.project.unknown') : row.label} tokens={row.tokens} costUsd={row.costUsd} unpricedTokens={row.unpricedTokens}
         models={series.flatMap(item => { const segment = row.segments[item.key]; return segment ? [{ ...segment, label: segment.source ? `${sourceLabel(segment.source)} · ${segment.model}` : segment.model, color: item.color }] : []; })}>
         <div className="grid w-full min-w-0 grid-cols-[minmax(0,7rem)_minmax(0,1fr)_60px] items-center gap-x-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_60px] sm:gap-x-3">
           <ProjectLabelColumn rows={[row]} />
@@ -214,7 +214,7 @@ function ProjectLabelColumn({
               aria-hidden="true"
               className="mt-0.5 block text-[11px] leading-tight text-muted tabular-nums"
             >
-              {t('usage.common.modelCount', { count: row.modelCount })} · {formatUsd(row.costUsd)}
+              {t('usage.common.modelCount', { count: row.modelCount })}<span className="hidden sm:inline"> · </span><span className="block whitespace-nowrap sm:inline">{formatUsageCost(row)}</span>
             </span>
           </span>
         </div>
@@ -363,7 +363,7 @@ function ProjectStackedBars({
               </div>
               <span className="text-muted tabular-nums">
                 {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
+                {formatUsageCost(hovered.segment)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
               <span className="text-[10px] text-muted">
@@ -418,7 +418,7 @@ function AccessibleProjectDetails({
           <li key={row.project}>
             {t('usage.project.accessibleRow', {
               project: isUnknownProject(row) ? t('usage.project.unknown') : row.label,
-              tokens: formatTokens(row.tokens), cost: formatUsd(row.costUsd),
+              tokens: formatTokens(row.tokens), cost: formatUsageCost(row),
               percent: formatPct(row.pct),
               models: t('usage.common.modelCount', { count: row.modelCount }),
             })}
@@ -434,7 +434,7 @@ function AccessibleProjectDetails({
                         ? `${sourceLabel(segment.source)} · ${segment.model}`
                         : segment.model,
                       tokens: formatTokens(segment.tokens),
-                      cost: formatUsd(segment.costUsd), percent: formatPct(segment.pct),
+                      cost: formatUsageCost(segment), percent: formatPct(segment.pct),
                     })}
                   </li>
                 );

@@ -42,12 +42,14 @@ import { dashboardReadingFeedback, EMPTY_USAGE_MESSAGE, usageErrorDescription, u
 import {
   buildVisibleMetricTrends,
   buildToolModelDistributions,
+  sourceInSet,
   filterHeatmapDaysBySources,
   filterModelRowsBySources,
   filterProjectRowsBySources,
   filterTrendRowsBySources,
   summarizeTrendRows,
 } from '../lib/usage-filter';
+import { applyProjectCosts, applyToolCosts } from '../lib/breakdown-costs';
 
 /**
  * Tabs `range` updates immediately; data fetch waits until after paint so
@@ -92,8 +94,10 @@ export function DashboardPage() {
   const { publishSnapshot } = useShareSnapshot();
   const dataRange = useDeferredDashboardRange(range);
   const rangeDays = customRange ? dateRangeDays(customRange) : DASHBOARD_RANGE_DAYS[dataRange];
-  const rollingRange = useRollingDayRange(!customRange && dataRange === 'last-24-hours');
+  const rollingDay = useRollingDayRange(!customRange && (range === 'last-24-hours' || dataRange === 'last-24-hours'));
+  const rollingRange = dataRange === 'last-24-hours' ? rollingDay : null;
   const queryRange = rollingRange ?? customRange;
+  const navigationRange = range === 'last-24-hours' && !customRange ? rollingDay : customRange;
   const { data, error, hasReading, loading, refreshing, reload, source } =
     useDashboardData(rangeDays, selectedDate, queryRange);
   useDashboardReturnState(selectedDate, selectedTools, loading);
@@ -143,13 +147,14 @@ export function DashboardPage() {
     setRange(next);
   };
 
+  const requireCostEvidence = source === 'api' && isCliBackend();
   const visibleToolRows = useMemo(
     () => {
-      if (selectedTools.length === 0) return view.toolModelUsage;
       const selected = new Set(selectedTools);
-      return view.toolModelUsage.filter((row) => selected.has(row.source));
+      const rows = selected.size ? view.toolModelUsage.filter(row => sourceInSet(row.source, selected)) : view.toolModelUsage;
+      return requireCostEvidence ? applyToolCosts(rows, costExplanation.report?.summary.costExplanation.entries) : rows;
     },
-    [selectedTools, view.toolModelUsage],
+    [selectedTools, view.toolModelUsage, costExplanation.report, requireCostEvidence],
   );
   const visibleDistributions = useMemo(
     () => buildToolModelDistributions(visibleToolRows),
@@ -202,8 +207,11 @@ export function DashboardPage() {
       : t('usage.range.todayHours')
     : customRange ? formatDashboardDateRange(customRange) : t('usage.range.lastDaysShort', { count: rangeDays });
   const visibleProjectRows = useMemo(
-    () => filterProjectRowsBySources(view.projectModelUsage, selectedTools),
-    [selectedTools, view.projectModelUsage],
+    () => {
+      const rows = filterProjectRowsBySources(view.projectModelUsage, selectedTools);
+      return requireCostEvidence ? applyProjectCosts(rows, costExplanation.report?.breakdowns?.projects) : rows;
+    },
+    [selectedTools, view.projectModelUsage, costExplanation.report, requireCostEvidence],
   );
   const visibleSummary = useMemo(
     () =>
@@ -322,7 +330,7 @@ export function DashboardPage() {
       className="dashboard-page flex w-full min-w-0 flex-col"
       onClickCapture={(event) => {
         const href = (event.target as Element).closest('a[href]')?.getAttribute('href');
-        if (href && /\/(pricing|achievements|sessions)(?:[?#]|$)/.test(href)) rememberDashboardScroll(selectedDate, selectedTools);
+        if (href && /\/(pricing|achievements|sessions|performance)(?:[?#]|$)/.test(href)) rememberDashboardScroll(selectedDate, selectedTools);
       }}
     >
       <DashboardFilter
@@ -333,7 +341,7 @@ export function DashboardPage() {
         value={range}
         onChange={handleRangeChange}
         onToolsChange={setSelectedTools}
-        sessionScope={{ days: rangeDays, selectedDate, dateRange: queryRange, sources: selectedTools }}
+        sessionScope={{ days: customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, dateRange: navigationRange, sources: selectedTools }}
       />
 
       {selectedDate && (

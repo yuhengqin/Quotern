@@ -49,6 +49,7 @@ export function aggregateUsageSummary(
   const today = localDateNow(timeZone, now);
   let todayTokens = 0;
   let todayCostUsd = 0;
+  let todayUnpricedTokens = 0;
 
   for (const row of rows) {
     const tokens = computeTokens(row);
@@ -90,6 +91,7 @@ export function aggregateUsageSummary(
     if (date === today) {
       todayTokens += tokens;
       todayCostUsd += cost;
+      todayUnpricedTokens += explainRowCost(row).unpricedTokens;
     }
   }
 
@@ -123,6 +125,7 @@ export function aggregateUsageSummary(
     totalCostUsd: roundCostUsd(totalCostUsd),
     todayTokens,
     todayCostUsd: roundCostUsd(todayCostUsd),
+    todayUnpricedTokens,
     statsSince,
     bySource,
   };

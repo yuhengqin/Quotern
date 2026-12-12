@@ -26,7 +26,7 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 
 - 用量统计的费用币种为 USD，统一使用 `$` 前缀，最多保留 **2 位小数**，按四舍五入显示并去掉末尾多余的零。例如 `1.4221 → $1.42`、`1.4 → $1.4`、`1 → $1`、`0 → $0`；不追加 `USD`，不改用 `¥`，不以 K/M/B/T 缩写金额。
 - 正费用满足 `0 < value < 0.01` 时显示 `<$0.01`，只有已知为零才显示 `$0`。未知、不可用或非有限数值显示 `—`，不能误作零费用。负数如由业务明确支持，保留负号并按相同精度处理；极小负数使用 `>-$0.01`。
-- 部分计价保留「已知小计」和未计价说明，不将小计表示成完整总额。已有下界展示保留 `≥`；非零已知小计不足 `$0.01` 时使用 `> $0` 并保留不完整说明，避免给出错误的下界。
+- 部分计价保留「已知小计」和未计价说明，不将小计表示成完整总额。下界金额向下取到美分后加 `≥`，例如已知 `1.239` 展示 `≥ $1.23`、已知零小计展示 `≥ $0`。非零已知小计不足 `$0.01` 时使用 `> $0` 并保留不完整说明，避免给出错误的下界。
 - 同一 USD 金额在卡片、列表、详情、图表和分享中使用同一格式，不因组件或端不同而改变精度。小数点和分组分隔符跟随支持的界面语言，`$` 与 USD 的币种含义保持不变。
 - 以上舍入仅用于展示。采集、存储、聚合、排序、占比计算与 CSV/API 导出继续使用原始数值；先汇总原始费用再格式化，不累加已经舍入的展示值。编辑输入框仍使用可编辑数值，不放入紧凑单位或阈值字符串。
 
@@ -45,7 +45,9 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 模型单价 | [lib/pricing-display.ts](../packages/dashboard/src/lib/pricing-display.ts) 的 `formatPricingDisplayRate`，由 [PricingDetails](../packages/dashboard/src/components/PricingDetails.tsx) 等调用 | 只负责单价与币种换算，不作为累计费用格式化入口；Desktop 随共享价格组件复用 |
 | 价格场景总费用及差额 | 同文件 `formatPricingCost` 先换算再调用共享 `lib/format.ts` 的 `formatCost`；`formatUsd` 保持 USD 包装 | 金额和差额统一最多两位小数、极小非零阈值及未知值。单价继续使用上一行入口 |
 
-两端展示入口共用 [usage-numbers](../packages/i18n/src/usage-numbers.ts) 的纯格式化函数。桌面主窗口将当前 Token 单位同步给菜单栏和独立宠物，图集宠物通过 useTokenUnitMode 跟随同源设置。
+占比保留原始精度到展示时，由 `lib/format.ts` 的 `formatPct` 处理。小于精度的非零占比显示 `<0.1%`，接近满额但未达满额时显示 `>99.9%`。海报整数占比对应使用 `<1%` 和 `>99%`。
+
+两端展示入口共用 [usage-numbers](../packages/i18n/src/usage-numbers.ts) 的纯格式化函数。桌面主窗口将当前 Token 单位同步给菜单栏和独立宠物，图集宠物通过 useTokenUnitMode 跟随同源设置。菜单栏与两种桌宠使用 `formatUsageCost`，通过今日汇总的 `todayUnpricedTokens` 区分零费用、部分计价和完全未知。
 
 现有入口不适用时先扩展或组合公共能力；经典 DOM、主进程等运行环境不能直接导入 renderer 模块时，说明适配边界并保持同一展示契约，不能各自另定规则。审查新增格式化函数及其调用点时，同步核对这些入口与两端副本。
 
@@ -109,13 +111,13 @@ Desktop 系统通知由 `apps/desktop/src/main/notifications/` 统一管理。�
 | 用量占比与隐私设置 | [UsageDistributionCard](../packages/dashboard/src/components/UsageDistributionCard.tsx)、[AgentShareCard](../packages/dashboard/src/components/AgentShareCard.tsx)、[PrivacySettingsModal](../packages/dashboard/src/components/PrivacySettingsModal.tsx)、[TimeRangeControl](../packages/dashboard/src/components/TimeRangeControl.tsx) | 总览分布卡片与隐私设置复用同一浏览器组件，移除重复实现 | [Desktop re-export](../apps/desktop/src/renderer/components/AgentShareCard.tsx) 共用同一实现并登记 CSS `@source` |
 | 设置帮助说明 | [SettingsPanel](../packages/dashboard/src/components/SettingsPanel.tsx) 将 Token 数量格式说明放在标签旁的 HelpPopover 中 | 标题旁的独立信息按钮，悬停直接展示正文，省略重复设置名称，复用公共帮助浮层的深色紧凑样式；触发器不放入 Checkbox / Label 的点击区域。规则与背景可按需查看，实际状态、错误和操作反馈仍直接显示 | [SettingsHelpPopover](../apps/desktop/src/renderer/components/SettingsHelpPopover.tsx) 仅包装 Info 图标、设置名称和入口尺寸，复用 Dashboard HelpPopover 的完整行为与皮肤 |
 | 应用 Toast 队列与展示 | [AppToastContext](../packages/dashboard/src/components/AppToastContext.tsx) 提供队列；[AppToastRegion](../packages/dashboard/src/components/AppToastRegion.tsx) 与 [app-toast.css](../packages/dashboard/src/components/app-toast.css) 统一 AppShell、分享卡片和设置中的右下角提示 | `useAppToastQueue` 必须位于 Context Provider 内；短提示按内容收缩，长提示最多 24rem 且不超过视口减去两侧各 1rem，完整换行。保留 HeroUI 图标、加载、操作、关闭、堆叠与自动消失；局部队列可保留，价格页比较数量提示仍使用顶部居中 240px 的专用布局 | 直接引用共享 Context；`AppToastProvider` re-export 共享展示。共享样式避开底部安全区，涵盖 body portal 中的分享和设置提示 |
-| 按需帮助 | [HelpPopover / HelpPopup](../packages/dashboard/src/components/HelpPopover.tsx)，总览、会话指标、费用、会话详情、价格与额度使用 | HelpPopover 默认不显示标题，使用 WeKnora Tooltip 的深灰底白字、14px/1.55、6px 圆角、4px/8px 内边距及最大 340px；嵌套文字跟随深色表面，保留列表与交互。只有补充信息的标题显式设 `showTitle`，如缓存公式标题、账单警告、图例单位；此时维持 WeKnora Sandbox Popup 的主题表面、13px 标题和 12px 正文。HelpPopup 接受自定义触发器且默认显示业务标题（如服务状态、重置日期），可设 `showTitle={false}`。React Aria PreviewTrigger 负责悬停/聚焦/长按及移入内容保持；不抢焦点、不锁页面滚动。祖先滚动/外部点击/Escape 关闭，内部滚动保留；不使用筛选菜单外壳 | Desktop re-export 公共实现；设置入口保留专用包装，两端导入共享 help-overlays.css 并登记 `@source` |
+| 按需帮助 | [HelpPopover / HelpPopup](../packages/dashboard/src/components/HelpPopover.tsx)，总览、会话指标、费用、会话详情、价格与额度使用 | HelpPopover 默认不显示标题，使用 WeKnora Tooltip 的深灰底白字、14px/1.55、6px 圆角、4px/8px 内边距及最大 340px；嵌套文字跟随深色表面，保留列表与交互。只有补充信息的标题显式设 `showTitle`，如缓存公式标题、账单警告、图例单位；此时维持 WeKnora Sandbox Popup 的主题表面、13px 标题和 12px 正文。HelpPopup 接受自定义触发器且默认显示业务标题（如服务状态、重置日期），可设 `showTitle={false}`。React Aria PreviewTrigger 负责悬停/聚焦/长按及移入内容保持；不抢焦点、不锁页面滚动。祖先滚动/外部点击/Escape 关闭，内部滚动保留，关闭前的悬停计时不能再次打开浮层；不使用筛选菜单外壳 | Desktop re-export 公共实现；设置入口保留专用包装，两端导入共享 help-overlays.css 并登记 `@source` |
 | 简短提示 | [Tooltip](../packages/dashboard/src/components/Tooltip.tsx)，工具栏、导航、短操作说明与精确单价使用 | 参考 WeKnora Tooltip：深灰底白字、14px/1.55、6px 圆角、4px/8px 内边距、最大 340px，默认带箭头；沿用已有明确 placement。多段/列表/交互内容转入 HelpPopup，不放入 Tooltip | Desktop re-export；皮肤由同一 help-overlays.css 提供，图表数据 Tooltip 保留各自业务样式 |
 | 图表基础 | [ChartPrimitives](../packages/dashboard/src/components/ChartPrimitives.tsx)，TokenUsageTrendCard、UsageDistributionCard 等使用 | Recharts 容器、主题、Tooltip/Legend；数据转换与指标含义留在业务图表中 | 直接引用共享组件并登记 CSS `@source` |
 | 图表指标切换 | [DashboardMetricTabs](../packages/dashboard/src/components/DashboardMetricTabs.tsx)，趋势与分布图表使用 | 切换图表的用量指标，具体指标由调用方提供 | 直接引用共享组件并登记 CSS `@source` |
 | 模型占比分布 | [ModelTokenShareCard](../packages/dashboard/src/components/ModelTokenShareCard.tsx)，两端 DashboardPage 的模型槽位使用 | 按当前 Token/费用原值排序，展示 Top5＋其他及双指标；显隐保留原项位置并以显示项重算分母，其他与查看全部进入完整列表。复用 UsageDistributionCard 导出的 DistributionRowList，保留分类 Tooltip。流带两端严格同比例，卡片宽度小于 420px 时改为行内占比条；模型长名换行、数字遵守单位设置。Agent 继续使用原有 UsageDistributionCard 圆环图 | 直接引用 Dashboard 共享组件及 CSS，index.css 登记共享卡片和完整列表的 `@source` |
 | 日历热力图图例 | [ActivityHeatmapLegend](../packages/dashboard/src/components/ActivityHeatmapLegend.tsx)，ActivityHeatmap 使用 | 显示少／多和五档主题色，成就入口与色阶在空间不足时可换行。每日 Token 数值由格子提示展示，复用 formatTokens | Desktop 独立 ActivityHeatmap 直接引用共享图例，index.css 登记 `@source` |
-| 堆叠图模型明细 | [UsageRowDetails](../packages/dashboard/src/components/UsageRowDetails.tsx)，ToolModelUsagePanel、ProjectUsagePanel 使用 | 整行作为点击和键盘入口，Popover 显示完整名称、原始费用格式化结果及本行模型占比；图形保持真实比例，极小条段也可经整行查看。保留鼠标模型提示，Escape、滚动或缩放关闭悬停提示 | Desktop 两个独立面板直接引用共享明细组件，并登记 CSS `@source` |
+| 堆叠图模型明细 | [UsageRowDetails](../packages/dashboard/src/components/UsageRowDetails.tsx)，ToolModelUsagePanel、ProjectUsagePanel 使用 | 整行作为点击和键盘入口，Popover 显示完整名称、当前范围内的已知费用及本行模型占比。两端通过 [breakdown-costs](../packages/dashboard/src/lib/breakdown-costs.ts) 对齐计价明细，Token 合计不符时显示未知费用；图形保持真实比例，极小条段也可经整行查看。保留鼠标模型提示，Escape、滚动或缩放关闭悬停提示 | Desktop 两个独立面板直接引用共享明细组件，并登记 CSS `@source` |
 | Agent 来源图标 | [ProviderIcon](../packages/dashboard/src/components/ProviderIcon.tsx)，会话、项目和 Agent 选择器使用 | Agent/采集来源标识及 fallback | 同名文件，分别核对资源与平台能力 |
 | 模型厂商图标 | [ModelProviderIcon](../packages/dashboard/src/components/ModelProviderIcon.tsx)，价格列表与比较使用 | 模型厂商及渠道标识；不要替代 Agent 来源图标 | 随共享价格组件引用 Dashboard 源文件 |
 | 订阅品牌图标 | [SubscriptionBrandIcon](../packages/dashboard/src/components/SubscriptionBrandIcon.tsx)，QuotaUsageCard 使用 | 订阅品牌（含 Gemini CLI、Trae Global/CN、Grok Bot）；与 Agent/模型厂商有不同语义与资源集合。品牌文字已在卡片中显示，图标使用空 alt / aria-hidden | 独立实现，Desktop 支持的品牌/资源更多；新增通道时同时登记两端品牌资源 |
@@ -193,9 +195,9 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 | 价格筛选与比较 | [PricingTools](../packages/dashboard/src/components/PricingTools.tsx)、[PricingMoreFilters](../packages/dashboard/src/components/PricingMoreFilters.tsx)、[PricingComparison](../packages/dashboard/src/components/PricingComparison.tsx) | 厂商、上下文、日期、汇率、渠道及估算场景属于价格业务；共享 PricingPage 的 loadCatalog 读取 runtime 生效表，Desktop 注入 IPC 价格与用量读取；runtime 不可用时回退内置目录；两端价格路由共用 parsePricingSearch，models 参数携带来源/模型集合，按保守身份解析筛选同一模型的渠道分组，保留清除入口及未匹配提示。PricingDetails 的现有渠道详情展示逐调用 ID 的价格来源、核实日期与旧价状态，正常 current 状态不加标签；PricingPage 数据帮助保留来源与检查摘要，旧 runtime 无此元数据时保持未记录，不使用加载时间伪造核实日期 |
 | 用量分享 | [ShareActivityModal](../packages/dashboard/src/components/ShareActivityModal.tsx)、[ShareBackgroundPicker](../packages/dashboard/src/components/ShareBackgroundPicker.tsx)、[ShareCardCarousel](../packages/dashboard/src/components/ShareCardCarousel.tsx)、[ShareCardActions](../packages/dashboard/src/components/ShareCardActions.tsx) | 绑定分享快照、背景库和海报导出；Desktop 分享弹窗 re-export Dashboard。组件不作为任意轮播或上传器 |
 
-会话搜索由共享 `SessionBrowser` 同步维护输入草稿，URL `q` 表示已应用查询。输入法组字期间保留已应用筛选、计数与结果；结束后读取完整输入值并去重更新，取消且原文未变时不重复查询。组字期间的 Enter / Escape 交给输入法；搜索框清除、移除搜索条件和清除全部均不查询被丢弃的拼音，取消清除按压仍保留已编辑文字。英文即时搜索、分页及历史恢复保持原行为。`test:session-pagination-ui` 通过真实浏览器组合输入事件核对 HTTP / IPC 请求，系统输入法候选与键盘行为另做实测。
+切换筛选或最近 24 小时的时间边界后，旧会话行只供参考，暂时禁止打开和导出。显示上次范围和重试入口，当前结果到达后恢复操作。会话搜索由共享 `SessionBrowser` 同步维护输入草稿，URL `q` 表示已应用查询。输入法组字期间保留已应用筛选、计数与结果；结束后读取完整输入值并去重更新，取消且原文未变时不重复查询。组字期间的 Enter / Escape 交给输入法；搜索框清除、移除搜索条件和清除全部均不查询被丢弃的拼音，取消清除按压仍保留已编辑文字。英文即时搜索、分页及历史恢复保持原行为。`test:session-pagination-ui` 通过真实浏览器组合输入事件核对 HTTP / IPC 请求，系统输入法候选与键盘行为另做实测。
 
-两端总览热力图右上的局部来源入口显示当前 Agent 选择，触发器和浮层保留「热力图来源」的无障碍名称。菜单中的「全部」恢复顶部筛选范围内的全部来源，「清空」只清空热力图并提示至少选择一个 Agent。圆环图隐藏分项后，以「显示项合计」说明分母并提供「恢复全部」。Token 数量格式保存后通过 i18n 的展示偏好事件更新已挂载组件，不刷新文档、不重置弹层和页面状态；两端独立存储入口均通知同一共享 i18n 实例，跨窗口 storage 变化也触发更新。
+两端总览热力图右上的局部来源入口显示当前 Agent 选择，触发器和浮层保留「热力图来源」的无障碍名称。菜单中的「全部」恢复顶部筛选范围内的全部来源，「清空」只清空热力图并提示至少选择一个 Agent。按 Escape 关闭局部菜单后，焦点返回热力图来源入口。圆环图隐藏分项后，以「显示项合计」说明分母并提供「恢复全部」。Token 数量格式保存后通过 i18n 的展示偏好事件更新已挂载组件，不刷新文档、不重置弹层和页面状态；两端独立存储入口均通知同一共享 i18n 实例，跨窗口 storage 变化也触发更新。
 
 热力图专项验收使用 `corepack pnpm test:heatmap-legend-ui [全新输出目录]`。两端构建后检查 HTTP / IPC 的五档色阶、320/375/1120px 布局、成就入口、四语言、来源菜单和每日用量联动、键盘清空、焦点返回及恢复全部。Desktop 额外检查局部与顶部 Agent 筛选叠加及 320px 菜单。输出明暗截图仍需人工查看。
 
@@ -204,7 +206,7 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 三页的补充交互约定：
 
 - 会话项目筛选通过 `Autocomplete` 与 `FilterAutocompletePopover` 提供可见搜索、无匹配结果、全部项目和清除项目筛选；计数与 URL 筛选键保持原始项目身份。关闭菜单或移除页内条件后恢复触发按钮焦点；菜单内清除项目后保持打开，焦点回到搜索框。关联详情标题、读取占位和可访问名称复用 `sessionDisplayIdentity` 的标题、昵称、角色及未命名顺序；旧运行端缺少身份时保留进入时的名称，不重新暴露完整会话 ID。
-- 价格比较的复选框持续可见，工具栏按选择状态显示数量和可移除的模型；价格单位和模型数与结果相邻，来源、日期和价格符号的口径从帮助查看。比较表在自身纵横滚动区内固定模型表头和指标列，试算假设从计算器旁的帮助查看。更多筛选即时应用并保持外层打开，自定义日期确认/取消返回筛选层，完成或外层 Escape 关闭。
+- 模型搜索即时同步到 URL，筛选列表可稍后更新，输入后立刻刷新也能恢复关键词。价格比较的复选框持续可见，工具栏按选择状态显示数量和可移除的模型；价格单位和模型数与结果相邻，来源、日期和价格符号的口径从帮助查看。比较表在自身纵横滚动区内固定模型表头和指标列，试算假设从计算器旁的帮助查看。更多筛选即时应用并保持外层打开，自定义日期确认/取消返回筛选层，完成或外层 Escape 关闭。
 - 成就的周期可达成性依据统计日期和当前采集的活跃日；今天尚未结束时允许当天继续达成，历史漏采可在补采后更新。当前记录下已无法完成的周期不进入首页推荐，历史记录不删除；详情明确已结束或本期无法达成，进度仍可查看。
 - 上下文审计保留已发现内容估算与实际加载量未知的区别。异常正文显示跳过文件/目录及读取/解析异常数量，位置、原因和影响按需展开；未扫描目录内的文件数未知。诊断最多展示前 100 项，汇总仍计入其余已记录问题；旧运行端没有明细时明确提示。路径为扫描根相对路径，多个用户根以序号区分，不返回内容、密钥或错误原文。失败可在弹窗内重试。
 
@@ -272,7 +274,7 @@ Desktop「订阅」设置中的服务故障/恢复提醒默认开启，已有明
 - Desktop 的官方 CLI 卡片自动读取，显示实际额度或安装、登录提示。详情保留刷新与官方用量入口。连接和断开操作只用于会话内密钥或令牌渠道。
 - Desktop 通知经 `shared/quota-navigation.ts` 保存待处理目标，renderer 订阅后读取、定位并确认。额度窗口目标必须校验匿名账号引用，同一 profile 换号不定位到新账号。服务状态通知只定位服务。托盘支持通过「自定义概览」切换可见模块（`quotern:tray-overview`），其中订阅模块固定显示额度摘要卡片（忽略 `tray-panel.json` 中旧版「摘要／完整」偏好）；即使在托盘隐藏了订阅模块，后台仍持续响应通知导航并打开对应订阅或服务详情（关闭后保持卡片列表隐藏）。全部用量模块关闭时，托盘停止用量数据拉取与扩展采集范围触发；编辑概览按钮保持单键盘焦点与即时 `Enter` 激活。卡片详情打开时面板扩大高度，失焦时隐藏，Esc 先关闭详情。
 - 两端总览始终展示完整分析，不提供快速／完整模式切换，也不读取旧版 `tud.dashboardQuickView` 偏好。保留全部指标、会话统计、额度、热力图、洞察、会话预览、分析图表与原筛选；`DashboardOverviewCard` 的独立副本共用 `DashboardSessionCards`，Desktop 登记共享组件的 CSS `@source`。
-- 分享入口共用 `ShareActivityModalContent`、`ShareCardCarousel`、`SharePosterArtwork` 与 `ShareCardActions`。两端固定使用详细卡片，画幅和署名并排，底部提供 PNG 下载与图片复制。画幅默认 2:3，另有 1:1、4:5、9:16。`lib/share-presentation.ts` 集中定义画幅尺寸与费用证据，预览与冻结的导出请求使用同一画幅。`hooks/useShareReport.ts` 按分享期间与 Agent 筛选在本次会话内缓存同份报表的费用、Token 和模型。费用缺失或全未知显示“—”，部分计价标注范围，已知零显示零；旧 runtime 无报表时使用原用量快照，费用显示未知。新共用组件样式登记 Desktop 的 `@source`。
+- 分享入口共用 `ShareActivityModalContent`、`ShareCardCarousel`、`SharePosterArtwork` 与 `ShareCardActions`。两端固定使用详细卡片，画幅和署名并排，底部提供 PNG 下载与图片复制。画幅默认 2:3，另有 1:1、4:5、9:16。`lib/share-presentation.ts` 集中定义画幅尺寸与费用证据，预览与冻结的导出请求使用同一画幅。`hooks/useShareReport.ts` 按分享期间与 Agent 筛选在本次会话内缓存同份报表的费用、Token 和模型。按天绘制的曲线取该报表中的每日明细，仅在已覆盖的日期内补齐无活动日。已知采集范围不足、选中 Agent 却只有按比例分摊的估值，或曲线合计与主数字不符时不绘制。费用缺失或全未知显示“—”，部分计价标注范围，已知零显示零；旧 runtime 无报表时使用原用量快照，费用显示未知。新共用组件样式登记 Desktop 的 `@source`。
 - `LocalBackupPanel.tsx` 由双端直接共用。预览日期取实际用量桶时间，来源列表有边界，配置起点不视为覆盖范围。保护恢复默认勾选，服务端成功保存保护文件才开始新目录恢复；目标冲突时仍展示保护路径。旧 API 和 v1 文件可继续使用。所有按钮由同步互斥入口防止重复提交。
 - 双端数据设置直接复用 [UsageRecoveryPanel](../packages/dashboard/src/components/UsageRecoveryPanel.tsx)。选择 `.jsonl` 后自动扫描并预览新增用量、日期与跳过结果（并保留重试预览入口）；只有有效预览才能确认。文件变更清除旧预览，数据冲突时保留文件以便重新预览。Token 遵守现有单位设置；Desktop 登记该组件的 CSS `@source`。
 - Codex 额度卡用独立胶囊显示叠卡图标和 `xN`，与套餐标签相邻。已知为零时显示 `x0`，未知时省略胶囊。点击共用详情的叠卡 `xN` 在按钮旁浮出逐次已知到期时间，开关浮层时父弹窗的位置及尺寸应稳定。未取得明细、只取得部分明细或读数陈旧时保留次数，提示缺失时间，不把普通额度窗口的重置时间当作资格到期时间。

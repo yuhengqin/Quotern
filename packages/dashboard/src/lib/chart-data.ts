@@ -99,6 +99,7 @@ export interface ToolModelChartSegment {
   model: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   /** Share of the parent tool's Token usage. */
   pct: number;
   isUnattributed?: boolean;
@@ -117,6 +118,7 @@ export interface ToolModelStackedChartRow {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   pct: number;
   modelCount: number;
   segments: Record<string, ToolModelChartSegment>;
@@ -153,7 +155,7 @@ export function buildToolModelStackedChart(
   const preparedRows = activeRows.map((row) => {
     const models = new Map<
       string,
-      { tokens: number; costUsd: number; pct: number }
+      { tokens: number; costUsd: number; unpricedTokens: number }
     >();
 
     for (const model of row.models) {
@@ -162,11 +164,11 @@ export function buildToolModelStackedChart(
       const current = models.get(model.model) ?? {
         tokens: 0,
         costUsd: 0,
-        pct: 0,
+        unpricedTokens: 0,
       };
       current.tokens += model.tokens;
       current.costUsd += model.costUsd;
-      current.pct += model.pct;
+      current.unpricedTokens += model.unpricedTokens ?? 0;
       models.set(model.model, current);
       modelTotals.set(
         model.model,
@@ -176,9 +178,11 @@ export function buildToolModelStackedChart(
 
     let attributedTokens = 0;
     let attributedCostUsd = 0;
+    let attributedUnpriced = 0;
     for (const model of models.values()) {
       attributedTokens += model.tokens;
       attributedCostUsd += model.costUsd;
+      attributedUnpriced += model.unpricedTokens;
     }
 
     return {
@@ -186,6 +190,7 @@ export function buildToolModelStackedChart(
       models,
       unattributedTokens: Math.max(0, row.tokens - attributedTokens),
       unattributedCostUsd: Math.max(0, row.costUsd - attributedCostUsd),
+      unattributedUnpriced: Math.max(0, (row.unpricedTokens ?? 0) - attributedUnpriced),
     };
   });
 
@@ -225,11 +230,12 @@ export function buildToolModelStackedChart(
   );
 
   const rows = preparedRows.map(
-    ({ row, models, unattributedTokens: missingTokens, unattributedCostUsd }) => {
+    ({ row, models, unattributedTokens: missingTokens, unattributedCostUsd, unattributedUnpriced }) => {
       const chartRow: ToolModelStackedChartRow = {
         source: row.source,
         tokens: row.tokens,
         costUsd: row.costUsd,
+        unpricedTokens: row.unpricedTokens,
         pct: row.pct,
         modelCount: row.models.length,
         segments: {},
@@ -249,7 +255,8 @@ export function buildToolModelStackedChart(
           model,
           tokens: values.tokens,
           costUsd: values.costUsd,
-          pct: values.pct,
+          unpricedTokens: values.unpricedTokens,
+          pct: (values.tokens / row.tokens) * 100,
         };
       }
 
@@ -260,6 +267,7 @@ export function buildToolModelStackedChart(
           model: UNATTRIBUTED_LABEL,
           tokens: missingTokens,
           costUsd: unattributedCostUsd,
+          unpricedTokens: unattributedUnpriced,
           pct: row.tokens > 0 ? (missingTokens / row.tokens) * 100 : 0,
           isUnattributed: true,
         };
@@ -278,6 +286,7 @@ export interface ProjectModelChartSegment {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   pct: number;
   isUnattributed?: boolean;
 }
@@ -297,6 +306,7 @@ export interface ProjectModelStackedChartRow {
   label: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   pct: number;
   modelCount: number;
   segments: Record<string, ProjectModelChartSegment>;
@@ -332,7 +342,7 @@ export function buildProjectModelStackedChart(
         model: string;
         tokens: number;
         costUsd: number;
-        pct: number;
+        unpricedTokens: number;
       }
     >();
 
@@ -344,11 +354,11 @@ export function buildProjectModelStackedChart(
         model: model.model,
         tokens: 0,
         costUsd: 0,
-        pct: 0,
+        unpricedTokens: 0,
       };
       current.tokens += model.tokens;
       current.costUsd += model.costUsd;
-      current.pct += model.pct;
+      current.unpricedTokens += model.unpricedTokens ?? 0;
       models.set(pairKey, current);
 
       const total = pairTotals.get(pairKey) ?? {
@@ -362,9 +372,11 @@ export function buildProjectModelStackedChart(
 
     let attributedTokens = 0;
     let attributedCostUsd = 0;
+    let attributedUnpriced = 0;
     for (const model of models.values()) {
       attributedTokens += model.tokens;
       attributedCostUsd += model.costUsd;
+      attributedUnpriced += model.unpricedTokens;
     }
 
     return {
@@ -372,6 +384,7 @@ export function buildProjectModelStackedChart(
       models,
       unattributedTokens: Math.max(0, row.tokens - attributedTokens),
       unattributedCostUsd: Math.max(0, row.costUsd - attributedCostUsd),
+      unattributedUnpriced: Math.max(0, (row.unpricedTokens ?? 0) - attributedUnpriced),
     };
   });
 
@@ -427,12 +440,13 @@ export function buildProjectModelStackedChart(
   );
 
   const rows = preparedRows.map(
-    ({ row, models, unattributedTokens: missingTokens, unattributedCostUsd }) => {
+    ({ row, models, unattributedTokens: missingTokens, unattributedCostUsd, unattributedUnpriced }) => {
       const chartRow: ProjectModelStackedChartRow = {
         project: row.project,
         label: row.label,
         tokens: row.tokens,
         costUsd: row.costUsd,
+        unpricedTokens: row.unpricedTokens,
         pct: row.pct,
         modelCount: row.models.length,
         segments: {},
@@ -453,7 +467,8 @@ export function buildProjectModelStackedChart(
           source: values.source,
           tokens: values.tokens,
           costUsd: values.costUsd,
-          pct: values.pct,
+          unpricedTokens: values.unpricedTokens,
+          pct: (values.tokens / row.tokens) * 100,
         };
       }
 
@@ -465,6 +480,7 @@ export function buildProjectModelStackedChart(
           source: '',
           tokens: missingTokens,
           costUsd: unattributedCostUsd,
+          unpricedTokens: unattributedUnpriced,
           pct: row.tokens > 0 ? (missingTokens / row.tokens) * 100 : 0,
           isUnattributed: true,
         };

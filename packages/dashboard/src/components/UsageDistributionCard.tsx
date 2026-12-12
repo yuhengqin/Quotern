@@ -13,7 +13,8 @@ import {
   CHART_TOOLTIP_SURFACE_CLASSNAME,
   type ChartConfig,
 } from './ChartPrimitives';
-import { formatPct } from '../lib/format';
+import { formatPct, formatUsageCost, formatUsd } from '../lib/format';
+import { unknownCost } from '../lib/model-token-share';
 import { DashboardMetricTabs } from './DashboardMetricTabs';
 import {
   formatDashboardMetric,
@@ -53,6 +54,10 @@ export const UsageDistributionCard = memo(function UsageDistributionCard({
     () => visibleRows.reduce((sum, row) => sum + row.value, 0),
     [visibleRows],
   );
+  const partial = metric === 'cost' && visibleRows.some(row => (row.unpricedTokens ?? 0) > 0);
+  const displayTotal = partial
+    ? formatUsd(visibleRows.some(row => !unknownCost(row)) ? visibleTotal : null, locale, { lowerBound: true })
+    : formatDashboardMetricCompact(metric, visibleTotal);
   const hasHiddenRows = chartRows.some(row => hiddenIds.has(row.id));
 
   const toggleRow = (id: string) => {
@@ -93,10 +98,10 @@ export const UsageDistributionCard = memo(function UsageDistributionCard({
             <div className="relative mx-auto h-44 w-44 shrink-0 sm:mx-0">
               <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center text-center">
                 <span className="text-[11px] text-muted">
-                  {hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens' : t('usage.common.cost')}
+                  {hasHiddenRows ? t('usage.distribution.visibleTotal') : metric === 'tokens' ? 'Tokens' : t(partial ? 'usage.explorer.knownSubtotal' : 'usage.common.cost')}
                 </span>
-                <strong key={formatDashboardMetricCompact(metric, visibleTotal)} className="metric-reading max-w-32 break-all text-base font-semibold tracking-tight tabular-nums">
-                  {formatDashboardMetricCompact(metric, visibleTotal)}
+                <strong key={displayTotal} className="metric-reading max-w-32 break-all text-base font-semibold tracking-tight tabular-nums">
+                  {displayTotal}
                 </strong>
               </div>
 
@@ -129,11 +134,8 @@ export const UsageDistributionCard = memo(function UsageDistributionCard({
                               )}
                             </span>
                             <span className="font-semibold tabular-nums">
-                              {formatDashboardMetric(
-                                metric,
-                                Number(value),
-                                locale,
-                              )}
+                              {metric === 'cost' ? formatUsageCost(item.payload as DashboardDistributionRow, locale)
+                                : formatDashboardMetric(metric, Number(value), locale)}
                             </span>
                           </div>
                         )}
@@ -273,10 +275,10 @@ export function DistributionRowList({
                 </span>
               </div>
               <span className="text-right font-medium tabular-nums">
-                {formatDashboardMetric(metric, row.value, locale)}
+                {metric === 'cost' ? formatUsageCost(row, locale) : formatDashboardMetric(metric, row.value, locale)}
               </span>
               <span className="w-11 text-right text-muted tabular-nums">
-                {hidden || (unknownSharesAsDash && !Number.isFinite(row.value)) ? '—' : formatPct(percentage)}
+                {hidden || (metric === 'cost' && unknownCost(row)) || (unknownSharesAsDash && !Number.isFinite(row.value)) ? '—' : formatPct(percentage)}
               </span>
             </Tooltip.Trigger>
             {showDetails ? (
@@ -326,7 +328,7 @@ function DistributionRowDetails({ row }: { row: DashboardDistributionRow }) {
       <div className="flex flex-wrap gap-x-2 gap-y-1 text-muted tabular-nums">
         <span>{formatDashboardMetric('tokens', row.tokens, locale)} Token</span>
         <span>·</span>
-        <span>{t('usage.distribution.estimatedCost', { amount: formatDashboardMetric('cost', row.costUsd, locale) })}</span>
+        <span>{t('usage.distribution.estimatedCost', { amount: formatUsageCost(row, locale) })}</span>
       </div>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1.5 border-t border-border/60 pt-2.5">
         {details.map(([label, value]) => (

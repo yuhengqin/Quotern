@@ -91,6 +91,7 @@ function emptySummary(statsSince: string): UsageSummary {
     totalCostUsd: 0,
     todayTokens: 0,
     todayCostUsd: 0,
+    todayUnpricedTokens: 0,
     statsSince,
     bySource: [],
   };
@@ -721,6 +722,7 @@ export class AggregateCache {
       totalCostUsd: roundCostUsd(totalCostUsd),
       todayTokens: todaySummary.todayTokens,
       todayCostUsd: todaySummary.todayCostUsd,
+      todayUnpricedTokens: todaySummary.todayUnpricedTokens,
       statsSince,
       bySource,
     };

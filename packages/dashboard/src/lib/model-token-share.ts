@@ -9,6 +9,10 @@ export type ModelShareItem = ModelShareRow & {
   count: number;
 };
 
+export function unknownCost(row: Pick<DashboardDistributionRow, 'tokens' | 'costUsd' | 'unpricedTokens'>) {
+  return !Number.isFinite(row.costUsd) || (row.tokens > 0 && (row.unpricedTokens ?? 0) >= row.tokens);
+}
+
 const chartValue = (value: number) => Number.isFinite(value) ? Math.max(0, value) : 0;
 
 /** Preserve raw amounts and colors; visibility only changes the chart denominator. */
@@ -34,14 +38,15 @@ export function buildModelTokenShare(
     items.push({
       id: '__other__', key: 'other', label: '', color: 'var(--chart-8)',
       tokens: visible.reduce((sum, row) => sum + row.tokens, 0),
-      costUsd: visible.reduce((sum, row) => sum + row.costUsd, 0),
+      costUsd: visible.reduce((sum, row) => sum + (unknownCost(row) ? 0 : row.costUsd), 0),
+      unpricedTokens: visible.reduce((sum, row) => sum + (unknownCost(row) ? row.tokens : row.unpricedTokens ?? 0), 0),
       durationMinutes: 0, value, share: total > 0 ? value / total * 100 : 0,
       hidden: visible.length === 0, isOther: true, count: remainder.length,
     });
   }
   return { chartRows, items, total, hasHiddenRows: visibleRows.length !== chartRows.length,
-    hasUnknownCosts: visibleRows.some(row => !Number.isFinite(row.costUsd)),
-    hasKnownCosts: visibleRows.some(row => Number.isFinite(row.costUsd)),
+    hasUnknownCosts: visibleRows.some(row => unknownCost(row) || (row.unpricedTokens ?? 0) > 0),
+    hasKnownCosts: visibleRows.some(row => !unknownCost(row)),
   };
 }
 

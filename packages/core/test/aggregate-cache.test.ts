@@ -405,6 +405,30 @@ test('empty sync leaves days already sealed through today in place', async () =>
   }
 });
 
+test('cold and warm summaries distinguish unpriced usage today from sealed history', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-summary-cost-'));
+  try {
+    applyRemotePricingOverlay({ exact: { 'free-summary': { input: 0 }, 'missing-summary': {} } });
+    const today = localDateNow();
+    const rows = [
+      makeRow(`${addLocalDays(today, -1)}T04:00:00.000Z`, 77, 'claude', 'missing-summary'),
+      makeRow(`${today}T04:00:00.000Z`, 30, 'claude', 'free-summary'),
+      makeRow(`${today}T04:00:00.000Z`, 12, 'claude', 'missing-summary'),
+    ];
+    const cache = new AggregateCache(dir);
+    const cold = cache.getUsageSummary(rows, '1970-01-01');
+    await cache.rebuildFromRows(rows);
+    for (const summary of [cold, cache.getUsageSummary(rows, '1970-01-01')]) {
+      assert.equal(summary.todayTokens, 42);
+      assert.equal(summary.todayUnpricedTokens, 12);
+      assert.equal(summary.todayCostUsd, 0);
+    }
+  } finally {
+    resetPricingRuntime();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('AggregateCache invalidates legacy v7 sealed cache so historical daily and hourly responses keep unpricedTokens', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tud-agg-v7-upgrade-'));
   try {

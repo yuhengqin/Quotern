@@ -51,7 +51,7 @@ Agent 日志或数据库 / 需要登录状态的数据源
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /health` | HTTP 就绪检查，返回 `{ ok: true }` |
-| `GET /functions/tud-usage-summary` | 本机汇总；`tud-account-usage-summary` 是同处理函数的另一入口 |
+| `GET /functions/tud-usage-summary` | 本机汇总，`todayUnpricedTokens` 为今日未计价的 Token 数，大于零时 `todayCostUsd` 仅为已知小计。旧版本可能不返回该字段。`tud-account-usage-summary` 是同处理函数的另一入口 |
 | `GET /functions/tud-usage-daily` | 按日统计，默认 90 天 |
 | `GET /functions/tud-usage-hourly` | 按小时展示，默认 1 天 |
 | `GET /functions/tud-usage-model-breakdown` | 模型与项目分布，默认 30 天 |

@@ -6,7 +6,7 @@ import { PetCatalogStore } from '../main/pet-catalog-store';
 import { petCatalogFailure, petCatalogMessageKey } from '../main/pet-catalog-errors';
 import { NATIVE_MESSAGES, nativeText } from '../main/native-messages';
 import { PetActivation } from '../main/pet-activation';
-import { clampPetBounds, DEFAULT_PET_SETTINGS, normalizePetSettings, PET_BUBBLE_BAND, petDockTarget, petWindowSize, toPetStats, type Rect } from '../main/pet-core';
+import { clampPetBounds, DEFAULT_PET_SETTINGS, normalizePetSettings, PET_BUBBLE_BAND, petDockTarget, petWindowSize, petUsageDelta, toPetStats, type Rect } from '../main/pet-core';
 import { DshPetController } from '../main/dsh-pet/controller';
 import { DshPetAssetStore } from '../main/dsh-pet/asset-store';
 import { atomicPrivateFile } from '../main/dsh-pet/storage';
@@ -95,7 +95,8 @@ export async function desktopPets(profile:string, native:NativeCall, emit:(chann
       const previous=state.stats;
       state.stats=toPetStats(s!,d!,b!,localDateNow(),c);state.connected=true;
       state.limits=quota().providers.filter(p=>p.status==='ready'&&!p.stale).flatMap(p=>p.windows.filter(w=>w.analysisEligible!==false&&w.usedPercent>0&&w.usedPercent<100).map(w=>({provider:p.label,window:[w.groupLabel,w.label].filter(Boolean).join(' '),usedPercent:w.usedPercent,resetAt:w.resetsAt}))).sort((a,b)=>b.usedPercent-a.usedPercent);
-      if(previous.todayTokens&&state.stats.todayTokens>previous.todayTokens)emit('pet:event',{type:'pet:model-status',detail:{tokensDelta:state.stats.todayTokens-previous.todayTokens,costDelta:Math.max(0,state.stats.todayCostUsd-previous.todayCostUsd)}});
+      const detail = petUsageDelta(previous, state.stats);
+      if (detail) emit('pet:event', { type: 'pet:model-status', detail });
       broadcast();
     })().finally(()=>{refreshing=undefined;});return refreshing;
   }

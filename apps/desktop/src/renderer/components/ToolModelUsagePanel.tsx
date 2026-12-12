@@ -12,7 +12,7 @@ import {
   type ToolModelChartSeries,
   type ToolModelStackedChartRow,
 } from '../../../../../packages/dashboard/src/lib/chart-data';
-import { formatPct, formatTokens, formatUsd } from '../../../../../packages/dashboard/src/lib/format';
+import { formatPct, formatTokens, formatUsageCost } from '../../../../../packages/dashboard/src/lib/format';
 import { sourceLabel } from '../../../../../packages/dashboard/src/lib/tokens';
 import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 import { UsageRowDetails } from '../../../../../packages/dashboard/src/components/UsageRowDetails';
@@ -22,7 +22,7 @@ const MAX_VISIBLE_TOOL_ROWS = 7;
 
 function percentage(part: number, total: number) {
   if (total <= 0) return 0;
-  return Math.round((part / total) * 1_000) / 10;
+  return (part / total) * 100;
 }
 
 export const ToolModelUsagePanel = memo(function ToolModelUsagePanel({
@@ -98,7 +98,7 @@ export const ToolModelUsagePanel = memo(function ToolModelUsagePanel({
                     aria-labelledby={headingId}
                     className="w-full min-w-0 space-y-1"
                   >
-                    {chart.rows.map(row => <UsageRowDetails key={row.source} title={sourceLabel(row.source)} tokens={row.tokens} costUsd={row.costUsd}
+                    {chart.rows.map(row => <UsageRowDetails key={row.source} title={sourceLabel(row.source)} tokens={row.tokens} costUsd={row.costUsd} unpricedTokens={row.unpricedTokens}
                       models={chart.series.flatMap(item => { const segment = row.segments[item.key]; return segment ? [{ ...segment, label: segment.model, color: item.color }] : []; })}>
                       <div className="grid w-full min-w-0 grid-cols-[minmax(0,7rem)_minmax(0,1fr)_60px] items-center gap-x-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_60px] sm:gap-x-3">
                         <ToolLabelColumn rows={[row]} />
@@ -144,9 +144,9 @@ function ToolLabelColumn({ rows }: { rows: ToolModelStackedChartRow[] }) {
             </span>
             <span
               className="mt-0.5 block text-[11px] leading-4 text-muted tabular-nums"
-              title={`${t('usage.common.modelCount', { count: row.modelCount })} · ${formatUsd(row.costUsd)}`}
+              title={`${t('usage.common.modelCount', { count: row.modelCount })} · ${formatUsageCost(row)}`}
             >
-              {t('usage.common.modelCount', { count: row.modelCount })}<span className="hidden sm:inline"> · </span><span className="block whitespace-nowrap sm:inline">{formatUsd(row.costUsd)}</span>
+              {t('usage.common.modelCount', { count: row.modelCount })}<span className="hidden sm:inline"> · </span><span className="block whitespace-nowrap sm:inline">{formatUsageCost(row)}</span>
             </span>
           </span>
         </div>
@@ -293,7 +293,7 @@ function ToolStackedBars({
               </div>
               <span className="text-muted tabular-nums">
                 {formatTokens(hovered.segment.tokens)} ·{' '}
-                {formatUsd(hovered.segment.costUsd)} ·{' '}
+                {formatUsageCost(hovered.segment)} ·{' '}
                 {formatPct(hovered.segment.pct)}
               </span>
               <span className="text-[10px] text-muted">
@@ -344,7 +344,7 @@ function AccessibleUsageDetails({
           <li key={row.source}>
             {t('usage.tool.accessibleRow', {
               agent: sourceLabel(row.source), tokens: formatTokens(row.tokens),
-              cost: formatUsd(row.costUsd), percent: formatPct(row.pct),
+              cost: formatUsageCost(row), percent: formatPct(row.pct),
               models: t('usage.common.modelCount', { count: row.modelCount }),
             })}
             <ul>
@@ -356,7 +356,7 @@ function AccessibleUsageDetails({
                   <li key={item.key}>
                     {t('usage.tool.accessibleModelRow', {
                       model: segment.model, tokens: formatTokens(segment.tokens),
-                      cost: formatUsd(segment.costUsd), percent: formatPct(segment.pct),
+                      cost: formatUsageCost(segment), percent: formatPct(segment.pct),
                     })}
                   </li>
                 );

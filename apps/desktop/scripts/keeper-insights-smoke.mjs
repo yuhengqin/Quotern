@@ -158,6 +158,7 @@ async function main() {
   assert.equal(await client.evaluate(`Boolean(${button('重试')})`), false, 'validation does not offer a network retry');
   await client.key('Escape');
   await client.fill('document.querySelector("input[type=search]")', 'gpt-6.1-sol');
+  await until(() => client.evaluate(`(location.search + location.hash).includes('q=gpt-6.1-sol')`), 'pricing search survives reload');
   await until(() => client.evaluate(`Boolean(document.querySelector('button[aria-label="编辑 openai/gpt-6.1-sol 的用户价格"]'))`), 'model row edit');
   await client.click(`document.querySelector('button[aria-label="编辑 openai/gpt-6.1-sol 的用户价格"]')`);
   await until(() => client.evaluate(`${labelInput('完整模型 ID')}?.value === 'openai/gpt-6.1-sol'`), 'row prefills exact ID');

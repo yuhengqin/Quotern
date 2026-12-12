@@ -69,6 +69,7 @@ export interface DashboardDistributionRow {
   color: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   durationMinutes: number;
 }
 
@@ -84,6 +85,7 @@ export interface DashboardModelUsageRow {
   model: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   /** Share of the parent tool's Token usage. */
   pct: number;
 }
@@ -93,6 +95,7 @@ export interface DashboardProjectModelUsageRow {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   /** Share of the parent project's Token usage. */
   pct: number;
 }
@@ -102,6 +105,7 @@ export interface DashboardToolUsageRow {
   source: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   /** Share of the Dashboard's total Token usage. */
   pct: number;
   models: DashboardModelUsageRow[];
@@ -112,6 +116,7 @@ export interface DashboardProjectUsageRow {
   label: string;
   tokens: number;
   costUsd: number;
+  unpricedTokens?: number;
   /** Share of the Dashboard's total Token usage. */
   pct: number;
   models: DashboardProjectModelUsageRow[];

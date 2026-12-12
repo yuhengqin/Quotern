@@ -51,11 +51,36 @@ test('share Agent filter keeps totals, model ranking and badges in the same scop
   const before = structuredClone(data);
   const result = buildShareSnapshot(data, { rangeDays: 30, selectedDate: null, selectedSources: ['codex'] });
   assert.equal(result.summary.totalTokens, 2170);
-  assert.equal(result.details.trend?.totalTokens.reduce((sum, n) => sum + n, 0), 2170);
+  assert.equal(result.details.trend, undefined, 'hide proportional estimates without daily Agent evidence');
   assert.equal(result.summary.totalCostUsd, 21.7);
   assert.deepEqual(result.details.sources, ['codex']);
   assert.deepEqual(result.details.models.map(({ model, tokens }) => ({ model, tokens })), [{ model: 'gpt-5', tokens: 2170 }]);
   assert.deepEqual(data, before, 'sharing must not mutate the main dashboard data');
+});
+
+test('sharing a selected Agent uses real daily amounts and keeps days without activity', () => {
+  const data = buildDashboardDataFromDataset(dataset, 30);
+  const range = { start: addLocalDays(today, -2), end: today };
+  const result = buildShareSnapshot(data, { rangeDays: 3, selectedDate: null, selectedSources: ['codex'] }, 'en', {
+    range, rows: [
+      { key: yesterday, tokens: 700, inputTokens: 691, outputTokens: 9, knownCostUsd: 0.12 },
+      { key: today, tokens: 70, inputTokens: 1, outputTokens: 69, knownCostUsd: 0.37 },
+    ],
+  });
+  assert.deepEqual(result.details.trend, {
+    totalTokens: [0, 700, 70], inputTokens: [0, 691, 1], outputTokens: [0, 9, 69], costUsd: [0, 0.12, 0.37],
+  });
+});
+
+test('daily sparklines distinguish gaps in collection from days with no usage', () => {
+  const range = { start: addLocalDays(today, -2), end: today };
+  const filters = { rangeDays: 3, selectedDate: null, selectedSources: [] };
+  const data = buildDashboardDataFromDataset(dataset, 3);
+  const sparse = buildShareSnapshot(data, filters);
+  assert.deepEqual(sparse.details.trend?.totalTokens, [0, 1000, 100]);
+  const limited = buildShareSnapshot(data, filters, 'en', { rows: [], range, limited: true });
+  assert.equal(limited.details.trend, undefined);
+  assert.equal(buildShareSnapshot({ ...data, availableFromDate: yesterday }, filters).details.trend, undefined);
 });
 
 test('share preserves a heatmap day instead of exporting its enclosing range', () => {

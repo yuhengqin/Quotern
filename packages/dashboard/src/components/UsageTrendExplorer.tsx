@@ -262,8 +262,8 @@ function projectChart(data: UsageTrend, metric: 'tokens' | 'cost', detail: boole
   } else { keys = ['cost']; config.cost = { label: t('usage.common.cost'), color: chartColor(4) }; }
   const rows = data.points.map(point => {
     const { axisLabel: label, tooltipLabel, partialWeek } = formatTrendPointLabels(point, data.granularity, singleDay);
-    const isUnknownValue = (v: { tokens: number; unpricedTokens: number; costUsd: number | null; knownCostUsd: number } | undefined) =>
-      Boolean(v && v.tokens > 0 && (v.unpricedTokens >= v.tokens || (v.costUsd === null && v.knownCostUsd === 0)));
+    const isUnknownValue = (v: { tokens: number; unpricedTokens: number; costUsd: number | null } | undefined) =>
+      Boolean(v && v.tokens > 0 && (v.unpricedTokens >= v.tokens || (v.costUsd === null && !v.unpricedTokens)));
     const values: Record<string, string | number | boolean> = {
       label,
       tooltipLabel,
@@ -288,7 +288,7 @@ function projectChart(data: UsageTrend, metric: 'tokens' | 'cost', detail: boole
     const otherTokens = otherModels.reduce((sum, [, value]) => sum + value.tokens, 0);
     const otherUnpriced = otherModels.reduce((sum, [, value]) => sum + value.unpricedTokens, 0);
     if (otherUnpriced > 0) values.other_partial = true;
-    if (otherTokens > 0 && otherUnpriced >= otherTokens && values.other === 0) values.other_unknown = true;
+    if (otherTokens > 0 && otherUnpriced >= otherTokens) values.other_unknown = true;
     return values;
   });
   return { config, keys, rows };

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown } from '@gravity-ui/icons';
 import { Button, Popover } from '@heroui/react';
 import { FilterMenuPopover } from './FilterMenu';
@@ -21,6 +21,7 @@ export function PlatformFilterSelect({
   onChange: (keys: string[]) => void;
 }) {
   const { t } = useTranslation();
+  const trigger = useRef<HTMLButtonElement>(null);
   if (allSources.length === 0) return null;
 
   const selected = new Set(value);
@@ -42,9 +43,16 @@ export function PlatformFilterSelect({
     onChange([...next]);
   };
 
+  // A recently closed global Agent select may still own the previous focus scope.
+  const restoreMenuFocus = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || trigger.current?.getAttribute('aria-expanded') !== 'true') return;
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  };
+
   return (
-    <Popover>
+    <div className="contents" onKeyDownCapture={restoreMenuFocus}><Popover>
       <Button
+        ref={trigger}
         aria-label={`${t('usage.heatmap.filterScope')}：${label}`}
         className={cn(
           'h-auto min-h-0 max-w-64 gap-1 rounded-none border-0 bg-transparent p-0',
@@ -135,7 +143,7 @@ export function PlatformFilterSelect({
             })}
           </ul>
       </FilterMenuPopover>
-    </Popover>
+    </Popover></div>
   );
 }
 

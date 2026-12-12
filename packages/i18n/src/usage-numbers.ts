@@ -84,6 +84,14 @@ function roundCompactValue(value: number) {
   return Math.round(value * 10) / 10;
 }
 
+export function formatUsageCost(
+  { costUsd, tokens, unpricedTokens = 0 }: { costUsd?: number | null; tokens?: number | null; unpricedTokens?: number },
+  locale?: string,
+): string {
+  if (unpricedTokens > 0 && (tokens == null || unpricedTokens >= tokens)) return '—';
+  return formatUsd(costUsd, locale, { lowerBound: unpricedTokens > 0 });
+}
+
 export function formatUsd(
   n: number | null | undefined,
   locale?: string,
@@ -100,11 +108,18 @@ export function formatCost(
 ): string {
   if (n == null || !Number.isFinite(n)) return '—';
   const symbol = currency === 'CNY' ? '¥' : '$';
-  if (n === 0) return `${symbol}0`;
+  if (n === 0) return lowerBound ? `≥ ${symbol}0` : `${symbol}0`;
   if (Math.abs(n) < 0.01) {
     if (lowerBound && n > 0) return `> ${symbol}0`;
     return n > 0 ? `<${symbol}0.01` : `>-${symbol}0.01`;
   }
-  const amount = Math.abs(n).toLocaleString(locale, { maximumFractionDigits: 2 });
+  // A subtotal such as 0.1 + 0.7 can fall just below a cent boundary in binary.
+  // Remove that noise at the API's 8-decimal precision before rounding down.
+  const magnitude = Math.abs(n);
+  const normalized = Math.round(magnitude * 1e8) / 1e8;
+  const amount = (lowerBound && Math.abs(normalized - magnitude) < 1e-10 ? normalized : magnitude).toLocaleString(locale, {
+    maximumFractionDigits: 2,
+    ...(lowerBound && { roundingMode: n < 0 ? 'ceil' : 'floor' } as const),
+  });
   return `${lowerBound ? '≥ ' : ''}${n < 0 ? '-' : ''}${symbol}${amount}`;
 }

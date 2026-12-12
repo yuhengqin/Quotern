@@ -273,6 +273,7 @@ async function exercise(window, client, mode) {
   await client.click(pageButton(2));
   await until(() => client.evaluate('document.body.innerText.includes("会话读数暂未更新")'), mode + ' failed page feedback');
   assert.equal(await client.evaluate(`[...document.querySelectorAll('button')].find(el => el.textContent.includes('CSV'))?.disabled`), true, 'failed filters must not export different data');
+  assert.equal(await client.evaluate(`Boolean(document.querySelector('[data-session-trigger]')?.closest('[inert]'))`), true, 'failed filters must not open a previous result');
   assert.equal(await client.evaluate(`(${pageButton(1)}).disabled`), false, 'a failed page must leave navigation enabled');
   assert.equal(await client.evaluate(`(location.search+location.hash).includes('page=2')`), true, 'old page must not normalize the failed URL');
   failurePage = 0;
@@ -583,6 +584,10 @@ async function exerciseDashboardFixes(window, client, mode) {
     assert.equal(await client.evaluate('document.documentElement.scrollWidth<=innerWidth'), true, mode + ' no horizontal overflow');
     const values = await client.evaluate('[...document.querySelectorAll("[aria-label^=\\"预估费用 $\\"], [aria-label^=\\"总 Token \\"], [aria-label^=\\"输入 Token \\"], [aria-label^=\\"输出 Token \\" ]")].filter(el=>el.getClientRects().length).map(el=>({text:el.textContent, fits:el.scrollWidth<=el.clientWidth+1}))');
     assert.ok(values.length >= 4 && values.every(value => value.fits), mode + ' complete primary values: ' + JSON.stringify(values));
+    assert.equal(await client.evaluate(`Boolean(document.querySelector('[aria-label="总 Token 1,003,520"]'))`), true,
+      mode + ' overview must count the same fixture buckets as the cost report');
+    assert.equal(await client.evaluate(`document.querySelector('[aria-label="用量变化"]')?.innerText.includes('>99.9%')`), true,
+      mode + ' source share cannot reach 100% while another source has usage');
     await shot('overview-' + width);
     await client.click('document.querySelector("button[aria-label*=recognizable-ending]")');
     await until(() => client.evaluate('document.querySelector("[role=dialog]")?.innerText.includes("recognizable-ending")'), mode + ' full long project');
@@ -838,6 +843,13 @@ async function exerciseHelpHover(window, client, mode) {
   checks.push(mode + '-rich-help-hover-complete-transfer-dismiss-focus-viewport-themes-short-tooltip');
 }
 
+// The Core fixture serves a fixed week. Use that same calendar in both renderers.
+async function setDashboardClock(window) {
+  if (!dashboardOnly && !heatmapOnly && !helpOnly) return;
+  await window.loadURL('about:blank');
+  await window.page.clock.setFixedTime(new Date(referenceTime));
+}
+
 async function main() {
   await mkdir(output, { recursive: true });
   server = createServer(async (req, res) => {
@@ -850,6 +862,7 @@ async function main() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = new BrowserWindow({ width: 1120, height: 900, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } }); windows.push(browser);
+  await setDashboardClock(browser);
   await browser.loadURL(`http://127.0.0.1:${server.address().port}/${dashboardOnly || heatmapOnly || helpOnly ? 'dashboard' : 'sessions?page=4'}`);
   const browserClient = await connect(browser);
   if (helpOnly) await exerciseHelpHover(browser, browserClient, 'browser');
@@ -874,6 +887,7 @@ async function main() {
   ipcMain.handle('quota:get', () => ({ providers: [], preferences: DEFAULT_QUOTA_PREFERENCES, notice: null }));
   ipcMain.handle('share-backgrounds:request', (_event, request) => { assert.deepEqual(request, { operation: 'legacy' }); return []; });
   const window = new BrowserWindow({ width: 1120, height: 900, show: false, desktop: true, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } }); windows.push(window);
+  await setDashboardClock(window);
   await window.loadFile(path.join(desktop, 'out/renderer/index.html'), { hash: dashboardOnly || heatmapOnly || helpOnly ? '/dashboard' : '/sessions?page=4' });
   const desktopClient = await connect(window);
   if (helpOnly) await exerciseHelpHover(window, desktopClient, 'desktop');

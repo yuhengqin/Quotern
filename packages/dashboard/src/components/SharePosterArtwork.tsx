@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { normalizeLocale, translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import quoternQrLogoUrl from '../assets/quotern-qr-logo.svg?url&inline';
-import { formatTokens, formatUsd } from '../lib/format';
+import { formatPct, formatTokens, formatUsd } from '../lib/format';
 import { SHARE_CARD_FONT_FAMILY, SHARE_CARD_MONO_FONT_FAMILY } from '../lib/share-card-image';
 import { sourceLabel } from '../lib/tokens';
 import { ProviderIcon } from './ProviderIcon';
@@ -156,7 +156,7 @@ export function ShareCardArtwork({
             <span style={{ color: palette.rankAccent, fontFamily: SERIF, fontStyle: 'italic' }}>{String(index + 1).padStart(2, '0')}</span>
             <span style={{ flex: 1, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{model}</span>
             <span style={{ fontFamily: SHARE_CARD_MONO_FONT_FAMILY }}>{formatTokens(tokens)}</span>
-            <span style={{ fontSize: 8, opacity: 0.75 }}>{tokens / modelTotal < 0.01 ? '<1%' : Math.round(tokens / modelTotal * 100) + '%'}</span>
+            <span style={{ fontSize: 8, opacity: 0.75 }}>{formatPct(tokens / modelTotal * 100, 0)}</span>
           </div>
         ))}
         {!models.length && <p style={{ fontSize: 10, opacity: 0.75 }}>{text('share.poster.noModels')}</p>}

@@ -98,7 +98,10 @@ async function withIsolatedCli(runCase) {
   const dir = await mkdtemp(join(tmpdir(), 'quotern-cli-locale-'));
   try {
     const env = {
-      ...process.env,
+      PATH: process.env.PATH,
+      HOME: dir,
+      USERPROFILE: dir,
+      NO_COLOR: '1',
       QUOTERN_DEV_ISOLATED: '1',
       QUOTERN_DATA_DIR: join(dir, 'data'),
       QUOTERN_CONFIG_HOME: join(dir, 'config-home'),
@@ -152,6 +155,23 @@ test('standalone stop gives localized guidance without reporting success', async
       assert.match(error.stderr, guidance);
       assert.match(error.stderr, /Ctrl\+C/);
       assert.match(error.stderr, /quotern service stop/);
+    }
+  });
+});
+
+test('doctor reports missing logs and ends with a warning in every CLI language', async () => {
+  await withIsolatedCli(async (entry, env) => {
+    for (const [locale, missing, summary] of [
+      ['zh-CN', /未在系统中检测到任何支持的 Agent 日志或数据库/, /1 个提醒事项/],
+      ['en', /No supported agent logs or databases were detected/, /1 item\(s\) need attention/],
+      ['ja', /対応する Agent のログまたはデータベースを検出できませんでした/, /1 件の注意事項/],
+      ['ko', /지원되는 Agent 로그 또는 데이터베이스를 감지하지 못했습니다/, /1개 항목에 주의가 필요합니다/],
+    ]) {
+      const { stdout } = await run(process.execPath, [entry, 'doctor', '--lang', locale], { env, timeout: 15_000 });
+      assert.match(stdout, missing);
+      assert.match(stdout, /0 \/ \d+/);
+      assert.doesNotMatch(stdout, /✓ Claude Code/);
+      assert.match(stdout.trimEnd().split('\n').at(-1), summary);
     }
   });
 });

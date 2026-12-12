@@ -1,10 +1,11 @@
-import { access, constants, readFile } from 'node:fs/promises';
+import { access, constants, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
 
 import {
   loadConfig,
 } from './config.js';
+import { listClaudeProjectFiles } from './parsers/claude.js';
 import {
   resolveDataDir,
   DEFAULT_PORT,
@@ -89,6 +90,15 @@ function collectorDisplayName(sourceId: string): string {
   const catalogKey = SYNC_ID_TO_CATALOG_KEY[sourceId] ?? sourceId;
   const tool = TOOL_CATALOG.find((item) => item.key === catalogKey);
   return tool?.displayName ?? SYNC_ID_DISPLAY_FALLBACK[sourceId] ?? sourceId;
+}
+
+// Polling always visits Claude, even before the first project log exists.
+async function hasClaudeProjectLogs(): Promise<boolean> {
+  for (const path of await listClaudeProjectFiles()) {
+    const file = await stat(path).catch(() => null);
+    if (file?.isFile() && file.size > 0) return true;
+  }
+  return false;
 }
 
 function formatDeleteCommand(target: string): string {
@@ -423,7 +433,7 @@ export async function runDoctorDiagnostics(
 
   const collectorItems: DoctorCollectorItem[] = [];
   for (const sourceId of SYNC_SOURCE_IDS) {
-    const present = isSyncSourcePresent(sourceId);
+    const present = sourceId === 'claude' ? await hasClaudeProjectLogs() : isSyncSourcePresent(sourceId);
     let hook: 'active' | 'inactive' | undefined;
     if (sourceId === 'claude') {
       hook = hookStatus.claude ? 'active' : 'inactive';

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -8,8 +8,23 @@ import test from 'node:test';
 import { runDoctorDiagnostics } from '../src/doctor.js';
 import { cursorsPath } from '../src/paths.js';
 import { pidFilePath } from '../src/runtime-pid.js';
+import { isSyncSourcePresent } from '../src/sync/source-presence.js';
 import { SYNC_SOURCE_IDS } from '../src/sync/sources.js';
 import type { TudConfig } from '../src/types.js';
+import { appSupportDir, isolateAgentHome, seedClaudeSession } from './platform-fixtures.js';
+
+let home: string;
+let restoreHome: () => void;
+
+test.beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'quotern-doctor-home-'));
+  restoreHome = isolateAgentHome(home);
+});
+
+test.afterEach(async () => {
+  restoreHome();
+  await rm(home, { recursive: true, force: true });
+});
 
 function mockConfig(dir: string, overrides: Partial<TudConfig> = {}): TudConfig {
   return {
@@ -111,6 +126,53 @@ test('collectors use sync source ids, not catalog integration keys', async () =>
   const commandCode = report.collectors.items.find((item) => item.key === 'command-code');
   assert.ok(commandCode);
   assert.equal(commandCode.displayName, 'Command Code');
+});
+
+test('doctor distinguishes Claude polling from project logs that appear later', async () => {
+  const diagnose = () => runDoctorDiagnostics({ dataDir: home, config: mockConfig(home) });
+  const empty = await diagnose();
+  assert.equal(empty.collectors.items.find((item) => item.key === 'claude')?.present, false);
+  assert.equal(empty.collectors.detected, 0);
+  assert.equal(findItem(empty, 'collectors', 'collectors-summary').status, 'warn');
+  assert.equal(empty.summary.status, 'warn');
+  assert.equal(isSyncSourcePresent('claude'), true);
+
+  await mkdir(join(home, '.claude', 'projects'), { recursive: true });
+  await writeFile(join(home, '.claude', 'settings.json'), '{}');
+  await writeFile(join(home, '.claude', 'history.jsonl'), '{}\n');
+  assert.equal((await diagnose()).collectors.detected, 0);
+
+  const project = join(home, '.claude', 'projects', '-Users-dev-app');
+  await mkdir(project);
+  await writeFile(join(project, 'session.jsonl'), '');
+  assert.equal((await diagnose()).collectors.detected, 0);
+
+  await seedClaudeSession(home);
+  const found = await diagnose();
+  assert.equal(found.collectors.items.find((item) => item.key === 'claude')?.present, true);
+  assert.equal(found.collectors.detected, 1);
+  assert.equal(found.summary.status, 'ok');
+});
+
+test('doctor finds Claude logs in custom, profile and desktop project trees', async () => {
+  process.env.CLAUDE_CONFIG_DIR = join(home, 'custom');
+  for (const root of [
+    process.env.CLAUDE_CONFIG_DIR,
+    join(home, '.claude-work'),
+    join(home, '.config', 'claude'),
+    join(appSupportDir(home, 'Claude-3p'), 'local-agent-mode-sessions', 'sandbox', '.claude'),
+    join(appSupportDir(home, 'Claude'), 'claude-code-sessions', 'sandbox', '.claude'),
+  ]) {
+    const project = join(root, 'projects', 'app', 'subagents');
+    await mkdir(project, { recursive: true });
+    const file = join(project, 'agent.jsonl');
+    await writeFile(file, '{"type":"assistant"}\n');
+    const report = await runDoctorDiagnostics({ dataDir: home, config: mockConfig(home) });
+    assert.equal(report.collectors.items.find((item) => item.key === 'claude')?.present, true, root);
+    await rm(file);
+    const removed = await runDoctorDiagnostics({ dataDir: home, config: mockConfig(home) });
+    assert.equal(removed.collectors.items.find((item) => item.key === 'claude')?.present, false, root);
+  }
 });
 
 test('runDoctorDiagnostics clears a stale tud.pid lock', async () => {

@@ -1,12 +1,9 @@
-import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  claimRuntimeOwner,
   resolveDataDir,
-  argsMatchRuntimeKind,
   logsDir,
   clearPid,
   getRunningOwner,
@@ -14,7 +11,6 @@ import {
   isPidAlive,
   pidFilePath,
   readPid,
-  readProcessArgs,
   readRuntimeOwner,
   stopPid,
   writePid,
@@ -47,11 +43,7 @@ export async function ensureDaemonLogDir(dataDir = resolveDataDir()): Promise<st
 }
 
 async function readLivePid(dataDir: string): Promise<number | null> {
-  // Do not go through getRunningOwner: a locale-mismatched startedAt would
-  // delete the pid file the daemon just wrote, and this wait would never see it.
-  const owner = await readRuntimeOwner(dataDir);
-  if (owner != null && isPidAlive(owner.pid)) return owner.pid;
-  return null;
+  return (await getRunningOwner(dataDir))?.pid ?? null;
 }
 
 /** True when local-api `/health` returns `{ ok: true }`. */
@@ -69,50 +61,6 @@ export async function probeLocalHealth(
   } catch {
     return false;
   }
-}
-
-function readListeningPid(port: number): number | null {
-  try {
-    if (process.platform === 'win32') {
-      const result = spawnSync(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-Command',
-          `(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess)`,
-        ],
-        { encoding: 'utf8', windowsHide: true, timeout: 3_000 },
-      );
-      const pid = Number((result.stdout ?? '').trim());
-      return Number.isInteger(pid) && pid > 0 ? pid : null;
-    }
-    const result = spawnSync(
-      'lsof',
-      ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'],
-      { encoding: 'utf8', timeout: 2_000 },
-    );
-    const pid = Number((result.stdout ?? '').trim().split('\n')[0]);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
-async function recoverPidFromHealth(dataDir: string, port: number): Promise<number | null> {
-  const listenPid = readListeningPid(port);
-  if (listenPid == null || !isPidAlive(listenPid)) return null;
-  const args = readProcessArgs(listenPid) ?? '';
-  const kind = argsMatchRuntimeKind(args, 'desktop')
-    ? 'desktop'
-    : argsMatchRuntimeKind(args, 'cli')
-      ? 'cli'
-      : null;
-  if (!kind) return null;
-  const claim = await claimRuntimeOwner(dataDir, { pid: listenPid, kind });
-  return claim.role === 'owner' ? listenPid : claim.ownerPid;
 }
 
 export async function waitForPid(
@@ -133,7 +81,7 @@ export interface ServiceReady {
   health: boolean;
 }
 
-/** Wait until the pid file is live, or `/health` is up as a fallback. */
+/** Only the runtime itself can claim this directory. An unrelated port is not proof. */
 export async function waitForServiceReady(
   dataDir: string,
   port: number,
@@ -143,16 +91,10 @@ export async function waitForServiceReady(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const pid = await readLivePid(dataDir);
-    if (pid != null) return { pid, health: await probeLocalHealth(port, host) };
-    if (await probeLocalHealth(port, host)) {
-      return { pid: await recoverPidFromHealth(dataDir, port), health: true };
+    if (pid != null && await probeLocalHealth(port, host) && await readLivePid(dataDir) === pid) {
+      return { pid, health: true };
     }
     await new Promise((r) => setTimeout(r, 200));
-  }
-  const pid = (await readLivePid(dataDir)) ?? (await getRunningPid(dataDir));
-  if (pid != null) return { pid, health: await probeLocalHealth(port, host) };
-  if (await probeLocalHealth(port, host)) {
-    return { pid: await recoverPidFromHealth(dataDir, port), health: true };
   }
   return { pid: null, health: false };
 }

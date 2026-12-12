@@ -159,7 +159,7 @@ async function cmdServiceStartBody(
   const port = config.serverPort || DEFAULT_PORT;
   const host = config.serverHost || DEFAULT_HOST;
   const ready = await waitForServiceReady(dir, port, host);
-  if (ready.pid == null && !ready.health) {
+  if (ready.pid == null || !ready.health) {
     const logPath = daemonLogPath(dir);
     if (process.env.QUOTERN_DEBUG === '1') {
       const tail = await readDaemonLogTail(dir);
@@ -171,11 +171,7 @@ async function cmdServiceStartBody(
   const { config: refreshed } = await loadConfig(dir);
   const panelPort = refreshed.serverPort || DEFAULT_PORT;
   const panelHost = refreshed.serverHost || DEFAULT_HOST;
-  if (ready.pid != null) {
-    console.log(cliT(locale, 'service.startedPid', { pid: ready.pid }));
-  } else {
-    console.log(cliT(locale, 'service.startedHealth'));
-  }
+  console.log(cliT(locale, 'service.startedPid', { pid: ready.pid }));
   console.log(`  ${cliT(locale, 'start.panel', { url: formatListenUrl(panelHost, panelPort) })}`);
   console.log(`  ${cliT(locale, 'start.data', { dir })}`);
   console.log(`  ${cliT(locale, 'service.autostart', { state: cliT(locale, 'service.registered') })}`);

@@ -6,7 +6,7 @@ import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -83,4 +83,15 @@ test('start explains an occupied saved port without debug mode or taking over it
   } finally {
     await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
   }
+});
+
+test('a healthy port without a matching directory owner cannot register a service', async t => {
+  const { waitForServiceReady } = await import(new URL('./daemon.js', pathToFileURL(entry)));
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-unrelated-'));
+  const other = createServer((_request, response) => response.end('{"ok":true}'));
+  other.listen(0, '127.0.0.1');
+  await once(other, 'listening');
+  t.after(async () => { other.close(); await rm(dir, { recursive: true, force: true }); });
+  assert.deepEqual(await waitForServiceReady(dir, other.address().port, '127.0.0.1', 100), { pid: null, health: false });
+  await assert.rejects(readFile(join(dir, 'tud.pid')), { code: 'ENOENT' });
 });

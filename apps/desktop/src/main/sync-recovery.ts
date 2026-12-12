@@ -9,12 +9,14 @@ export function createRecoverableSync<T>(deps: {
   const recover = async () => { await deps.recover(); needsRecovery = false; };
   let scope: string | undefined;
   return function run(reason: string, source?: string): Promise<T> {
+    const background = !source && (reason === 'poll' || reason === 'startup');
+    const key = (background ? 'background:' : 'direct:') + (source ?? 'all');
     if (inFlight) {
-      if (scope === source) return inFlight;
+      if (scope === key) return inFlight;
       const next = () => run(reason, source);
       return inFlight.then(next, next);
     }
-    scope = source;
+    scope = key;
     const operation = (async () => {
       if (needsRecovery) await recover();
       try {

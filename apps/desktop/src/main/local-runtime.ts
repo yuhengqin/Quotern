@@ -450,7 +450,7 @@ async function initializeRuntime() {
         resetPollBackoffToFast();
       }
       if (!results) {
-        await refreshRuntimeFromDisk();
+        await refreshRuntimeFromDisk({ strict: true });
         return;
       }
       await timedApplyAfterSync(results, opts);

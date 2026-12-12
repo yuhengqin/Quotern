@@ -84,6 +84,7 @@ export function createSyncRunner(deps: {
     opts?: { quiet?: boolean; forceNotify?: boolean },
   ) => void | Promise<void>;
   /** Fired once after a staggered round so UI can refresh without 30 notifies. */
+  recover?: () => Promise<void>;
   onRoundComplete?: (wroteAny: boolean) => void | Promise<void>;
   syncAllFn?: SyncAllFn;
 }): {
@@ -91,6 +92,7 @@ export function createSyncRunner(deps: {
   isBusy: () => boolean;
 } {
   let inFlight: Promise<SyncResult[]> | null = null;
+  let needsRecovery = false;
   let scope: string | undefined;
   const runSyncAll = deps.syncAllFn ?? syncAll;
 
@@ -98,13 +100,18 @@ export function createSyncRunner(deps: {
     reason: string,
     source?: string,
   ): Promise<SyncResult[]> => {
+    const key = (shouldStagger(reason, source) ? 'background:' : 'direct:') + (source ?? 'all');
     if (inFlight) {
-      if (scope === source) return inFlight;
+      if (scope === key) return inFlight;
       const next = () => runSync(reason, source);
       return inFlight.then(next, next);
     }
-    scope = source;
+    scope = key;
     inFlight = (async () => {
+      if (needsRecovery) {
+        await deps.recover?.();
+        needsRecovery = false;
+      }
       const logPath = syncLogPath(deps.dataDir);
       const started = Date.now();
       const staggered = shouldStagger(reason, source);
@@ -177,6 +184,16 @@ export function createSyncRunner(deps: {
         });
         return results;
       } catch (err) {
+        // A source can commit before the next source fails or before delivery.
+        if (deps.recover) {
+          needsRecovery = true;
+          try {
+            await deps.recover();
+            needsRecovery = false;
+          } catch (recoveryError) {
+            await appendJsonLog(logPath, { event: 'sync_recovery_error', error: String(recoveryError) });
+          }
+        }
         await appendJsonLog(logPath, {
           event: 'signal_sync_error',
           reason,
@@ -213,6 +230,7 @@ export function watchRuntimeSignals(
       setConfig: deps.setConfig,
       loadConfig: deps.loadConfig,
       afterSync: deps.refreshFromDisk,
+      recover: async () => { await deps.refreshFromDisk(); },
       onRoundComplete: async (wroteAny) => {
         // Staggered poll already applied quietly; notify UI only when queue changed.
         if (!wroteAny) return;

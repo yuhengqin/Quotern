@@ -233,3 +233,27 @@ test('watchRuntimeSignals reports active status across overlapping sync callers'
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a partial commit requires disk recovery before subsequent incremental delivery', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-owner-recover-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = baseConfig(dir);
+  let attempts = 0, recoveries = 0, displayed = 0, disk = 0;
+  const { runSync } = createSyncRunner({
+    dataDir: dir, getConfig: () => config, loadConfig: async () => ({ dir, config }),
+    syncAllFn: async () => {
+      if (++attempts === 1) { disk = 130; throw new Error('later source failed'); }
+      return [];
+    },
+    recover: async () => {
+      if (++recoveries < 3) throw new Error('temporarily unreadable');
+      displayed = disk;
+    },
+  });
+  await assert.rejects(runSync('poll'), /later source failed/);
+  await assert.rejects(runSync('manual'), /unreadable/);
+  assert.equal(attempts, 1);
+  await runSync('manual');
+  assert.equal(displayed, 130);
+  assert.equal(attempts, 2);
+});

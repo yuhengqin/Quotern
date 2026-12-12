@@ -38,7 +38,7 @@ test('callers share the whole run and apply transaction without a normal full re
     run: () => pending,
     apply: async () => { applications++; }, recover: async () => { recoveries++; },
   });
-  const first = run('poll'), second = run('manual');
+  const first = run('manual'), second = run('manual');
   finish(['delta']);
   assert.deepEqual(await first, ['delta']); assert.deepEqual(await second, ['delta']);
   assert.equal(applications, 1); assert.equal(recoveries, 0);
@@ -53,4 +53,9 @@ test('a different source waits through apply and receives its own result', async
   assert.deepEqual(await Promise.all([run('manual', 'codex'), run('manual', 'claude'), run('manual', 'claude')]),
     ['codex', 'claude', 'claude']);
   assert.deepEqual(phases, ['start codex', 'end codex', 'start claude', 'end claude']);
+});
+
+test('manual full sweep runs after a throttled poll', async () => {
+  const run = createRecoverableSync({ run: async reason => reason, apply: async () => {}, recover: async () => {} });
+  assert.deepEqual(await Promise.all([run('poll'), run('manual')]), ['poll', 'manual']);
 });

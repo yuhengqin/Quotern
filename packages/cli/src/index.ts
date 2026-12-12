@@ -190,6 +190,7 @@ async function refreshRuntimeFromDisk(
       event: 'bucket_refresh_error',
       error: err instanceof Error ? err.message : String(err),
     });
+    throw err;
   }
 }
 

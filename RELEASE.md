@@ -144,7 +144,9 @@ npm 不支持跨包原子发布。某个包已上传而后续步骤失败时，�
 
 - macOS 验证 ad-hoc 应用原位替换、历史延续、增量采集和进程恢复，使用下文的打包升级测试。
 - Windows 先安装当前用户版并核对旧版用量，再构建候选包。验证 NSIS 更新、安装位置与文件摘要、重启和便携版。托管运行器在临时目录编译[测试启动器](scripts/windows-upgrade-launch.c)，将自身完整性级别限制在中等及以下，避免高权限进程忽略 WebView2 环境参数。启动器沿用当前账号，不进入产品包，不改机器策略。每次启动使用独立的 WebView2 数据目录，核对首页与会话用量，退出后检查进程状态及采集文件。
-- Windows x64 的服务器虚拟显示使用软件渲染，只影响测试进程。运行器结果只覆盖上述路径。交互式安装向导、全用户安装、Electron 迁移、签名自动更新和实体设备休眠仍需单独验收。更换基线时同时复核[校验值和启动参数](scripts/desktop-upgrade-ci.mjs)。
+- Tauri 只在 NSIS 打包时给主程序写入安装类型标记。验收用运行器预装的 7-Zip 解包，分别比较安装目录与安装包、构建目录与便携包中主程序、Node 和采集脚本的完整 SHA-256。
+- Windows x64 安装验收暂用 Server 2022。[Server 2025 的 WebView2 自动化问题](https://github.com/actions/runner-images/issues/14738)解决后，在旧版和候选版上复验窗口连接和退出，再切回最新版。主线 CI 继续使用 `windows-latest`。
+- 运行器结果只覆盖上述路径。交互式安装向导、全用户安装、Electron 迁移、签名自动更新和实体设备休眠仍需单独验收。更换基线时同时复核[校验值和启动参数](scripts/desktop-upgrade-ci.mjs)。
 
 入口为 [release-desktop.yml](./.github/workflows/release-desktop.yml)。`v*` tag push 和 Actions 手动运行默认只验证，不上传 GitHub Release。Windows、macOS、源码归档三个任务全部成功后，汇总任务再次校验实际文件、更新清单、blockmap、版本和 commit，生成 `desktop-release-verified` artifact 及 `checksums-sha256.txt`。
 

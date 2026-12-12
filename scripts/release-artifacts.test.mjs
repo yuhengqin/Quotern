@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import yaml from 'js-yaml';
-import { refreshMetadata, releaseLayout, verifyPlatform, verifyRecordedPlatform, assembleRelease, assertReleaseRequest, requireReleaseNotes } from './release-artifacts.mjs';
+import { refreshMetadata, releaseLayout, verifyPlatform, verifyRecordedPlatform, verifyWindowsPayload, assembleRelease, assertReleaseRequest, requireReleaseNotes } from './release-artifacts.mjs';
 import { publicKey, signature, writeMacUpdater } from './release-test-vector.mjs';
 
 const version = '2.0.0';
@@ -41,6 +42,35 @@ test('writes one update channel containing both installers and excludes portable
   assert.equal(result.files.length, 7);
   assert.equal(result.commit, commit);
   assert.equal((await readFile(join(dir, 'win-artifacts.json'), 'utf8')).includes('portable.exe'), true);
+});
+
+test('Windows upgrades compare all installed files with the NSIS payload, including the bundle marker', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-nsis-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, 'node'));
+  const files = [
+    ['Quotern.exe', '__TAURI_BUNDLE_TYPE_VAR_NSS'],
+    ['quotern-node.exe', 'node'],
+    ['node/quotern-desktop-runtime.cjs', 'runtime'],
+  ];
+  const extract = (command, args) => {
+    assert.equal(command, '7z.exe');
+    assert.equal(args[4], 'setup.exe');
+    const output = args[3].slice(2);
+    for (const [file, contents] of files) {
+      const name = file.split('/').at(-1);
+      assert.ok(args.includes('-ir!' + name));
+      writeFileSync(join(output, name), contents);
+    }
+  };
+  for (const [file, contents] of files) await writeFile(join(dir, file), contents);
+  await verifyWindowsPayload('setup.exe', dir, join(dir, 'valid'), extract);
+  for (const [index, [file, contents]] of files.entries()) {
+    await writeFile(join(dir, file), index === 0 ? '__TAURI_BUNDLE_TYPE_VAR_UNK' : contents + '!');
+    await assert.rejects(verifyWindowsPayload('setup.exe', dir, join(dir, 'changed-' + index), extract),
+      error => error.message.includes(file + ' SHA-256 mismatch'));
+    await writeFile(join(dir, file), contents);
+  }
 });
 
 test('publication rejects Windows installers that cannot receive signed updates', async t => {

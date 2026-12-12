@@ -35,6 +35,20 @@ export async function hashFile(file, algorithm = 'sha512', encoding = 'base64') 
   return hash.digest(encoding);
 }
 
+// Tauri stamps the NSIS bundle type into the packaged host only. Check the
+// installed bytes against the installer, and the portable bytes against the build.
+export async function verifyWindowsPayload(archive, directory, scratch, run = execFileSync) {
+  const files = ['Quotern.exe', 'quotern-node.exe', 'node/quotern-desktop-runtime.cjs'];
+  await mkdir(scratch);
+  run('7z.exe', ['e', '-bsp0', '-y', '-o' + scratch, archive, ...files.map(file => '-ir!' + basename(file))],
+    { timeout: 120_000, windowsHide: true });
+  for (const file of files) {
+    const expected = await hashFile(join(scratch, basename(file)), 'sha256', 'hex');
+    const actual = await hashFile(join(directory, file), 'sha256', 'hex');
+    if (actual !== expected) throw Error(`${basename(archive)}: ${file} SHA-256 mismatch`);
+  }
+}
+
 async function buildBlockmap(file, output) {
   // Older installs consume v2 block maps during their first upgrade to Tauri.
   // Unmatched blocks are downloaded in full. The feed authenticates the final file hash.

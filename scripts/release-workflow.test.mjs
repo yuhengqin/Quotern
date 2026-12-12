@@ -25,7 +25,9 @@ test('安装升级验收只允许手动执行，覆盖四种原生运行器，�
   assert.equal(workflow.on, 'workflow_dispatch');
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   const job = workflow.jobs['native-upgrade'];
-  assert.deepEqual(new Set(job.strategy.matrix.os), new Set(['macos-latest', 'macos-15-intel', 'windows-latest', 'windows-11-arm']));
+  assert.deepEqual(new Set(job.strategy.matrix.os), new Set(['macos-latest', 'macos-15-intel', 'windows-2022', 'windows-11-arm']));
+  const ci = yaml.load(await read('.github/workflows/ci.yml'));
+  assert.ok(ci.jobs['build-and-test'].strategy.matrix.os.includes('windows-latest'));
   assert.equal(job['runs-on'], '${{ matrix.os }}');
   assert.equal(job.strategy['fail-fast'], false);
   assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);

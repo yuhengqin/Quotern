@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { hashFile, verifyWindowsPayload } from './release-artifacts.mjs';
 import { launchProbe, wait } from '../apps/desktop/scripts/desktop-cdp.mjs';
 import { seedCodexSession, SEEDED_CODEX } from '../packages/core/test/platform-fixtures.ts';
 import { QUOTA_PROVIDER_DESCRIPTORS } from '../packages/core/src/quota/shared/provider-descriptors.ts';
@@ -22,11 +22,7 @@ const digests = {
   'win-x64-setup.exe': '110de2b58faca29c2b286aed2ba0694d4bd8a07a86f04dfba6e3a6cf222e663e',
 };
 
-async function sha256(file) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest('hex');
-}
+const sha256 = file => hashFile(file, 'sha256', 'hex');
 
 async function previousPackage(work) {
   const suffix = process.platform === 'win32' ? 'win-' + process.arch + '-setup.exe' : 'mac-' + process.arch + '.zip';
@@ -96,8 +92,6 @@ async function windows(work, oldSetup) {
         // This is an empty hosted Windows account. Let the OS locate its installed
         // WebView2 runtime normally, while keeping application state in the fixture.
         for (const key of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) env[key] = process.env[key];
-        // The x64 runner uses a Windows Server virtual display.
-        if (process.arch === 'x64') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --disable-gpu';
         env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --enable-logging --log-level=2 --log-file="' + browserLog + '"';
         Object.assign(env, {
           TMP: temporary, TEMP: temporary,
@@ -171,6 +165,7 @@ async function windows(work, oldSetup) {
 
   const initial = SEEDED_CODEX.inputTokens + SEEDED_CODEX.outputTokens;
   const installed = await install(oldSetup, baseline);
+  await verifyWindowsPayload(oldSetup, installed, join(work, 'previous-files'));
   const exe = join(installed, 'Quotern.exe');
   const runtime = join(installed, 'node/quotern-desktop-runtime.cjs');
   const before = await sha256(runtime);
@@ -181,9 +176,9 @@ async function windows(work, oldSetup) {
   assert.notEqual(after, before);
   const triple = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
   const build = join(process.env.CARGO_TARGET_DIR ?? join(desktop, 'src-tauri/target'), triple, 'release');
-  for (const name of ['Quotern.exe', 'quotern-node.exe']) {
-    assert.equal(await sha256(join(installed, name)), await sha256(join(build, name)), name);
-  }
+  await verifyWindowsPayload(prefix + '-setup.exe', installed, join(work, 'installed-files'));
+  await verifyWindowsPayload(prefix + '-portable.exe', build, join(work, 'portable-files'));
+  assert.equal(await sha256(join(installed, 'quotern-node.exe')), await sha256(join(build, 'quotern-node.exe')));
   assert.equal(after, await sha256(join(build, 'node/quotern-desktop-runtime.cjs')));
   await readUsage(exe, 'upgrade', initial);
   const session = join(home, '.codex/sessions', ...start.toISOString().slice(0, 10).split('-'), 'rollout-seed.jsonl');

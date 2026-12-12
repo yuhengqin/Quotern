@@ -10,7 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+        # WebView2 automation on Server 2025: actions/runner-images#14738.
+        # The main build and test workflow continues to exercise windows-latest.
+        os: [macos-latest, macos-15-intel, windows-2022, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 70
     steps:

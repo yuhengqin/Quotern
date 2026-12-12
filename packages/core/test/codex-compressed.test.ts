@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { syncCodex } from '../src/sync/index.js';
+import { resetCursorsCache } from '../src/queue/index.js';
+import { readSessionHistory, syncSessionSource } from '../src/session-collector.js';
+import { createLocalApiApp } from '../src/server/local-api.js';
+import { BucketStore } from '../src/server/state.js';
 import { parseCodexIncremental } from '../src/parsers/codex.js';
 
 // A standards-compliant zstd frame with one raw block, no native zstd dependency.
@@ -18,43 +23,120 @@ const meta = JSON.stringify({ type: 'session_meta', payload: { id: 'compressed-s
 const turn = JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5.4' } });
 const token = (input: number) => JSON.stringify({ type: 'event_msg', timestamp: '2026-06-09T10:00:00Z', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: input, output_tokens: 10 } } } });
 
-test('Codex meters compressed archives, encoding switches, append and archive movement once', async () => {
+async function codexHome(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'quotern-zst-'));
   const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'AI_USAGE_CODEX_HOME'] as const;
   const env = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   process.env.HOME = process.env.USERPROFILE = root;
   process.env.CODEX_HOME = join(root, '.codex'); delete process.env.AI_USAGE_CODEX_HOME;
-  try {
-    const dir = join(root, '.codex', 'sessions'); await mkdir(dir, { recursive: true });
-    const plain = join(dir, 'rollout-test.jsonl');
-    const content = [meta, turn, token(100), ''].join('\n');
-    await writeFile(`${plain}.zst`, frame(content));
-    const first = await parseCodexIncremental({}, '2026-01-01T00:00:00Z');
-    assert.equal(first.result.buckets.reduce((n, row) => n + row.total_tokens, 0), 110);
-    assert.equal(first.result.buckets[0]?.model, 'gpt-5.4');
-    assert.equal(first.cursors.codex!.files[plain].offset, Buffer.byteLength(content));
-    const unchanged = await parseCodexIncremental(first.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(unchanged.result.filesProcessed, 0);
-    await writeFile(plain, content);
-    const restored = await parseCodexIncremental(unchanged.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(restored.result.buckets.length, 0);
-    await appendFile(plain, `${token(20)}\n`);
-    const appended = await parseCodexIncremental(restored.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(appended.result.buckets[0]?.total_tokens, 30);
-    await writeFile(`${plain}.zst`, frame(content + token(20) + '\n'));
-    await rm(plain);
-    const compressed = await parseCodexIncremental(appended.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(compressed.result.buckets.length, 0);
-    const archive = join(root, '.codex', 'archived_sessions'); await mkdir(archive);
-    await rename(`${plain}.zst`, join(archive, 'rollout-test.jsonl.zst'));
-    const moved = await parseCodexIncremental(compressed.cursors, '2026-01-01T00:00:00Z');
-    assert.equal(moved.result.buckets.length, 0);
-    const before = structuredClone(moved.cursors);
-    await writeFile(join(archive, 'rollout-bad.jsonl.zst'), 'broken');
-    await assert.rejects(parseCodexIncremental(moved.cursors, '2026-01-01T00:00:00Z'));
-    assert.deepEqual(moved.cursors, before);
-  } finally {
+  t.after(async () => {
     for (const key of keys) { if (env[key] === undefined) delete process.env[key]; else process.env[key] = env[key]; }
     await rm(root, { recursive: true, force: true });
+  });
+  return root;
+}
+
+test('Codex meters compressed archives, encoding switches, append and archive movement once', async t => {
+  const root = await codexHome(t);
+  const dir = join(root, '.codex', 'sessions'); await mkdir(dir, { recursive: true });
+  const plain = join(dir, 'rollout-test.jsonl');
+  const content = [meta, turn, token(100), ''].join('\n');
+  await writeFile(`${plain}.zst`, frame(content));
+  const first = await parseCodexIncremental({}, '2026-01-01T00:00:00Z');
+  assert.equal(first.result.buckets.reduce((n, row) => n + row.total_tokens, 0), 110);
+  assert.equal(first.result.buckets[0]?.model, 'gpt-5.4');
+  assert.equal(first.cursors.codex!.files[plain].offset, Buffer.byteLength(content));
+  const unchanged = await parseCodexIncremental(first.cursors, '2026-01-01T00:00:00Z');
+  assert.equal(unchanged.result.filesProcessed, 0);
+  await writeFile(plain, content);
+  const restored = await parseCodexIncremental(unchanged.cursors, '2026-01-01T00:00:00Z');
+  assert.equal(restored.result.buckets.length, 0);
+  await appendFile(plain, `${token(20)}\n`);
+  const appended = await parseCodexIncremental(restored.cursors, '2026-01-01T00:00:00Z');
+  assert.equal(appended.result.buckets[0]?.total_tokens, 30);
+  await writeFile(`${plain}.zst`, frame(content + token(20) + '\n'));
+  await rm(plain);
+  const compressed = await parseCodexIncremental(appended.cursors, '2026-01-01T00:00:00Z');
+  assert.equal(compressed.result.buckets.length, 0);
+  const archive = join(root, '.codex', 'archived_sessions'); await mkdir(archive);
+  await rename(`${plain}.zst`, join(archive, 'rollout-test.jsonl.zst'));
+  const moved = await parseCodexIncremental(compressed.cursors, '2026-01-01T00:00:00Z');
+  assert.equal(moved.result.buckets.length, 0);
+  const before = structuredClone(moved.cursors);
+  await writeFile(join(archive, 'rollout-bad.jsonl.zst'), 'broken');
+  await assert.rejects(parseCodexIncremental(moved.cursors, '2026-01-01T00:00:00Z'));
+  assert.deepEqual(moved.cursors, before);
+});
+
+test('Codex archived session upgrade keeps distinct calls and offline history in plain and zstd logs', async t => {
+  const root = await codexHome(t);
+  const sessionId = '12345678-abcd-4321-abcd-123456789abc';
+  const dir = join(root, '.codex', 'sessions');
+  const archive = join(root, '.codex', 'archived_sessions');
+  await mkdir(dir, { recursive: true });
+  await mkdir(archive);
+  const name = 'rollout-test-session.jsonl';
+  const plain = join(dir, name);
+  const timestamp = '2026-06-09T10:00:00Z';
+  const call = (n: number) => JSON.stringify({ type: 'event_msg', timestamp, payload: {
+    type: 'token_count', info: { last_token_usage: { input_tokens: n } },
+  } }) + '\n';
+  const text = JSON.stringify({ type: 'session_meta', payload: { id: sessionId, cwd: '/tmp/synthetic-project' } }) + '\n'
+    + JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-5' } }) + '\n' + call(10);
+  // Generated by 3c6359f from the three synthetic rows above. Only inode and mtime were cleared.
+  const file = JSON.parse(await readFile(new URL('../../test/fixtures/usage-replay/codex-v13-file.json', import.meta.url), 'utf8'));
+  for (const compressed of [false, true]) {
+    const dataDir = join(root, compressed ? 'zstd' : 'plain');
+    const config = { dataDir, hostname: 'fixture', deviceId: 'test', statsSince: '2026-06-01T00:00:00Z' };
+    await mkdir(join(dataDir, 'sessions'), { recursive: true });
+    await writeFile(join(dataDir, 'config.json'), JSON.stringify(config));
+    await writeFile(plain, text);
+    assert.equal((await syncCodex(dataDir, config)).error, undefined);
+    const cachePath = join(dataDir, 'sessions/codex.json');
+    await writeFile(cachePath, JSON.stringify({ version: 13, source: 'codex', complete: true, files: { [plain]: file } }));
+    await rm(plain);
+    const target = join(archive, name + (compressed ? '.zst' : ''));
+    const check = async (expected: number) => {
+      resetCursorsCache(dataDir);
+      assert.equal((await syncCodex(dataDir, config)).error, undefined);
+      await syncSessionSource(dataDir, 'codex');
+      const bucketStore = new BucketStore();
+      await bucketStore.reload(dataDir, config.statsSince);
+      const app = createLocalApiApp({ dataDir, bucketStore, getConfig: () => config });
+      const get = async (name: string) => {
+        const response = await app.request('/functions/tud-' + name);
+        assert.equal(response.status, 200);
+        return (await response.json()).data;
+      };
+      const range = '?fromDate=2026-06-09&toDate=2026-06-09&sources=codex';
+      const activity = await get('session-activity' + range);
+      assert.equal((await get('usage-summary')).totalTokens, expected);
+      assert.equal((await get('session-list' + range)).sessions[0].tokens, expected);
+      assert.equal(activity.attributedTokens, expected);
+      assert.equal(activity.tokenTotalMismatch, false);
+    };
+    await check(10); // The old log is offline.
+    await writeFile(target, compressed ? frame(text) : text);
+    await check(10);
+    const updated = text + call(10) + call(11);
+    await writeFile(target, compressed ? frame(updated) : updated);
+    await check(31);
+    await check(31);
+    // A stale copy in another unavailable session is still independent.
+    const cache = JSON.parse(await readFile(cachePath, 'utf8'));
+    cache.files[join(dir, 'offline.jsonl')] = JSON.parse(JSON.stringify(file).replaceAll(sessionId, 'offline'));
+    // Last-only replay hashes deliberately ignore the clock for fork detection.
+    const earlier = JSON.parse(JSON.stringify(file).replaceAll('T10:00:00.', 'T09:00:00.'));
+    const earlierId = '1'.repeat(64);
+    const earlierObservation = Object.values(earlier.observations)[0] as { id: string; pricingFact: { id: string } };
+    earlierObservation.id = earlierObservation.pricingFact.id = earlierId;
+    earlier.observations = { [JSON.stringify([sessionId, earlierId])]: earlierObservation };
+    cache.files[join(dir, 'earlier.jsonl')] = earlier;
+    await writeFile(cachePath, JSON.stringify(cache));
+    const history = await readSessionHistory(dataDir, ['codex']);
+    assert.deepEqual(history.observations.filter(o => o.sessionId === 'offline').map(o => o.tokens), [10]);
+    assert.equal(history.observations.filter(o => o.sessionId === sessionId).length, 4);
+    assert.equal(history.observations.find(o => o.id === earlierId)?.tokens, 10);
+    await rm(target);
   }
 });

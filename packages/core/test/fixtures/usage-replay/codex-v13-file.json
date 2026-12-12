@@ -1,0 +1,76 @@
+{
+  "complete": true,
+  "size": 300,
+  "mtimeMs": 0,
+  "ino": 0,
+  "offset": 300,
+  "guard": "a9592658a7e2036daf2147885231fcea9197dff2db4d68d601c60e5bf9fc66ef",
+  "context": {
+    "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+    "recordIndex": 3,
+    "projectId": "c4bf44cd08e27f22b2b31da63899c1fecfc30f326f7ae586231879e71aac0e88",
+    "projectLabel": "synthetic-project",
+    "projectKind": "unconfirmed",
+    "metadataSeen": true,
+    "observationModel": "gpt-5"
+  },
+  "messages": {},
+  "timings": {},
+  "observations": {
+    "[\"12345678-abcd-4321-abcd-123456789abc\",\"ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70\"]": {
+      "id": "ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70",
+      "source": "codex",
+      "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+      "timestamp": "2026-06-09T10:00:00.000Z",
+      "model": "gpt-5",
+      "tokens": 10,
+      "usageKnown": true,
+      "costUsd": 1.25e-05,
+      "costKind": "estimated",
+      "tokenParts": {
+        "input_tokens": 10,
+        "output_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "reasoning_output_tokens": 0
+      },
+      "pricingFact": {
+        "input_tokens": 10,
+        "output_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "id": "ade21342000cd66046b2c814f139712186203fb1b1578e2cf74004cc8b0e0a70",
+        "timestamp": "2026-06-09T10:00:00.000Z",
+        "requestInputTokens": 10
+      },
+      "requestKnown": true,
+      "costBasis": "request-facts",
+      "billing": {
+        "service": "unknown",
+        "mode": "unknown",
+        "accountRef": null,
+        "evidence": "unknown"
+      },
+      "context": {
+        "usedTokens": 10,
+        "limitTokens": null,
+        "kind": "recorded",
+        "observedAt": "2026-06-09T10:00:00.000Z"
+      },
+      "projectLabel": "synthetic-project",
+      "replayKey": "4b8fd697211a2cd8bcd7f2b9afcd43e587b29d17e0e20bde8c1da5df5998f95a"
+    }
+  },
+  "titles": {},
+  "evidence": {
+    "[\"12345678-abcd-4321-abcd-123456789abc\",\"coverage\"]": {
+      "source": "codex",
+      "sessionId": "12345678-abcd-4321-abcd-123456789abc",
+      "id": "coverage",
+      "kind": "coverage",
+      "timestamp": "2026-06-09T10:00:00.000Z",
+      "complete": true
+    }
+  }
+}

@@ -316,6 +316,32 @@ export interface SessionHistory {
 }
 const histories = new Map<string, { snapshots: (SourceSnapshot | null)[]; history: SessionHistory; incomplete: Set<string>; missing: Set<string> }>();
 
+// A moved or compressed rollout can coexist with its offline, pre-ordinal
+// snapshot. Match only across those two formats. The replay hash alone omits
+// the clock for last-only records, and distinct current calls may share both.
+function codexReplayIdentity(event: SessionObservation): string {
+  return JSON.stringify([event.sessionId, event.timestamp, event.replayKey]);
+}
+
+function upgradedCodexReplays(files: FileSnapshot[]): Set<string> | undefined {
+  if (!files.some(file => file.usageRevision) || files.every(file => file.usageRevision)) return;
+  const legacySessions = new Set<string>();
+  for (const file of files) {
+    if (file.usageRevision) continue;
+    for (const event of Object.values(file.observations ?? {})) {
+      if (event.replayKey && !event.codexCompactionId) legacySessions.add(event.sessionId);
+    }
+  }
+  const current = new Set<string>();
+  for (const file of files) {
+    if (!file.usageRevision) continue;
+    for (const event of Object.values(file.observations ?? {})) {
+      if (event.replayKey && legacySessions.has(event.sessionId)) current.add(codexReplayIdentity(event));
+    }
+  }
+  return current;
+}
+
 export async function readSessionHistory(
   dataDir: string,
   usageSources: readonly string[],
@@ -358,7 +384,10 @@ export async function readSessionHistory(
       const key = sessionTitleKey(source, id);
       if (value.priority >= (titles.get(key)?.priority ?? 0)) titles.set(key, value);
     }
-    for (const file of source === 'muse' ? orderedMuseFiles(stored.files) : Object.values(stored.files)) for (const event of Object.values(file.observations ?? {})) {
+    const sourceFiles = source === 'muse' ? orderedMuseFiles(stored.files) : Object.values(stored.files);
+    const upgraded = source === 'codex' ? upgradedCodexReplays(sourceFiles) : undefined;
+    for (const file of sourceFiles) for (const event of Object.values(file.observations ?? {})) {
+      if (upgraded && !file.usageRevision && event.replayKey && !event.codexCompactionId && upgraded.has(codexReplayIdentity(event))) continue;
       if(source==='dsh'&&file.context.parentId&&event.seq!==undefined&&event.seq<=(file.context.inheritedThrough??-1))continue;
       const key = JSON.stringify([event.source, source === 'muse' ? '' : event.sessionId, event.id]);
       if (source === 'muse' && observations.has(key)) continue;

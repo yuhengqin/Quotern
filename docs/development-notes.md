@@ -54,6 +54,19 @@ pnpm --filter quotern-desktop test
 
 记录已验证的文件结构或字段组合。没有上游版本证据时不推定版本号。JSONL、CSV、SQLite、压缩记录和接口快照用合成数据或脱敏样本复现，保留计量与去重所需字段，不放入真实账号、凭据、对话和工作路径。数据库等二进制样本由用例临时生成。[流式日志样本](../packages/core/test/fixtures/usage-replay/)经真实同步入口逐行分段写入，每次重新读取磁盘游标，和一次读完的结果对照。新增格式时同时核对五项 Token、时间归属、身份依据、费用和重复读取，不能只判断文件可读。
 
+### 历史版本与证据范围
+
+[历史数值回放](../packages/core/test/versioned-replay.test.ts)使用合成标识、时间和用量，核对半小时、五项分量、匿名状态、上报费用和重复读取。下表只说明字段的出处，不代表运行过对应版本的上游客户端。
+
+| 来源 | 可复核的历史定义 | 本轮验证范围 |
+| --- | --- | --- |
+| Codex | [rust-v0.50.0 的协议定义](https://github.com/openai/codex/blob/b4123b7b1db22a3c0a8b133a23c7b30a477d7b65/codex-rs/protocol/src/protocol.rs#L573-L653)以及同文件的 RolloutLine | `token_count` 的累计、单次、缓存和推理字段。上下文只保留测试所需的模型 |
+| Gemini CLI | [v0.15.0 的会话记录](https://github.com/google-gemini/gemini-cli/blob/90adfb9a5ab1190c663ceac6c2c2119562247e0c/packages/core/src/services/chatRecordingService.ts#L25-L89) | 旧版 JSON 的 `messages[].tokens`、工具和思考用量。单消息、无缓存，不外推多轮累计口径 |
+| Claude | [@anthropic-ai/sdk 0.54.0 发布包](https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.54.0.tgz)内 `src/resources/messages/messages.ts` 的 Usage 类型 | 输入、输出、读缓存和写缓存。外层 Claude Code 日志为合成结构，该样本的 CLI 版本未知 |
+| Cursor、Trae、ZCode | Quotern [v1.1.3 解析器](https://github.com/yuhengqin/Quotern/tree/bc9ebd6f89c40006eff792eed551a6afb5ea151f/packages/core/src/parsers) | CSV、按会话聚合的 API 和 SQLite message 表。能确认的是采集器版本，三家客户端版本均未知 |
+
+六组样本已分别通过 [quotern-core 0.2.2](https://registry.npmjs.org/quotern-core/-/quotern-core-0.2.2.tgz) 与当前采集器。复核旧包时先对照 npm 的 `dist.integrity` 核验 SHA-512。此次旧包为 `sha512-xaq0sVjY4qntz/YBFvAO7y8Bgv9Y69HiaQC146NrXYcjk5PRT57hJXya43UDT+0fS/tIRpKToEzWmxcbD2uCwA==`。将已编译的测试和 platform-fixtures 放到隔离目录，仅把测试中的 parser 导入改指该包的 `dist/parsers`，用 Node 测试入口执行。常规 `test:replay` 只运行当前采集器，离线执行，不下载或运行旧包。上游版本变更、网页文案匹配和历史字段回放分别核对，均不自动更新 `scripts/upstream-contracts.json` 的验证版本。
+
 ## 源码组合与配置
 
 保留可构建的依赖闭包：CLI 构建要用 Dashboard dist，Dashboard 和 Desktop 都依赖 Core；同时需要根 workspace、TypeScript 配置、lockfile、脚本及实际引用的资源文件。精简源码后从干净目录重新安装并构建所保留入口，避免本机旧 dist 掩盖缺文件。

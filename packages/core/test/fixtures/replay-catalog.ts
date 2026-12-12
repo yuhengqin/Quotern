@@ -2,12 +2,13 @@ import { basename } from 'node:path';
 import type { SyncSourceId } from '../../src/sync/sources.js';
 
 type Replay = readonly [file: string, title: string];
+const historical = (source: string): Replay => ['versioned-replay', 'historical numerical replay for ' + source];
 const syncCase = (source: string): Replay => ['collector-replay', `replay ${source} through sync after partial writes and cursor reloads`];
 
 // Index actual native-format fixtures, including SQLite and compressed logs.
 // A format label is not evidence that a specific upstream release was tested.
 export const replayCatalog = {
-  claude: [syncCase('claude'), ['claude-desktop', 'parseClaudeIncremental reads Desktop local-agent JSONL'],
+  claude: [historical('claude'), syncCase('claude'), ['claude-desktop', 'parseClaudeIncremental reads Desktop local-agent JSONL'],
     ['collector-replay', 'Claude retains the request model when a later streaming fragment omits it'],
     ['collector-replay', 'Claude attributes a later model even if no measured tokens grew'],
     ['collector-replay', 'Claude model updates only move the matching request across a mixed bucket'],
@@ -22,17 +23,25 @@ export const replayCatalog = {
     ['claude-upgrade', 'A parser-only read cannot mark an unreconciled Claude cursor as upgraded'],
     ['claude-upgrade', 'Claude release recovery requires consistent session evidence to restore missing amounts'],
     ['collector-replay', 'Claude upgrade leaves buckets without matching request evidence intact']],
-  codex: [syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
+  codex: [historical('codex'),
+    ['zcode-codex-dedup', 'legacy anonymous Codex archive replaces an overlap once without losing another session in the bucket'],
+    syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
     ['codex-compressed', 'Codex archived session upgrade keeps distinct calls and offline history in plain and zstd logs'],
     ['codex-compressed', 'Offline Codex archives require both replay hashes for explicit zeroes and totals'],
     ['codex-compressed', 'Codex reconciles v1.1.3 archives and already duplicated 7b41e96 snapshots while offline'],
     ['codex-compaction', 'compaction preserves cumulative baseline and request-local model'],
     ['collector-replay', 'old session projections are upgraded per available file, including a log that reappears later']],
-  cursor: [['cursor', 'parseCursorCsv maps columns by header name'], ['cursor', 'recordsToBuckets aggregates into half-hour UTC buckets']],
+  cursor: [historical('cursor'),
+    ['snapshot-history', 'Cursor replaces only the exported range including costs, survives switching back, restart and restore'],
+    ['snapshot-history', 'Cursor leaves stale CLI-only identity unknown and rejects incomplete exports without retracting history'],
+    ['cursor', 'parseCursorCsv maps columns by header name'], ['cursor', 'recordsToBuckets aggregates into half-hour UTC buckets']],
   qoder: [['qoder-trae-collectors', 'parseQoderIncremental reads IDE local.db with collector split']],
-  trae: [['qoder-trae-collectors', 'trae decrypt + parseTraeIncremental via env decrypted db'],
+  trae: [historical('trae'),
+    ['trae-account-usage', 'Trae switches only the queried interval and traces partial local-day replacement'],
+    ['trae-account-usage', 'Trae never turns opaque credentials into an account or falls back on a failed switch'],
+    ['qoder-trae-collectors', 'trae decrypt + parseTraeIncremental via env decrypted db'],
     ['trae-account-usage', 'absolute snapshots retract moved/removed buckets and replace legacy global rows while preserving CN']],
-  gemini: [syncCase('gemini'), ['p0-parsers', 'parseGeminiIncremental aggregates cumulative session tokens']],
+  gemini: [historical('gemini'), syncCase('gemini'), ['p0-parsers', 'parseGeminiIncremental aggregates cumulative session tokens']],
   opencode: [['p0-parsers', 'parseOpencodeIncremental reads sqlite and is rewrite-safe'],
     ['p0-parsers', 'parseOpencodeIncremental counts v2 session_message calls once'],
     ['p0-parsers', 'parseOpencodeIncremental reads v2 messages without session_v2']],
@@ -46,7 +55,9 @@ export const replayCatalog = {
   openclaw: [['p1-parsers', 'parseOpenclawIncremental subtracts cache from input']],
   autoclaw: [['p1-parsers', 'parseAutoclawIncremental reads openclaw-style sessions']],
   hermes: [['p1-parsers', 'parseHermesIncremental emits session snapshot deltas']],
-  zcode: [['p1-parsers', 'parseZcodeIncremental fallback accepts renamed providerId'],
+  zcode: [historical('zcode'),
+    ['zcode-codex-dedup', 'legacy ZCode rescan accepts a smaller database and does not add a missing bucket twice on return'],
+    ['p1-parsers', 'parseZcodeIncremental fallback accepts renamed providerId'],
     ['p1-parsers', 'parseZcodeIncremental reads model_usage table and dedupes']],
   dsh: [['dsh', 'parseDshIncremental parses usage, model, project from zstd sessions'],
     ['dsh', 'parseDshIncremental reads plain JSONL and falls back to request/header model'],

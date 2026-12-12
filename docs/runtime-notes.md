@@ -32,7 +32,9 @@ Rust 宿主在后台监督 sidecar。进程退出后按 1 至 30 秒退避重新
 
 ## Hook 与后台轮询
 
-价格重验证由 Core 独立句柄调度，默认 24h，与采集退避和 watchdog 分开。Desktop 在所有平台的 resume 事件中调用轻量过期检查，不重启 runtime、不启动采集；计时器与 resume 共用同一在途请求。停止/恢复会清理并替换句柄。实际变价后的历史重建先按日期分组，分组和逐日计算之间让出事件循环，并用重建代次拒绝旧快照；冷加载共享在途读取，持久化串行，后到的清空/重建不能被旧读盘恢复。只有当前 runtime 的完成回调可发布更新。自动检查仅修改来源/核实时间时不重建费用。
+Windows 宿主在应用就绪时注册[系统电源通知](../apps/desktop/src-tauri/src/windows_wake.rs)，在退出时注销。即使主窗口关闭，系统从睡眠或休眠恢复时的 `PBT_APMRESUMEAUTOMATIC` 仍可触发刷新。随后表示用户已操作设备的 `PBT_APMRESUMESUSPEND` 不重复触发。注册失败会记录错误，定时检查仍会继续。macOS 使用 [NSWorkspace 唤醒通知](../apps/desktop/src-tauri/src/macos_session.m)，其他平台沿用 Tauri 的 `Resumed` 事件。宿主通过 `runtime:wake` 通知 sidecar 重新检查代理和价格有效期，连续唤醒只在最后一次通知 5 秒后刷新已启用的额度渠道。
+
+价格重验证由 Core 独立句柄调度，默认 24h，与采集退避和 watchdog 分开。唤醒时仅检查价格是否过期，不重启 runtime、不启动采集。计时器与唤醒检查共用同一在途请求。停止/恢复会清理并替换句柄。实际变价后的历史重建先按日期分组，分组和逐日计算之间让出事件循环，并用重建代次拒绝旧快照；冷加载共享在途读取，持久化串行，后到的清空/重建不能被旧读盘恢复。只有当前 runtime 的完成回调可发布更新。自动检查仅修改来源/核实时间时不重建费用。
 
 可选 Agent 行为 Hook 与现有采集 Hook 分开管理；配置、交接、Claude 插件和真实请求的边界见 [Agent 集成](agent-integrations.md)。`/functions/tud-agent` 要求本机请求，写操作还需要运行实例的动作 token；演示模式不注册此路由。自动开窗复用成功额度观测，但必须由当前 runtime owner 执行，开发隔离时禁用。
 
@@ -88,7 +90,7 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 4. 按变更覆盖缓存失效、标题删除、价格更新、附加账号及查询期间账号切换；进程层覆盖启动共享、超时/崩溃、停止中请求、等待冷启动后才恢复的旧请求和退出回收。会话/进程相关回归分别见 [Core 查询测试](../packages/core/test/session-query-api.test.ts)、[归属测试](../packages/core/test/runtime-pid.test.ts)、[分析宿主测试](../apps/desktop/src/main/session-analysis-host.test.ts) 和 [runtime 生命周期测试](../apps/desktop/src/main/local-runtime-lifecycle.test.ts)。
 5. 交付时记录测试与实际运行证据各自覆盖的范围；构建和单测不能替代 Tauri Desktop 实测。可运行 `node apps/desktop/scripts/tauri-webview-smoke.mjs [built host]` 检查真实 WebView 和基础桥接，但不能以小夹具代替代表性数据验收。私有原始 profile、日志和合成产物留在所属隔离目录，文档只保留脱敏结论及可重定位线索；按服务归属规则退出本次实例。安装包、多屏或其他系统未实测时明确标注范围。
 
-构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。测试会在 Cursor 模拟导出持有数据锁时请求退出，确认短同步完成且下次启动不受残留锁阻塞。常规测试和三平台 CI 都执行此检查。该命令也可传入已核实的 macOS `.app` 路径直接使用包内二进制。它覆盖唤醒处理逻辑，操作系统真实睡眠和原生事件传递仍需实机验收。旧包替换、历史延续与运行时恢复另见[打包升级验收](../RELEASE.md)。
+构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。测试会在 Cursor 模拟导出持有数据锁时请求退出，确认短同步完成且下次启动不受残留锁阻塞。常规测试和三平台 CI 都执行此检查。该命令也可传入已核实的 macOS `.app` 路径直接使用包内二进制。Windows 的 Rust 测试另行检查电源通知注册、注销和回调筛选，macOS 的原生测试向隔离进程投递唤醒通知。操作系统实际睡眠、唤醒和通知投递仍需实机验收。旧包替换、历史延续与运行时恢复另见[打包升级验收](../RELEASE.md)。
 
 可重复的本地基准使用以下两个入口。
 

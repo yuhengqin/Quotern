@@ -17,6 +17,8 @@ mod tray_menu;
 mod updates;
 #[cfg(windows)]
 mod windows_startup;
+#[cfg(windows)]
+mod windows_wake;
 use base64::Engine;
 use host::{operation as native_operation, HostState};
 use serde_json::{json, Value};
@@ -789,7 +791,18 @@ fn main() {
             }
         })
         .build(make_context()).expect("Could not initialize Quotern");
-    application.run(|app, event| {
+    #[cfg(windows)]
+    let mut wake = None;
+    application.run(move |app, event| {
+        #[cfg(windows)]
+        match &event {
+            RunEvent::Ready if wake.is_none() => match windows_wake::observe(app) {
+                Ok(observer) => wake = Some(observer),
+                Err(error) => eprintln!("Could not observe Windows power events: {error}"),
+            },
+            RunEvent::Exit => drop(wake.take()),
+            _ => {}
+        }
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen { has_visible_windows, .. } = &event {
             if (!*has_visible_windows || app.get_webview_window("main").is_none())
@@ -804,7 +817,7 @@ fn main() {
             // AppKit completes the termination callback.
             tauri::async_runtime::block_on(app.state::<Sidecar>().shutdown());
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         if matches!(event, RunEvent::Resumed) {
             refresh_after_wake(app);
         }

@@ -1,3 +1,4 @@
+import { bucketKey } from '../queue/keys.js';
 import { mergeLocalEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
 import { mergePricingRequests } from '../pricing/request-pricing.js';
@@ -27,7 +28,7 @@ export function bucketStateKey(
   hourStart: string,
   collector = '',
 ): string {
-  return `${source}|${collector}|${model}|${project}|${hourStart}`;
+  return bucketKey({ source, collector, model, project, hour_start: hourStart });
 }
 
 interface JsonlWalkEntry {

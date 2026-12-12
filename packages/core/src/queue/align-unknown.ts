@@ -1,3 +1,4 @@
+import { bucketKey } from './keys.js';
 import { mergeLocalEvidence, localEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
 import { mergePricingRequests } from '../pricing/request-pricing.js';
@@ -11,8 +12,7 @@ export function unknownAlignGroupKey(row: {
   hour_start: string;
   collector?: string;
 }): string {
-  const collector = row.collector?.trim() || '';
-  return `${row.source}|${collector}|${row.project}|${row.hour_start}`;
+  return bucketKey({ ...row, model: '' });
 }
 
 function addBucketTotals(a: QueueBucket, b: QueueBucket): QueueBucket {

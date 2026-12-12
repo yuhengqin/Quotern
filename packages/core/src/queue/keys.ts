@@ -1,3 +1,8 @@
+// 保留普通键的既有拼写，同时区分字段内的分隔符和转义符。
+function keyPart(value: string): string {
+  return /[%|]/.test(value) ? value.replaceAll('%', '%25').replaceAll('|', '%7C') : value;
+}
+
 export function bucketKey(row: {
   source: string;
   model: string;
@@ -6,12 +11,12 @@ export function bucketKey(row: {
   collector?: string;
 }): string {
   const collector = row.collector?.trim() || '';
-  return `${row.source}|${collector}|${row.model}|${row.project}|${row.hour_start}`;
+  return `${keyPart(row.source)}|${keyPart(collector)}|${keyPart(row.model)}|${keyPart(row.project)}|${keyPart(row.hour_start)}`;
 }
 
 export function monthFromHourStart(hourStart: string): string {
   const d = new Date(hourStart);
-  const y = d.getUTCFullYear();
+  const y = String(d.getUTCFullYear()).padStart(4, '0');
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
 }
@@ -36,5 +41,5 @@ export function ingestBucketKey(row: {
   collector?: string;
 }): string {
   const collector = row.collector?.trim() || '';
-  return `${row.source}|${collector}|${row.model}|${row.hour_start}`;
+  return `${keyPart(row.source)}|${keyPart(collector)}|${keyPart(row.model)}|${keyPart(row.hour_start)}`;
 }

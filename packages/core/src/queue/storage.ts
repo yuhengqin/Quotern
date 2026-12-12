@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { open, readdir, readFile, appendFile, mkdir, unlink, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -5,6 +6,8 @@ import { createInterface } from 'node:readline';
 import { renameReplacing, writeFileAtomicReplacing, type AtomicWriteIo } from '../atomic-file.js';
 
 import type { CursorsFile, ManifestFile, QueueBucket } from '../types.js';
+import { validateBackupCursors } from '../backup-validation.js';
+import { validStoredBucket } from './validation.js';
 import { bucketKey, monthFromHourStart } from './keys.js';
 import { manifestPath, queueDir } from '../paths.js';
 
@@ -20,14 +23,18 @@ export async function visitJsonlFile(
   if (!existsSync(filePath)) return;
   const input = createReadStream(filePath, { encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
-  for await (const line of lines) {
-    if (!line.trim()) continue;
-    try {
-      visitor(JSON.parse(line) as QueueBucket);
-    } catch {
-      // skip bad lines
+  try {
+    for await (const line of lines) {
+      if (!line.trim()) continue;
+      let row: QueueBucket;
+      try { row = JSON.parse(line); }
+      catch (error) {
+        if (error instanceof SyntaxError) continue;
+        throw error;
+      }
+      if (row && typeof row.hour_start === 'string' && (row.collector == null || typeof row.collector === 'string')) visitor(row);
     }
-  }
+  } finally { input.destroy(); }
 }
 
 export async function readJsonlFile(filePath: string): Promise<QueueBucket[]> {
@@ -56,7 +63,7 @@ export async function listQueueMonths(dataDir: string): Promise<string[]> {
 
 // Only a pending append authorizes tail repair. Never discard a complete
 // final record without a newline or skip corruption in earlier records.
-async function repairAppendTail(file: string): Promise<void> {
+async function prepareAppendTail(file: string, recover: boolean): Promise<void> {
   const handle = await open(file, 'r+').catch(error => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
@@ -64,6 +71,15 @@ async function repairAppendTail(file: string): Promise<void> {
   if (!handle) return;
   try {
     const { size } = await handle.stat();
+    if (!size) return;
+    const last = Buffer.alloc(1);
+    if ((await handle.read(last, 0, 1, size - 1)).bytesRead !== 1) throw new Error('Queue changed during append');
+    if (last[0] === 10) return;
+    if (!recover) {
+      // 即使旧文件的末行不完整，也保留原始证据并让本批从新行开始。
+      await handle.write('\n', size);
+      return;
+    }
     let end = size;
     const parts: Buffer[] = [];
     while (end > 0) {
@@ -101,7 +117,7 @@ export async function appendBucketsUnlocked(dataDir: string, buckets: QueueBucke
     const file = join(queueDir(dataDir), `${month}.jsonl`);
     await mkdir(queueDir(dataDir), { recursive: true });
     const lines = rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-    if (recover) await repairAppendTail(file);
+    await prepareAppendTail(file, recover);
     await appendFile(file, lines, 'utf8');
   }
   await updateManifest(dataDir, Array.from(byMonth.keys()), byMonth);
@@ -188,22 +204,51 @@ async function updateManifest(
   await writeFileAtomic(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-export async function readPendingRows(marker: string): Promise<QueueBucket[]> {
+function digest(json: string): string {
+  return createHash('sha256').update(json).digest('hex');
+}
+
+// 摘要是 v1 的可选扩展。复用已序列化的行，避免大批次在写入时重复编码。
+export function encodeUsageBatch(rows: QueueBucket[], cursorJson: string): string {
+  if (!rows.every(validStoredBucket)) throw new Error('Invalid usage batch');
+  const body = JSON.stringify(rows);
+  return `{"version":1,"cursorSha256":"${digest(cursorJson)}","rowsSha256":"${digest(body)}","rows":${body}}`;
+}
+
+export async function readPendingBatch(marker: string): Promise<{ rows: QueueBucket[]; cursorSha256?: string }> {
   const batch = JSON.parse(await readFile(marker, 'utf8'));
-  if (batch.version !== 1 || !Array.isArray(batch.rows)) throw new Error('Invalid pending usage batch');
-  return batch.rows;
+  if (batch?.version !== 1 || !Array.isArray(batch.rows) || !batch.rows.every(validStoredBucket)
+    || ((batch.rowsSha256 !== undefined || batch.cursorSha256 !== undefined)
+      && (typeof batch.cursorSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(batch.cursorSha256)
+        || digest(JSON.stringify(batch.rows)) !== batch.rowsSha256))) {
+    throw new Error('Invalid pending usage batch');
+  }
+  return batch;
 }
 
 /** Called under the data lock before another collection, clear or backup. */
 export async function recoverUsageBatch(dir: string): Promise<void> {
   const marker = join(dir, PENDING_BATCH);
   const staged = join(dir, NEXT_CURSORS);
+  const current = join(dir, 'cursors.json');
   resetCursorsCache(dir);
-  if (existsSync(staged)) {
-    await appendBucketsUnlocked(dir, await readPendingRows(marker), true);
-    await renameReplacing(staged, join(dir, 'cursors.json'));
+  const batch = await readPendingBatch(marker);
+  let cursorJson: string | undefined;
+  try { cursorJson = await readFile(staged, 'utf8'); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  if (cursorJson !== undefined) {
+    try {
+      if (batch.cursorSha256 && digest(cursorJson) !== batch.cursorSha256) throw new Error('Cursor digest mismatch');
+      const cursors = JSON.parse(cursorJson);
+      if (!cursors || typeof cursors !== 'object' || Array.isArray(cursors)) throw new Error('Invalid cursor object');
+      validateBackupCursors(cursors);
+    } catch (cause) { throw new Error('Invalid pending usage cursors', { cause }); }
+    await appendBucketsUnlocked(dir, batch.rows, true);
+    await renameReplacing(staged, current);
+  } else if (batch.cursorSha256 && digest(await readFile(current, 'utf8')) !== batch.cursorSha256) {
+    // 写入新格式后，仅正式游标吻合时才能把暂存文件缺失解释为已完成替换。
+    throw new Error('Invalid pending usage cursors');
   }
-  // An absent staged file means the rename completed before interruption.
   await unlink(marker);
 }
 

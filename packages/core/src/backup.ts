@@ -1,3 +1,4 @@
+import { validStoredBucket } from './queue/validation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -54,9 +55,7 @@ function validateContent(path: string, content: string, onUsage?: (row: Record<s
       for (const line of content.split(/\r?\n/)) {
         if (!line.trim()) continue;
         const row: unknown = JSON.parse(line);
-        if (!record(row) || !stamp(row.hour_start) || !['source', 'model', 'project'].every(key => typeof row[key] === 'string')
-          || !['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_creation_input_tokens'].every(key => typeof row[key] === 'number' && Number.isFinite(row[key]) && (row[key] as number) >= 0)
-          || row.reasoning_output_tokens !== undefined && (typeof row.reasoning_output_tokens !== 'number' || !Number.isFinite(row.reasoning_output_tokens) || row.reasoning_output_tokens < 0)) fail();
+        if (!record(row) || !validStoredBucket(row)) fail();
         onUsage?.(row);
       }
       return;

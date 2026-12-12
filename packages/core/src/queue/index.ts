@@ -3,13 +3,14 @@ import { readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renameReplacing } from '../atomic-file.js';
 import { withDataTransaction } from '../data-transaction.js';
+import { validStoredBucket } from './validation.js';
 import { matchesCursorJson } from './cursor-json.js';
 import type { CursorsFile, QueueBucket } from '../types.js';
 import { bucketKey, monthFromHourStart } from './keys.js';
 import { queueDir } from '../paths.js';
 import {
   appendBucketsUnlocked, cursorsCache, cursorStamp, listQueueMonths, NEXT_CURSORS, PENDING_BATCH,
-  readPendingRows, rebuildManifest, resetCursorsCache, visitJsonlFile, writeFileAtomic,
+  encodeUsageBatch, readPendingBatch, rebuildManifest, resetCursorsCache, visitJsonlFile, writeFileAtomic,
 } from './storage.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, RECOVERY_FILE, recoveryFloor } from '../usage-recovery.js';
 
@@ -30,6 +31,7 @@ export async function loadBucketsForRange(
   const marker = join(dataDir, PENDING_BATCH);
   const cursors = join(dataDir, 'cursors.json');
   const since = Date.parse(statsSince);
+  const firstMonth = monthFromHourStart(statsSince);
   for (let attempt = 0; attempt < 3; attempt++) {
     const before = await cursorStamp(cursors);
     const batch = await cursorStamp(marker);
@@ -38,11 +40,13 @@ export async function loadBucketsForRange(
       if (Date.parse(row.hour_start) >= since) seen.set(bucketKey(row), row);
     };
     for (const month of months ?? await listQueueMonths(dataDir)) {
+      // 按写入端的 UTC 分区裁剪。兼容旧文件名，不依赖可能过期的 manifest。
+      if (/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) && month < firstMonth) continue;
       await visitJsonlFile(join(queueDir(dataDir), month + '.jsonl'), take);
     }
     if (batch) {
       let pending: QueueBucket[];
-      try { pending = await readPendingRows(marker); }
+      try { pending = (await readPendingBatch(marker)).rows; }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
         throw error;
@@ -127,6 +131,7 @@ export async function appendBuckets(
   dataDir: string,
   buckets: QueueBucket[],
 ): Promise<void> {
+  if (!buckets.every(validStoredBucket)) throw new Error('Invalid usage batch');
   return withDataTransaction(dataDir, () => appendBucketsUnlocked(dataDir, buckets));
 }
 
@@ -136,8 +141,10 @@ export async function commitUsageBatch(dir: string, rows: QueueBucket[], cursors
     const staged = join(dir, NEXT_CURSORS);
     const file = join(dir, 'cursors.json');
     const serialized = JSON.stringify(cursors);
-    await writeFileAtomic(staged, serialized + '\n');
-    await writeFileAtomic(marker, JSON.stringify({ version: 1, rows }));
+    const cursorJson = serialized + '\n';
+    const batch = encodeUsageBatch(rows, cursorJson);
+    await writeFileAtomic(staged, cursorJson);
+    await writeFileAtomic(marker, batch);
     await appendBucketsUnlocked(dir, rows);
     await renameReplacing(staged, file);
     await unlink(marker);

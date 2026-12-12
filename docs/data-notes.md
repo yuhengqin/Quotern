@@ -6,7 +6,7 @@
 
 面板扩围时，`localCollectSince` 记录请求的最早日期，`coveredBeforeBackfill` 暂存此前成功覆盖的起点。只有补采完成且没有失败或部分失败时才清除该标记。失败后重试和重启后的同范围请求都会重新补采，已覆盖的短范围可继续查询。扩围等待在途采集结束后独立执行，保留队列和 Codex 待抵扣明细。
 
-[bucketKey](../packages/core/src/queue/keys.ts) 由 `source | collector | model | project | hour_start` 组成。`hour_start` 的名字虽含 hour，实际按 UTC 半小时对齐。队列按 UTC 月写入 JSONL，同 key 可以有多个版本；[读取队列](../packages/core/src/queue/index.ts)时以后出现的版本为准，不能把文件中的所有行直接求和。
+[bucketKey](../packages/core/src/queue/keys.ts) 由 `source | collector | model | project | hour_start` 组成。`hour_start` 的名字虽含 hour，实际按 UTC 半小时对齐。队列按 UTC 月写入 JSONL，同 key 可以有多个版本；[读取队列](../packages/core/src/queue/index.ts)时以后出现的版本为准，不能把文件中的所有行直接求和。构造内存键时依次转义字段中的 `%` 和 `|`，避免项目与模型被错误合并，磁盘字段保留原文。按范围回读从起点所在的 UTC 月开始，兼容非标准命名的旧队列文件。
 
 通用合并路径 [syncSourceBuckets](../packages/core/src/sync/index.ts) 用 `parsedFullRescan` 区分 parser 返回的两种桶语义：
 
@@ -50,6 +50,8 @@ Muse 的 `model_completed` / `automated_review_completed` 以事件 ID 去重，
 ## 采集中断恢复
 
 同一数据目录的写入共用数据锁。游标缓存以文件身份、大小和纳秒级时间戳确认是否有效。写入队列前先暂存下一版游标，再原子发布包含绝对桶值的提交记录。进程中断后，下一次事务在锁内重放未完成的绝对值并替换游标，最后移除记录。查询只在内存覆盖批次中的绝对值，读取期间提交状态变化时重新取快照。只有写事务执行恢复，重放前修复未换行的断写残片。该机制处理进程中断，不承诺掉电后的文件系统持久性。
+
+新批次在 v1 记录中增加行内容与暂存游标的 SHA-256 摘要。恢复前验证两者及游标结构；暂存游标已改名时核对正式文件。发现损坏即停止恢复并保留提交记录。旧批次没有摘要时继续校验结构。日常追加先分隔没有换行的旧尾行，保留原始内容。只有恢复进行中的追加会截掉无法解析的尾部残片。回归用例见[队列完整性测试](../packages/core/test/queue-integrity.test.ts)。
 
 已封存日期在载入时按实际桶内容指纹核对，变更日期重算，缺失日期移除。每次桶更新生成新的快照，重复查询可复用当日投影。
 

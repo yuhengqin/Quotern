@@ -125,7 +125,10 @@ export function claudeRequestPricingFact(id: string, timestamp: string, usage: C
     cache_creation_input_tokens: totals.cache_creation_input_tokens, reasoning_output_tokens: totals.reasoning_output_tokens,
     requestInputTokens: totals.input_tokens + totals.cached_input_tokens + totals.cache_creation_input_tokens,
     ...(usage.speed !== undefined ? { serviceTier: normalizeServiceTier(usage.speed) } : {}),
-    ...(usage.cache_creation ? { cacheWrite5mTokens: toCount(usage.cache_creation.ephemeral_5m_input_tokens), cacheWrite1hTokens: toCount(usage.cache_creation.ephemeral_1h_input_tokens) } : {}),
+    ...(usage.cache_creation?.ephemeral_5m_input_tokens !== undefined
+      ? { cacheWrite5mTokens: toCount(usage.cache_creation.ephemeral_5m_input_tokens) } : {}),
+    ...(usage.cache_creation?.ephemeral_1h_input_tokens !== undefined
+      ? { cacheWrite1hTokens: toCount(usage.cache_creation.ephemeral_1h_input_tokens) } : {}),
   };
 }
 
@@ -140,6 +143,18 @@ export function claudeSnapshot(next: TokenTotals, previous?: TokenTotals): Token
       merged.sessionRef = null;
     }
     for (const key of TOKEN_FIELDS) merged[key] = snapshot[key];
+    // Duration counters describe disjoint parts of the same cumulative write.
+    // Reserve earlier evidence first. Late or conflicting fragments can only
+    // add evidence for writes whose duration has not already been accounted for.
+    const writes = snapshot.cache_creation_input_tokens;
+    const hour = Math.min(old?.cacheWrite1hTokens ?? 0, writes);
+    const short = Math.min(old?.cacheWrite5mTokens ?? 0, writes - hour);
+    if (merged.cacheWrite1hTokens !== undefined) {
+      merged.cacheWrite1hTokens = Math.min(writes - short, Math.max(hour, merged.cacheWrite1hTokens));
+    }
+    if (merged.cacheWrite5mTokens !== undefined) {
+      merged.cacheWrite5mTokens = Math.min(writes - (merged.cacheWrite1hTokens ?? 0), Math.max(short, merged.cacheWrite5mTokens));
+    }
     merged.requestInputTokens = snapshot.input_tokens + snapshot.cached_input_tokens + snapshot.cache_creation_input_tokens;
     snapshot.pricing_requests = [merged];
   }
@@ -274,7 +289,7 @@ export async function parseClaudeIncremental(
   const commitRow = (row: PendingClaudeRow, dedup: string | null): void => {
     if (dedup) {
       const prev = Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined;
-      const snapshot = claudeSnapshot(row.totals, prev);
+      const snapshot = row.totals;
       const model = claudeStreamModel(prev?.model, row.model);
       saveStreamSnapshot(seenUsage, dedup, { ...snapshot, model });
       if (!prev && legacyHashes.has(dedup)) return;
@@ -377,10 +392,11 @@ export async function parseClaudeIncremental(
       };
       if (dedup) {
         const first = keyedRows.get(dedup);
+        const previous = first?.totals ?? (Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined);
         keyedRows.set(dedup, {
           ...pending,
           model: claudeStreamModel(first?.model, pending.model),
-          totals: claudeSnapshot(totals, first?.totals),
+          totals: claudeSnapshot(totals, previous),
           hourStart: first?.hourStart ?? pending.hourStart,
         });
       } else {

@@ -285,3 +285,41 @@ test('Claude updates one of two unknown requests and resumes a cursor written wi
     assert.deepEqual(events.map(event => [event.model, event.tokens]), [[sonnet, 5106]]);
   }
 });
+
+test('Claude late partial cache write evidence keeps the recorded duration and fee', async t => {
+  const home = await isolate(t);
+  const first = claudePiece(2, sonnet, 2, creation1h);
+  const older = claudePiece(1, sonnet, 1, { ephemeral_5m_input_tokens: 0 });
+  for (const incremental of [false, true]) {
+    for (const lines of [[first, older], [older, first, older]]) {
+      const { summary, events, rows } = await streamClaude(home, lines, incremental);
+      assert.equal(summary.tokens, 5102);
+      assert.equal(events[0]?.cacheWrite1hTokens, 5000);
+      assert.equal(events[0]?.cacheWrite5mTokens, 0);
+      assert.equal(events[0]?.parts.cache_creation_input_tokens, 5000);
+      assert.equal(summary.knownCostUsd, 0.03033);
+      assert.equal(rows[0]?.costUsd, summary.knownCostUsd);
+    }
+  }
+});
+
+test('Claude combines disjoint TTL evidence only within the known cache write total', async t => {
+  const home = await isolate(t);
+  const ttl = (second: number, counts: Record<string, number>) =>
+    claudePiece(second, sonnet, 2, counts, 'm', { cache_creation_input_tokens: 5000 });
+  const one = ttl(2, { ephemeral_1h_input_tokens: 4000 });
+  const five = ttl(3, { ephemeral_5m_input_tokens: 1000 });
+  const older = ttl(1, { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 5000 });
+  for (const lines of [[one, five, older], [five, one, older]]) {
+    for (const incremental of [false, true]) {
+      const { summary, events, rows } = await streamClaude(home, lines, incremental);
+      const event = events[0]!;
+      assert.equal(event.cacheWrite1hTokens, 4000);
+      assert.equal(event.cacheWrite5mTokens, 1000);
+      assert.equal(event.parts.cache_creation_input_tokens, 5000);
+      assert.equal(summary.tokens, 5102);
+      assert.equal(summary.knownCostUsd, 0.02808);
+      assert.equal(rows[0]?.costUsd, summary.knownCostUsd);
+    }
+  }
+});

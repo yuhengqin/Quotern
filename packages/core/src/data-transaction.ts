@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { lock } from 'proper-lockfile';
+import { PENDING_BATCH, recoverUsageBatch } from './queue/storage.js';
 
-export const PENDING_BATCH = '.pending-usage.json';
 const held = new AsyncLocalStorage<ReadonlySet<string>>();
 
 /** Cross-process, heartbeat-backed lock shared by collection and local snapshots. */
@@ -19,7 +19,6 @@ export async function withDataTransaction<T>(dataDir: string, operation: () => P
     return await held.run(active, async () => {
       try {
         if (existsSync(join(dir, PENDING_BATCH))) {
-          const { recoverUsageBatch } = await import('./queue/index.js');
           await recoverUsageBatch(dir);
         }
         return await operation();

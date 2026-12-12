@@ -16,7 +16,7 @@
 通用路径不会仅因旧 key 未再次出现就清除它；`unknown` 模型归并仍可能撤销旧桶。专用来源另有规则：
 
 - Cursor 以当前账号非空导出替换同 key 桶。在本轮涉及月份内，从快照最早半小时起，消失的旧桶连同费用一起清零。空导出没有覆盖下界，保留历史。格式损坏或导出期间换号时跳过本轮。
-- Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。切号只替换本次查询范围，完整分页明确返回空集也可撤回该范围。换号拉取失败、登录文件损坏或从备份恢复后暂时无法访问 API 时，保留已有 API 快照。退出登录后，按本地 SQLite 实际提供用量的北京时间自然日撤回对应 API 桶，即便只剩部分记录也采用本地数值，总量可能下降。无本地记录的日子保留 API 数据。
+- Trae 国际版桌面客户端存在官方用量接口凭据时，`syncTraeApi` 以绝对快照同步 `collector=trae-global-api` 并优先采用来源上报费用 `reported_cost_usd`；同时清零旧国际版 `trae-ide` 桶而保留 `trae-cn-ide`。切号只替换本次查询范围，完整分页明确返回空集也可撤回该范围。换号拉取失败、登录文件或其中的账号记录损坏、从备份恢复后暂时无法访问 API 时，保留已有 API 快照。退出登录后，按本地 SQLite 实际提供用量的北京时间自然日撤回对应 API 桶，即便只剩部分记录也采用本地数值，总量可能下降。无本地记录的日子保留 API 数据。
 - ZCode 遇到达到 50,000 条旧上限的游标或补采时，用可读数据库中的绝对值替换同键旧数值。暂时缺失的桶保留原值，游标的 `deferredBuckets` 记住这些键，恢复后首次出现按绝对值写入，避免把保留的历史再加一次。相关替换可在修订中看到 `zcode-rescan`。
 - AutoClaw / WorkBuddy 还识别 parser 的 `fullRescan` 迁移标记，分别撤销迁移后不再产出的旧项目桶或旧 `unknown` 项目桶。
 - 除 Trae 国际版已完成分页的 API 快照外，空桶结果不会清空已有统计。
@@ -162,7 +162,7 @@ Codex 的明确 chatgpt 认证标记，或 OpenAI 来源事件中已知的 rate_
 
 ## 费用与价格匹配
 
-价格单位是美元 / 百万 Token。费用算法与统计总量算法分别维护：Codex 和 Every Code 的 reasoning 费用已包含在 output 中，不能再收一次；Cursor 与 `trae-global-api` 在有正的（`>= 0`）有效来源金额时优先使用 `reported_cost_usd`。其他来源及无价格模型的兜底以 [computeRowCost](../packages/core/src/pricing/index.ts) 为准。
+价格单位是美元 / 百万 Token。费用算法与统计总量算法分别维护：Codex 和 Every Code 的 reasoning 费用已包含在 output 中，不能再收一次；Cursor 在有效来源金额大于零时优先使用 `reported_cost_usd`，否则依照参考单价估算。`trae-global-api` 同样优先使用来源金额，并保留明确上报的零金额。其他来源及无价格模型的兜底以 [computeRowCost](../packages/core/src/pricing/index.ts) 为准。
 
 来源金额字段不一定直接用于面板费用：例如 KinetAios 保存 `reported_cost_usd`，当前费用函数仍按模型价格计算该来源。QwenWork 根据消息内容估算 Token，也不能当作供应商账单的精确读数。
 

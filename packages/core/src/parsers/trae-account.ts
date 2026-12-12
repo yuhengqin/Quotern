@@ -83,7 +83,8 @@ export async function readTraeAccount(region: TraeAccountRegion = 'global'): Pro
     const raw = storage['iCubeAuthInfo://icube.cloudide'];
     if (raw == null) continue;
     const account = parseTraeAccount(raw, region);
-    if (account) return account;
+    if (!account) throw new Error('TRAE_STORAGE_UNREADABLE');
+    return account;
   }
   return null;
 }

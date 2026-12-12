@@ -659,6 +659,10 @@ test('Trae restored API history survives unavailable exports and unreadable logi
   assert.match(unreadable.result.error ?? '', /登录状态/);
   assert.equal(unreadable.tokens, 120);
   assert.equal((await sync(target)).tokens, 120);
+  await login({ ...auth, token: 'truncated' });
+  assert.match((await sync(target)).result.error ?? '', /登录状态/);
+  assert.equal((await sync(directory)).tokens, 120);
+  assert.equal((await sync(target)).tokens, 120);
   await login(null);
   assert.equal((await sync(target)).tokens, 5);
   assert.equal((await sync(target)).result.bucketsWritten, 0);

@@ -1,6 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { lock } from 'proper-lockfile';
+import { writeFileAtomicReplacing } from './atomic-file.js';
+import { withDataTransaction } from './data-transaction.js';
+import { mkdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { resolveDataDir } from './paths.js';
@@ -369,7 +372,8 @@ export async function readRuntimeOwner(
   try {
     const raw = await readFile(path, 'utf8');
     return parseRuntimeOwner(raw);
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return null;
   }
 }
@@ -381,7 +385,19 @@ export async function readPid(
   return (await readRuntimeOwner(dataDir))?.pid ?? null;
 }
 
-export async function writeRuntimeOwner(
+async function withOwnerLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  await mkdir(dir, { recursive: true });
+  const release = await lock(join(dir, '.runtime-owner'), {
+    realpath: false, stale: 10_000, retries: { retries: 150, minTimeout: 80, maxTimeout: 80, factor: 1 },
+  });
+  try { return await fn(); } finally { await release(); }
+}
+
+export async function writeRuntimeOwner(owner: RuntimeOwner, dataDir = resolveDataDir()): Promise<void> {
+  await withOwnerLock(dataDir, () => writeOwnerUnlocked(owner, dataDir));
+}
+
+async function writeOwnerUnlocked(
   owner: RuntimeOwner,
   dataDir = resolveDataDir(),
 ): Promise<void> {
@@ -392,7 +408,7 @@ export async function writeRuntimeOwner(
     kind: owner.kind,
     ...(startedAt ? { startedAt } : {}),
   });
-  await writeFile(pidFilePath(dataDir), `${payload}\n`, 'utf8');
+  await writeFileAtomicReplacing(pidFilePath(dataDir), `${payload}\n`);
 }
 
 /** Write owner record; defaults `kind` to `cli` for callers that only pass a pid. */
@@ -404,30 +420,23 @@ export async function writePid(
   await writeRuntimeOwner({ pid, kind }, dataDir);
 }
 
-export async function clearPid(dataDir = resolveDataDir()): Promise<void> {
-  const path = pidFilePath(dataDir);
-  if (!existsSync(path)) return;
-  try {
-    await unlink(path);
-  } catch {
-    // ignore
-  }
+async function removeOwnerUnlocked(dir: string): Promise<void> {
+  try { await unlink(pidFilePath(dir)); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
 }
 
-export async function getRunningOwner(
-  dataDir = resolveDataDir(),
-): Promise<RuntimeOwner | null> {
+export async function clearPid(dir = resolveDataDir(), expected?: RuntimeOwner | null): Promise<void> {
+  await withOwnerLock(dir, async () => {
+    if (expected !== undefined && JSON.stringify(await readRuntimeOwner(dir)) !== JSON.stringify(expected)) return;
+    await removeOwnerUnlocked(dir);
+  });
+}
+
+export async function getRunningOwner(dataDir = resolveDataDir()): Promise<RuntimeOwner | null> {
   const owner = await readRuntimeOwner(dataDir);
-  if (owner == null) return null;
-  if (!await isStillSameRuntimeProcessAsync(owner)) {
-    // Inspection now yields to the event loop. Do not remove a newer owner's
-    // record that replaced the one we inspected while the OS query was pending.
-    const latest = await readRuntimeOwner(dataDir);
-    if (JSON.stringify(latest) !== JSON.stringify(owner)) return latest ? getRunningOwner(dataDir) : null;
-    await clearPid(dataDir);
-    return null;
-  }
-  return owner;
+  if (!owner || await isStillSameRuntimeProcessAsync(owner)) return owner;
+  await clearPid(dataDir, owner);
+  return getRunningOwner(dataDir);
 }
 
 /** Pid-only helper; use `getRunningOwner` when `kind` is needed. */
@@ -487,29 +496,29 @@ export async function stopPid(pid: number, timeoutMs = 5000): Promise<boolean> {
  */
 export async function claimRuntimeOwner(
   dataDir: string,
-  opts: { pid?: number; kind: RuntimeKind; force?: boolean } = { kind: 'cli' },
+  opts: { pid?: number; kind: RuntimeKind; force?: boolean; onlyReplace?: RuntimeKind } = { kind: 'cli' },
 ): Promise<RuntimeClaimResult> {
   const pid = opts.pid ?? process.pid;
   const kind = opts.kind;
-  const existing = await getRunningOwner(dataDir);
-  if (existing != null && existing.pid !== pid) {
-    if (!opts.force) {
-      return {
-        role: 'observer',
-        ownerPid: existing.pid,
-        ownerKind: existing.kind,
-      };
+  // Serialize startup with a standalone sync. Never wait for another process
+  // to stop while holding either lock, since shutdown releases its own record.
+  const attempt = () => withDataTransaction(dataDir, () => withOwnerLock(dataDir, async (): Promise<RuntimeClaimResult> => {
+    const existing = await readRuntimeOwner(dataDir);
+    if (existing && existing.pid !== pid && await isStillSameRuntimeProcessAsync(existing)) {
+      return { role: 'observer', ownerPid: existing.pid, ownerKind: existing.kind };
     }
-    const stopped = await stopPid(existing.pid);
-    if (!stopped && isPidAlive(existing.pid)) {
-      throw new Error(
-        `无法结束占用进程 ${runtimeKindLabel(existing.kind)} pid ${existing.pid}`,
-      );
+    await writeOwnerUnlocked({ pid, kind }, dataDir);
+    return { role: 'owner', pid, kind };
+  }));
+  const result = await attempt();
+  if (result.role === 'owner' || !opts.force || (opts.onlyReplace && opts.onlyReplace !== result.ownerKind)) return result;
+  const current = await getRunningOwner(dataDir);
+  if (current?.pid === result.ownerPid && current.kind === result.ownerKind) {
+    if (!await stopPid(current.pid) && isPidAlive(current.pid)) {
+      throw new Error('无法结束占用进程 ' + runtimeKindLabel(current.kind) + ' pid ' + current.pid);
     }
-    await clearPid(dataDir);
   }
-  await writeRuntimeOwner({ pid, kind }, dataDir);
-  return { role: 'owner', pid, kind };
+  return attempt();
 }
 
 /** Clear `tud.pid` only when it still points at this process. */
@@ -519,7 +528,7 @@ export async function releaseRuntimeOwner(
 ): Promise<void> {
   const current = await readRuntimeOwner(dataDir);
   if (current?.pid === pid) {
-    await clearPid(dataDir);
+    await clearPid(dataDir, current);
   }
 }
 

@@ -69,6 +69,7 @@ const entries: Record<string, [string, string, string, string]> = {
   'start.pollFailed': ['轮询同步失败。', 'Scheduled sync failed.', '定期同期に失敗しました。', '예약 동기화에 실패했습니다.'],
   'start.startupSyncFailed': ['启动同步失败。', 'Startup sync failed.', '起動時の同期に失敗しました。', '시작 동기화에 실패했습니다.'],
   'sync.skipped': ['{{source}}: 跳过（无数据或来源不可用）', '{{source}}: skipped (no data or source unavailable)', '{{source}}: スキップ（データがないかソースを利用できません）', '{{source}}: 건너뜀 (데이터가 없거나 소스를 사용할 수 없음)'],
+  'sync.issue': ['{{source}} 同步未完成，{{reason}}', '{{source}} sync incomplete, {{reason}}', '{{source}} の同期が完了しませんでした。{{reason}}', '{{source}} 동기화 미완료, {{reason}}'],
   'sync.result': ['{{source}}: {{messages}} 条消息, {{buckets}} 个桶写入, {{files}} 个文件', '{{source}}: {{messages}} messages, {{buckets}} buckets written, {{files}} files', '{{source}}: {{messages}} 件のメッセージ、{{buckets}} 件のバケット、{{files}} 件のファイル', '{{source}}: 메시지 {{messages}}개, 버킷 {{buckets}}개 기록, 파일 {{files}}개'],
   'status.owner': ['Runtime: {{kind}} pid {{pid}}（本地采集）', 'Runtime: {{kind}} pid {{pid}} (local collection)', 'Runtime: {{kind}} pid {{pid}}（ローカル収集）', 'Runtime: {{kind}} pid {{pid}} (로컬 수집)'],
   'status.runtime': ['Runtime: {{state}}', 'Runtime: {{state}}', 'Runtime: {{state}}', 'Runtime: {{state}}'],

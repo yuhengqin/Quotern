@@ -72,7 +72,7 @@ test('saveCursors leaves existing cursors.json and memory cache untouched on wri
     await assert.rejects(
       saveCursors(blockedDir, { claude: { files: {}, seenHashes: ['new'], seenUsage: {} } }),
     );
-    assert.deepEqual(await loadCursors(blockedDir), {});
+    await assert.rejects(loadCursors(blockedDir), { code: 'ENOTDIR' });
 
     await writeFile(target, original, 'utf8');
     resetCursorsCache(dir);

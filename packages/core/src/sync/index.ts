@@ -70,7 +70,26 @@ import {
   unknownAlignGroupKey,
 } from '../queue/align-unknown.js';
 
+export type SyncOutcome = 'success' | 'partial' | 'failed' | 'skipped';
+
+export function syncOutcome(row: SyncResult): SyncOutcome {
+  if (row.skipped && !row.sessionError && (!row.error || row.skipReason || row.error === 'not installed / no local data')) return 'skipped';
+  if (!row.error && !row.sessionError) return 'success';
+  if (row.writtenBuckets.length || row.bucketsWritten || row.sessionsChanged || (!row.skipped && !row.error)) return 'partial';
+  return 'failed';
+}
+
+export function syncSummary(results: SyncResult[]) {
+  const outcomes = results.map(syncOutcome);
+  const issues = outcomes.includes('failed') || outcomes.includes('partial');
+  const status: SyncOutcome = issues
+    ? outcomes.includes('success') || outcomes.includes('partial') ? 'partial' : 'failed'
+    : outcomes.includes('success') ? 'success' : 'skipped';
+  return { ok: !issues, status, results: results.map((row, i) => ({ ...row, status: outcomes[i]! })) };
+}
+
 export interface SyncResult {
+  skipReason?: 'absent' | 'throttled' | 'duplicate';
   source: string;
   eventsParsed: number;
   filesProcessed: number;
@@ -244,6 +263,7 @@ async function syncSourceBuckets(
       filesProcessed: result.filesProcessed,
       bucketsWritten: 0,
       writtenBuckets: [],
+      ...(result.error ? { error: result.error } : {}),
     };
   }
 
@@ -330,6 +350,7 @@ async function syncSourceBuckets(
     filesProcessed: result.filesProcessed,
     bucketsWritten: toAppend.length,
     writtenBuckets: toAppend,
+    ...(result.error ? { error: result.error } : {}),
   };
 }
 
@@ -834,6 +855,7 @@ export async function syncCursor(
       filesProcessed: result.filesProcessed,
       bucketsWritten: 0,
       writtenBuckets: [],
+      skipReason: result.skipReason,
       skipped: true,
       error: result.error,
     };
@@ -1143,6 +1165,7 @@ async function syncAllStaggeredUnlocked(dataDir: string, config: TudConfig, opti
           bucketsWritten: 0,
           writtenBuckets: [],
           skipped: true,
+          skipReason: 'duplicate',
           error: 'omp collides with pi sessions dir',
         };
       } else if (!isSyncSourcePresent(id)) {
@@ -1153,6 +1176,7 @@ async function syncAllStaggeredUnlocked(dataDir: string, config: TudConfig, opti
           bucketsWritten: 0,
           writtenBuckets: [],
           skipped: true,
+          skipReason: 'absent',
           error: 'not installed / no local data',
         };
       } else {

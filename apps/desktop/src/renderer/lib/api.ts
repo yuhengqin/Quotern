@@ -347,6 +347,7 @@ export async function fetchUsageDataset(
 }
 
 export interface TriggerSyncResult {
+  status?: 'success' | 'skipped' | 'partial' | 'failed';
   ok: boolean;
   results: unknown[];
   message: string;
@@ -375,11 +376,13 @@ export async function ensureLocalRange(
   custom = false,
 ): Promise<EnsureLocalRangeResult> {
   const { others } = apiPrefixes();
-  return request<EnsureLocalRangeResult>(`${others}ensure-local-range`, {
+  const result = await request<EnsureLocalRangeResult>(`${others}ensure-local-range`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ days, custom }),
   });
+  if (result.sync && !result.sync.ok) throw new Error('LOCAL_RANGE_SYNC_INCOMPLETE');
+  return result;
 }
 
 export async function fetchConfig(): Promise<TudConfigView> {

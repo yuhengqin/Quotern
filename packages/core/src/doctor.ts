@@ -222,7 +222,7 @@ export async function runDoctorDiagnostics(
       message: `${runtimeKindLabel(owner.kind)} 正在运行 (PID: ${owner.pid}, 角色: owner)`,
     });
   } else if (pidExists) {
-    await clearPid(dataDir);
+    await clearPid(dataDir, owner);
     if (existsSync(pidFile)) {
       const item: DoctorCheckItem = {
         id: 'runtime-pid',

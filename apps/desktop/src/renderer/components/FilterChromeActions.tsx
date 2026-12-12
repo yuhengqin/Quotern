@@ -33,12 +33,18 @@ export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionSc
         const result = await triggerSync();
         if (!result.ok) {
           toastQueue.add({
-            title: t('shell.syncFailed'),
+            title: t(result.status === 'partial' ? 'shell.syncPartial' : 'shell.syncFailed'),
             variant: 'danger',
           });
+          if (result.status === 'partial') {
+            dispatchDataSynced();
+          }
           return;
         }
-        toastQueue.add({ title: t('shell.syncSuccess'), variant: 'success' });
+        toastQueue.add({
+          title: t(result.status === 'skipped' ? 'shell.syncSkipped' : 'shell.syncSuccess'),
+          variant: 'success',
+        });
         // Electron IPC already pushes DATA_SYNCED; a second dispatch double-reloads charts.
         if (typeof window.tud?.onDataSynced !== 'function') {
           dispatchDataSynced();

@@ -23,6 +23,7 @@ import { bucketKey } from '../queue/keys.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, recoveryFloor } from '../usage-recovery.js';
 import {
   syncAll,
+  syncSummary,
   collectWrittenBuckets,
   type SyncResult,
 } from '../sync/index.js';
@@ -115,6 +116,9 @@ export interface LocalApiDeps {
     reason: string,
     source?: string,
   ) => Promise<SyncResult[]>;
+  forwardRange?: (days: number, custom: boolean) => Promise<{
+    expanded: boolean; synced: boolean; results: SyncResult[];
+  }>;
   onSync?: (source?: string) => Promise<void>;
   onConfigChange?: (config: TudConfig) => void;
   onPricingChange?: () => void;
@@ -259,21 +263,21 @@ export async function applySyncResults(
 export async function runSync(
   deps: LocalApiDeps,
   source?: string,
-): Promise<{ ok: boolean; results: Awaited<ReturnType<typeof syncAll>> }> {
+): Promise<ReturnType<typeof syncSummary>> {
   // Prefer shared runner so manual sync cannot overlap poll/notify.
   if (deps.runSyncViaRunner) {
     // The runner already applies results and notifies the UI exactly once
     // when data changed (afterSync / onRoundComplete). Calling `onSync` here
     // as well would broadcast a second data-synced event per manual sync.
     const results = await deps.runSyncViaRunner('manual', source);
-    return { ok: true, results };
+    return syncSummary(results);
   }
 
   const config = deps.getConfig();
   const results = await syncAll(deps.dataDir, config, source);
   await applySyncResults(deps, results);
   if (deps.onSync) await deps.onSync(source);
-  return { ok: true, results };
+  return syncSummary(results);
 }
 
 /**
@@ -297,6 +301,10 @@ export async function ensureLocalCollectRange(
     throw new Error(`INVALID_RANGE_DAYS:${days}`);
   }
 
+  if (deps.forwardRange) {
+    const reply = await deps.forwardRange(days, custom);
+    return { expanded: reply.expanded, config: deps.getConfig(), sync: reply.synced ? syncSummary(reply.results) : null };
+  }
   const config = deps.getConfig();
   const neededSince = daysAgoIso(days);
   const neededMs = new Date(neededSince).getTime();

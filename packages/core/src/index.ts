@@ -9,6 +9,7 @@ export { MAX_LOCAL_ADMIN_BYTES } from './server/local-admin-api.js';
 export * from './debug-log.js';
 export * from './signals.js';
 export * from './runtime-pid.js';
+export * from './owner-sync.js';
 export * from './runtime-supervisor.js';
 export * from './aggregate.js';
 export * from './usage-report.js';

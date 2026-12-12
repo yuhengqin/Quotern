@@ -239,7 +239,7 @@ export async function evictRuntimeKind(
     !protectedPids.has(owner.pid) &&
     (owner.kind === kind || !isPidAlive(owner.pid))
   ) {
-    await clearPid(dataDir);
+    await clearPid(dataDir, owner);
   }
 
   return stopped;

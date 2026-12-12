@@ -172,5 +172,6 @@ test('tud-trigger-sync normalizes single-source aliases and keeps result fields'
   assert.equal(envelope.success, true);
   // skipped/error must survive the API envelope so callers can tell a
   // no-op apart from a healthy sync.
-  assert.deepEqual(envelope.data?.results, runnerResults);
+  assert.equal(envelope.data?.ok, true);
+  assert.deepEqual(envelope.data?.results, runnerResults.map((r) => ({ ...r, status: r.skipped ? 'skipped' : 'success' })));
 });

@@ -17,7 +17,7 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
     loadConfig: async () => ({ dir: 'fixture', config }),
     touchStatsSince: noOp, claimRuntimeOwner: async () => ({ role: 'owner' }),
     touchRuntimeHeartbeat: noOp, clearRuntimeHeartbeat: noOp, releaseRuntimeOwner: noOp,
-    evictRuntimeKind: noOp, setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
+    serveOwnerSync: async () => noOp, setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
     resolvePricingRefreshConfig: () => ({ url: null }), startPricingRefresh: () => Object.assign(() => {}, { ready: Promise.resolve(false) }),
     resolveLocalCollectSince: () => config.statsSince,
     getPricingSnapshot: () => ({ builtin: { exact: {} }, overlay: null }), getPricingFingerprint: () => 'fixture',
@@ -30,8 +30,9 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
     appendJsonLog: noOp, syncLogPath: () => 'unused', measureCpuPhase: (_a: unknown, _b: unknown, _c: unknown, action: () => unknown) => action(),
     localDateNow: () => '2026-10-20',
   };
+  let failStart = true;
   const worker = {
-    startSyncWorker: async () => { if (!writerAlive) { writerAlive = true; writersStarted++; } return true; },
+    startSyncWorker: async () => { if (failStart) throw new Error('startup failed'); if (!writerAlive) { writerAlive = true; writersStarted++; } return true; },
     runSyncViaWorker: async () => [],
     stopSyncWorker: async () => { if (writerAlive && failStop) throw new Error('sync worker did not exit after termination'); writerAlive = false; },
     invalidateSyncWorkerCursors() {},
@@ -56,6 +57,11 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
   }, module, module.exports, { log() {}, warn() {}, error() {} });
   const runtime = module.exports as { startLocalRuntime(): Promise<unknown>; stopLocalRuntime(): Promise<void>; localApiRequest(path: string, init?: { method?: string }): Promise<{ status: number; body: unknown }> };
   t.after(async () => { failStop = false; await runtime.stopLocalRuntime(); });
+  await assert.rejects(runtime.startLocalRuntime(), /startup failed/);
+  assert.equal((await runtime.localApiRequest('/health')).status, 503);
+  assert.equal(watcherCount, 0);
+  assert.equal(mainRequests.length, 0);
+  failStart = false;
   await runtime.startLocalRuntime();
   for (let index = 0; index < 12; index++) await Promise.resolve();
   assert.equal(watcherCount, 1); assert.equal(writersStarted, 1);
@@ -97,7 +103,7 @@ test('an analysis request waiting for cold startup cannot start a process after 
     resolveDataDir: () => 'fixture', isIsolatedDevRuntime: () => true,
     loadConfig: async () => { entered(); await gate; return { dir: 'fixture', config }; },
     touchStatsSince: noOp, claimRuntimeOwner: async () => ({ role: 'owner' }), releaseRuntimeOwner: noOp,
-    touchRuntimeHeartbeat: noOp, clearRuntimeHeartbeat: noOp, evictRuntimeKind: noOp,
+    touchRuntimeHeartbeat: noOp, clearRuntimeHeartbeat: noOp, serveOwnerSync: async () => noOp,
     setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
     resolvePricingRefreshConfig: () => ({ url: null }), startPricingRefresh: () => Object.assign(() => {}, { ready: Promise.resolve(false) }),
     resolveLocalCollectSince: () => config.statsSince, getPricingFingerprint: () => 'fixture', getPricingSnapshot: () => ({ builtin: { exact: {} }, overlay: null }),
@@ -139,7 +145,7 @@ test('stopLocalRuntime still clears runtime owner and heartbeat when a worker fa
     releaseRuntimeOwner: async () => { released++; },
     touchRuntimeHeartbeat: noOp,
     clearRuntimeHeartbeat: async () => { cleared++; },
-    evictRuntimeKind: noOp, setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
+    serveOwnerSync: async () => noOp, setupClaudeHook: async () => ({ hookOk: false }), setupCodexHook: async () => ({ hookOk: false }),
     resolvePricingRefreshConfig: () => ({ url: null }), startPricingRefresh: () => Object.assign(() => {}, { ready: Promise.resolve(false) }),
     resolveLocalCollectSince: () => config.statsSince, getPricingFingerprint: () => 'fixture',
     getPricingSnapshot: () => ({ builtin: { exact: {} }, overlay: null }),

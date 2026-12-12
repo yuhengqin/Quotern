@@ -43,3 +43,14 @@ test('callers share the whole run and apply transaction without a normal full re
   assert.deepEqual(await first, ['delta']); assert.deepEqual(await second, ['delta']);
   assert.equal(applications, 1); assert.equal(recoveries, 0);
 });
+
+test('a different source waits through apply and receives its own result', async () => {
+  const phases: string[] = [];
+  const run = createRecoverableSync({
+    run: async (_, source) => { phases.push('start ' + source); return source; },
+    apply: async source => { phases.push('end ' + source); }, recover: async () => {},
+  });
+  assert.deepEqual(await Promise.all([run('manual', 'codex'), run('manual', 'claude'), run('manual', 'claude')]),
+    ['codex', 'claude', 'claude']);
+  assert.deepEqual(phases, ['start codex', 'end codex', 'start claude', 'end claude']);
+});

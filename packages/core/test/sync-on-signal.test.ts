@@ -151,7 +151,7 @@ test('syncAll with source=claude|codex only runs that channel', async () => {
   }
 });
 
-test('createSyncRunner coalesces overlapping poll and notify', async () => {
+test('createSyncRunner serializes overlapping poll and targeted notify', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'quotern-sync-busy-'));
   const config = baseConfig(dir);
   let active = 0;
@@ -175,8 +175,9 @@ test('createSyncRunner coalesces overlapping poll and notify', async () => {
   const a = runSync('poll');
   assert.equal(isBusy(), true);
   const b = runSync('notify.signal', 'claude');
-  await Promise.all([a, b]);
-  assert.equal(calls, 1);
+  const c = runSync('manual', 'claude');
+  await Promise.all([a, b, c]);
+  assert.equal(calls, 2);
   assert.equal(maxActive, 1);
   assert.equal(isBusy(), false);
 });

@@ -35,7 +35,8 @@ test('local panel exposes local usage without cloud requests', async (t) => {
   }
   assert.equal((await app.request('/functions/tud-config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ serverPort: 9000 }) })).status, 404);
   const result = await runSync(deps, '__no_source__');
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 'failed');
   const summary = await app.request('/functions/tud-account-usage-summary');
   assert.equal(summary.status, 200);
   assert.equal((await summary.json()).data.totalTokens, 150);

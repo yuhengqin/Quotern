@@ -12,6 +12,11 @@ import {
   createPollBackoff,
   DEFAULT_PORT,
   getHookStatus,
+  claimRuntimeOwner,
+  serveOwnerSync,
+  runOwnerOrStandalone,
+  requestOwnerSync,
+  syncOutcome,
   getRunningOwner,
   listenServer,
   loadConfig,
@@ -51,7 +56,6 @@ import {
   resolveDaysAgo,
   resolveSyncSource,
 } from './args.js';
-import { writePid } from './daemon.js';
 import { printDoctorReport } from './doctor.js';
 import { cmdServiceStart, cmdServiceStatus, cmdServiceStop } from './service.js';
 import { createQuotaRuntime, type QuotaManager } from 'quotern-core/quota/runtime';
@@ -192,24 +196,14 @@ async function refreshRuntimeFromDisk(
 async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): Promise<void> {
   const { dir, config } = await loadConfig();
 
-  const existing = await getRunningOwner(dir);
-  if (existing != null && existing.pid !== process.pid && existing.kind === 'cli') {
-    throw userError(activeLocale, 'start.alreadyRunning', { pid: existing.pid });
+  const claim = await claimRuntimeOwner(dir, { kind: 'cli' });
+  if (claim.role === 'observer' && claim.ownerKind === 'cli') {
+    throw userError(activeLocale, 'start.alreadyRunning', { pid: claim.ownerPid });
   }
-
-  // Desktop already owns local collection → serve panel only (observer).
-  const isObserver =
-    existing != null && existing.pid !== process.pid && existing.kind === 'desktop';
-  runtimeRole = isObserver ? 'observer' : 'owner';
-  ownedPid = false;
+  const isObserver = claim.role === 'observer';
+  runtimeRole = claim.role;
+  ownedPid = !isObserver;
   runtimeDataDir = dir;
-
-  // Claim ownership before hook/bucket/listen work so `quotern service start`
-  // can observe the pid file within its wait window.
-  if (!isObserver) {
-    await writePid(process.pid, dir, 'cli');
-    ownedPid = true;
-  }
 
   await touchStatsSince(dir, config, daysAgo != null ? { daysAgo } : undefined);
   const port = portArg ?? config.serverPort ?? DEFAULT_PORT;
@@ -220,8 +214,8 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
 
   console.log(t('start.device', { uuid: config.deviceId }));
 
-  if (isObserver && existing) {
-    console.log(`\n◎ ${t('start.observer', { kind: runtimeLabel(existing.kind), pid: existing.pid })}`);
+  if (isObserver) {
+    console.log(`\n◎ ${t('start.observer', { kind: runtimeLabel(claim.ownerKind), pid: claim.ownerPid })}`);
     console.log(`  ${t('start.observerDetail')}\n`);
   }
 
@@ -262,7 +256,11 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
         await refreshRuntimeFromDisk();
       }
     });
-    runSyncFn = null;
+    runSyncFn = async (_reason, source) => {
+      const reply = await requestOwnerSync(dir, { source });
+      await refreshRuntimeFromDisk();
+      return reply.results;
+    };
   } else {
     const applyAfterSync = createApplyAfterSync({
       getBucketStore: () => runtime!.bucketStore,
@@ -299,6 +297,11 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
 
   const app = createLocalApiApp({
     quota: quotaRuntime,
+    forwardRange: isObserver ? async (days, custom) => {
+      const reply = await requestOwnerSync(dir, { days, custom });
+      if (reply.expanded) await refreshRuntimeFromDisk();
+      return reply;
+    } : undefined,
     usageRecoveryEnabled: () => runtimeRole === 'owner',
     dataDir: dir,
     getConfig,
@@ -312,6 +315,12 @@ async function cmdStart(portArg?: number, hostArg?: string, daysAgo?: number): P
       if (runtime) runtime.config = next;
     },
   });
+
+  if (!isObserver) {
+    const stopSignals = syncWatcherStop;
+    const close = await serveOwnerSync(dir, app);
+    syncWatcherStop = () => { close(); stopSignals?.(); };
+  }
 
   const httpServer = createHttpServer({
     honoApp: app,
@@ -393,8 +402,7 @@ async function cmdSync(source?: string): Promise<void> {
   // Reject unknown sources before touching config/log/lastSync state, so a
   // typo exits non-zero instead of refreshing "上次同步" with zero work done.
   const filter = resolveSyncSource(source, activeLocale);
-  const { dir, config } = await loadConfig();
-  await touchStatsSince(dir, config);
+  const { dir } = await loadConfig();
   const scope = filter ?? 'all';
   const started = Date.now();
   const logPath = syncLogPath(dir);
@@ -402,8 +410,13 @@ async function cmdSync(source?: string): Promise<void> {
   await appendJsonLog(logPath, { event: 'start', source: scope });
 
   try {
-    const results = await syncAll(dir, config, filter);
-    await writeSyncDone(dir);
+    const results = await runOwnerOrStandalone(dir, filter, async () => {
+      const { config: current } = await loadConfig(dir);
+      await touchStatsSince(dir, current);
+      const local = await syncAll(dir, current, filter);
+      await writeSyncDone(dir);
+      return local;
+    });
     await appendJsonLog(logPath, {
       event: 'done',
       source: scope,
@@ -413,11 +426,19 @@ async function cmdSync(source?: string): Promise<void> {
         eventsParsed: r.eventsParsed,
         bucketsWritten: r.bucketsWritten,
         filesProcessed: r.filesProcessed,
+        status: syncOutcome(r),
+        ...(r.sessionError ? { sessionError: r.sessionError } : {}),
         ...(r.skipped ? { skipped: true } : {}),
         ...(r.error ? { error: r.error } : {}),
       })),
     });
     for (const r of results) {
+      const status = syncOutcome(r);
+      if (status === 'partial' || status === 'failed') {
+        console.error(t('sync.issue', { source: r.source, reason: [r.error, r.sessionError].filter(Boolean).join(' / ') }));
+        process.exitCode = 1;
+        if (status === 'failed') continue;
+      }
       if (r.skipped) {
         console.log(t('sync.skipped', { source: r.source }));
         continue;

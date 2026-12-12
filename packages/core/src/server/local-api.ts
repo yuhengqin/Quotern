@@ -400,7 +400,8 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
       ok({
         ok: result.ok,
         results: result.results,
-        message: 'sync complete',
+        status: result.status,
+        message: 'sync ' + result.status,
       }),
     );
   });
@@ -423,9 +424,9 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
           localCollectSince: resolveLocalCollectSince(result.config),
           statsSince: result.config.statsSince,
           sync: result.sync
-            ? { ok: result.sync.ok, results: result.sync.results }
+            ? { ok: result.sync.ok, status: result.sync.status, results: result.sync.results }
             : null,
-          message: result.expanded
+          message: result.sync && !result.sync.ok ? 'sync ' + result.sync.status : result.expanded
             ? 'local range expanded and synced'
             : 'local range already covered',
         }),

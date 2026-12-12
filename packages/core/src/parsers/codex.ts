@@ -229,6 +229,7 @@ function findMovedCodexCursor(
 
 export interface ParseCodexResult {
   ledgerReversals?: QueueBucket[];
+  error?: string;
   buckets: QueueBucket[];
   eventsParsed: number;
   filesProcessed: number;
@@ -723,6 +724,7 @@ export async function parseCodexIncremental(
 
   // No ledger file: leave the cursor untouched so existing JSONL syncs stay
   // byte-identical aside from the buckets they already produced.
+  let ledgerError: string | undefined;
   if (codexLedgerDbPaths().length > 0) {
     if (!codexCursor.ledgerTotals) codexCursor.ledgerTotals = {};
     if (!codexCursor.dbMtimes) codexCursor.dbMtimes = {};
@@ -744,6 +746,7 @@ export async function parseCodexIncremental(
       sinceMs,
       bucketState,
     });
+    ledgerError = ledger.error;
     eventsParsed += ledger.eventsParsed;
     filesProcessed += ledger.filesProcessed;
   }
@@ -752,7 +755,7 @@ export async function parseCodexIncremental(
   if (Object.keys(gaps).length) codexCursor.ledgerGaps = gaps;
   originalCursors.codex = codexCursor;
   return {
-    result: { buckets, eventsParsed, filesProcessed, ...(ledgerReversals.length ? { ledgerReversals } : {}) },
+    result: { buckets, eventsParsed, filesProcessed, ...(ledgerError ? { error: ledgerError } : {}), ...(ledgerReversals.length ? { ledgerReversals } : {}) },
     cursors: originalCursors,
   };
 }

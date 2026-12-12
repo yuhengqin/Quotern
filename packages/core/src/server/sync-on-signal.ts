@@ -91,13 +91,19 @@ export function createSyncRunner(deps: {
   isBusy: () => boolean;
 } {
   let inFlight: Promise<SyncResult[]> | null = null;
+  let scope: string | undefined;
   const runSyncAll = deps.syncAllFn ?? syncAll;
 
   const runSync = async (
     reason: string,
     source?: string,
   ): Promise<SyncResult[]> => {
-    if (inFlight) return inFlight;
+    if (inFlight) {
+      if (scope === source) return inFlight;
+      const next = () => runSync(reason, source);
+      return inFlight.then(next, next);
+    }
+    scope = source;
     inFlight = (async () => {
       const logPath = syncLogPath(deps.dataDir);
       const started = Date.now();

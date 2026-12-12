@@ -9,6 +9,7 @@ import {
 import { Tooltip } from '@/components/Tooltip';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
+import { useAppToastQueue } from '../../../../../packages/dashboard/src/components/AppToastContext';
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {
   dispatchDataSynced,
@@ -61,6 +62,7 @@ export function AppSidebar({
   onToggleCollapsed,
 }: AppSidebarProps) {
   const { t } = useTranslation();
+  const toastQueue = useAppToastQueue();
   const [hovered, setHovered] = useState(false);
   const [busy, setBusy] = useState(false);
   const expanded = !collapsed || hovered;
@@ -71,13 +73,25 @@ export function AppSidebar({
     setBusy(true);
     try {
       if (cliBackend) {
-        await triggerSync();
+        const result = await triggerSync();
+        if (!result.ok) {
+          toastQueue.add({
+            title: t(result.status === 'partial' ? 'shell.syncPartial' : 'shell.syncFailed'),
+            variant: 'danger',
+          });
+          if (result.status === 'partial') {
+            dispatchDataSynced();
+          }
+          return;
+        }
         if (typeof window.tud?.onDataSynced !== 'function') {
           dispatchDataSynced();
         }
       } else {
         dispatchDataSynced();
       }
+    } catch {
+      toastQueue.add({ title: t('shell.syncFailed'), variant: 'danger' });
     } finally {
       setBusy(false);
     }

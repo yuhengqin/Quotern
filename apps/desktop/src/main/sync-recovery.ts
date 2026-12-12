@@ -7,8 +7,14 @@ export function createRecoverableSync<T>(deps: {
   let inFlight: Promise<T> | null = null;
   let needsRecovery = false;
   const recover = async () => { await deps.recover(); needsRecovery = false; };
-  return (reason, source) => {
-    if (inFlight) return inFlight;
+  let scope: string | undefined;
+  return function run(reason: string, source?: string): Promise<T> {
+    if (inFlight) {
+      if (scope === source) return inFlight;
+      const next = () => run(reason, source);
+      return inFlight.then(next, next);
+    }
+    scope = source;
     const operation = (async () => {
       if (needsRecovery) await recover();
       try {

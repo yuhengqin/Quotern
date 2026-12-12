@@ -67,7 +67,7 @@ Agent 日志或数据库 / 需要登录状态的数据源
 | `GET /functions/tud-session-list` | 轻量会话列表；日期/时间和 `sources` 限定统计范围，`q/filterSources/project/model/group/sort/direction` 在完整范围内筛选排序；`page` 从 1 开始，`pageSize=12\|24\|48` 按主会话分页。返回当前页及匹配子树、完整 facets、`pagination`（根总数和匹配会话总数分开），越界页夹到有效范围；摘要行标记 `detailLevel=summary`，包含当前页及关联子树的 `taskSeconds/taskTimingKind`，复用按会话缓存的计时计算；不含完整模型与活动详情 |
 | `GET /functions/tud-session-detail?source=AGENT&sessionId=ID` | 按需计算目标的完整明细及关联用量；可带日期/时间和统计来源 `sources`，保持列表分母；无窗口时查询已采集历史。找不到返回 `session:null`，不扩大指定窗口 |
 | `GET /functions/tud-session-list?format=csv` | 导出完整筛选排序结果，忽略页码；`format=export` 返回同内容的 JSON envelope `{csv}`，供 HTTP/IPC 统一 transport 使用 |
-| `POST /functions/tud-trigger-sync` | 可传 `{ source }`；省略或 `all` 为全量，未知来源返回 400 |
+| `POST /functions/tud-trigger-sync` | 可传 `{ source }`；省略或 `all` 为全量，未知来源返回 400。data.status 与逐来源 status 区分 success、skipped、partial 和 failed，部分成功或失败时 data.ok 为 false |
 | `POST /functions/tud-ensure-local-range` | 可传 `{ days }`；支持 1、7、30、90；自定义范围传 `{ days, custom: true }`，支持 1–365 的整数，按需扩展采集范围 |
 | `GET /functions/tud-share-backgrounds` | 读取本机共享背景图库，返回图片 Data URL 和元数据 |
 | `POST /functions/tud-share-backgrounds` | `operation` 为 `add` / `remove` / `touch` / `import`；导入返回图库、已接收与待导入旧 ID，满额不自动覆盖 |

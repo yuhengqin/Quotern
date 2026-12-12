@@ -8,6 +8,7 @@ import {
 } from '@gravity-ui/icons';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
+import { useAppToastQueue } from './AppToastContext';
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {
   dispatchDataSynced,
@@ -29,6 +30,7 @@ type FabActionId = 'share' | 'about' | 'refresh' | 'settings';
 /** Floating action button — expands upward into share / refresh / settings. */
 export function MobileActionBubble() {
   const { t } = useTranslation();
+  const toastQueue = useAppToastQueue();
   const [open, setOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -72,7 +74,17 @@ export function MobileActionBubble() {
     setBusy(true);
     try {
       if (cliBackend) {
-        await triggerSync();
+        const result = await triggerSync();
+        if (!result.ok) {
+          toastQueue.add({
+            title: t(result.status === 'partial' ? 'shell.syncPartial' : 'shell.syncFailed'),
+            variant: 'danger',
+          });
+          if (result.status === 'partial') {
+            dispatchDataSynced();
+          }
+          return;
+        }
         if (
           typeof (window as { tud?: { onDataSynced?: unknown } }).tud
             ?.onDataSynced !== 'function'
@@ -82,6 +94,8 @@ export function MobileActionBubble() {
       } else {
         dispatchDataSynced();
       }
+    } catch {
+      toastQueue.add({ title: t('shell.syncFailed'), variant: 'danger' });
     } finally {
       setBusy(false);
       setOpen(false);

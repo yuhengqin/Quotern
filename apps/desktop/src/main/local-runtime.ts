@@ -9,12 +9,12 @@ import {
   appendJsonLog,
   measureCpuPhase,
   claimRuntimeOwner,
+  serveOwnerSync,
   createAggregateCache,
   createApplyAfterSync,
   createLocalApiApp,
   resolveDataDir,
   isIsolatedDevRuntime,
-  evictRuntimeKind,
   getHookStatus,
   getRunningOwner,
   getPricingFingerprint,
@@ -318,17 +318,22 @@ async function startLocalRuntimeUnlocked(): Promise<{
   role: 'owner';
   recoveredFromCorrupt?: CorruptConfigRecovery;
 }> {
+  try {
+    return await initializeRuntime();
+  } catch (error) {
+    await stopLocalRuntime();
+    throw error;
+  }
+}
+
+async function initializeRuntime() {
   await evictCliAutostart();
-  await evictRuntimeKind('cli', {
-    exceptPid: process.pid,
-    dataDir: resolveDataDir(),
-  });
 
   const { dir, config, recoveredFromCorrupt } = await loadConfig();
   lastCorruptRecovery = recoveredFromCorrupt;
   await touchStatsSince(dir, config);
 
-  const claim = await claimRuntimeOwner(dir, { kind: 'desktop', force: !isIsolatedDevRuntime() });
+  const claim = await claimRuntimeOwner(dir, { kind: 'desktop', force: !isIsolatedDevRuntime(), onlyReplace: 'cli' });
   if (claim.role !== 'owner') {
     throw new Error('无法抢占本地 runtime');
   }
@@ -362,17 +367,6 @@ async function startLocalRuntimeUnlocked(): Promise<{
     bucketStore,
     aggregateCache,
     role: 'owner' as const,
-  };
-
-  // Placeholder app; rebuilt after owner runner is wired so manual sync shares it.
-  runtime = {
-    ...state,
-    app: buildApp({
-      dir: state.dir,
-      getConfig: () => runtime!.config,
-      bucketStore: state.bucketStore,
-      aggregateCache: state.aggregateCache,
-    }),
   };
 
   const applyAfterSync = createApplyAfterSync({
@@ -469,13 +463,17 @@ async function startLocalRuntimeUnlocked(): Promise<{
   syncWatcherStop = stop;
   runSyncFn = runSync;
 
-  runtime.app = buildApp({
+  const app = buildApp({
     dir: state.dir,
     getConfig: () => runtime!.config,
     bucketStore: state.bucketStore,
     aggregateCache: state.aggregateCache,
     runSyncViaRunner: (reason, source) => runSync(reason, source),
   });
+
+  const closeOwnerSync = await serveOwnerSync(dir, app);
+  syncWatcherStop = () => { closeOwnerSync(); stop(); };
+  runtime = { ...state, app };
 
   // A full local scan may take longer than the nominal interval. Scheduling
   // the next poll only after this one settles leaves a real idle window
@@ -518,7 +516,7 @@ async function startLocalRuntimeUnlocked(): Promise<{
     })
     .finally(scheduleNextPoll);
 
-  return { dataDir: dir, role: 'owner', recoveredFromCorrupt };
+  return { dataDir: dir, role: 'owner' as const, recoveredFromCorrupt };
 }
 
 export function setLocalRuntimeQuitting(value: boolean): void {
@@ -666,7 +664,7 @@ async function stopLocalRuntimeUnlocked(): Promise<void> {
   runSyncFn = null;
   publishSyncActivity(false);
   reArmPoll = null;
-  const dir = runtime?.dir;
+  const dir = runtime?.dir ?? (ownedPid ? resolveDataDir() : undefined);
   try {
     await Promise.all([stopSyncWorker(), stopSessionAnalysisWorker()]);
   } finally {
@@ -703,7 +701,7 @@ export function isLocalRuntimeSyncing(): boolean {
 }
 
 export function isLocalRuntimeReady(): boolean {
-  return runtime != null;
+  return runtime != null && !runtimeStopping && !quitting;
 }
 
 export function getLocalRuntimeDataDir(): string | null {

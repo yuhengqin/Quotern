@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  claimRuntimeOwner,
   resolveDataDir,
   argsMatchRuntimeKind,
   logsDir,
@@ -110,8 +111,8 @@ async function recoverPidFromHealth(dataDir: string, port: number): Promise<numb
       ? 'cli'
       : null;
   if (!kind) return null;
-  await writePid(listenPid, dataDir, kind);
-  return listenPid;
+  const claim = await claimRuntimeOwner(dataDir, { pid: listenPid, kind });
+  return claim.role === 'owner' ? listenPid : claim.ownerPid;
 }
 
 export async function waitForPid(

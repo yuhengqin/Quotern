@@ -201,7 +201,7 @@ export async function cmdServiceStop(locale: SupportedLocale = systemCliLocale()
       throw userError(locale, 'service.stopPidFailed', { pid: owner.pid });
     }
   }
-  await clearPid(dir);
+  if (owner) await clearPid(dir, owner);
   console.log(cliT(locale, 'service.stopped'));
 }
 

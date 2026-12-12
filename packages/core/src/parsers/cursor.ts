@@ -439,6 +439,7 @@ export interface ParseCursorResult {
   eventsParsed: number;
   filesProcessed: number;
   skipped?: boolean;
+  skipReason?: 'absent' | 'throttled';
   error?: string;
 }
 
@@ -471,6 +472,7 @@ export async function parseCursorIncremental(
           eventsParsed: 0,
           filesProcessed: 0,
           skipped: true,
+          skipReason: 'throttled',
           error: 'Cursor 用量拉取节流（距上次同步过近）',
         },
         cursors,
@@ -491,7 +493,7 @@ export async function parseCursorIncremental(
   if (!existsSync(dbPath)) {
     cursors.cursor.lastError = 'Cursor 未安装或未登录';
     return {
-      result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, error: cursors.cursor.lastError },
+      result: { buckets: [], eventsParsed: 0, filesProcessed: 0, skipped: true, skipReason: 'absent', error: cursors.cursor.lastError },
       cursors,
     };
   }

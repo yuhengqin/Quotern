@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { transformSync } from 'esbuild';
 import { isSessionAnalysisRequest, sessionUsageRows, type AnalysisRequest, type AnalysisResult } from './session-analysis-protocol.js';
+
+async function createService(core: typeof import('quotern-core')) {
+  const code = transformSync(await readFile(join(__dirname, '../../src/main/session-analysis-service.ts'), 'utf8'), { loader: 'ts', format: 'cjs', target: 'node22' }).code;
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code)((id: string) => id === 'quotern-core' ? core : require(id), module, module.exports);
+  const { SessionAnalysisService } = module.exports as { SessionAnalysisService: new () => { request(request: AnalysisRequest): Promise<AnalysisResult> } };
+  return new SessionAnalysisService();
+}
 
 test('analysis only accepts exact read-only routes', () => {
   assert.equal(isSessionAnalysisRequest('/functions/tud-session-detail?source=claude&sessionId=one'), true);
@@ -24,11 +32,7 @@ test('analysis uses current buckets and layered pricing while preserving validat
     await collector.syncSessionSource(directory, 'claude', { complete: true, inputs: [{ path: input, sessionId: 'one', kind: 'jsonl' }] });
   };
   await write(1000);
-  const code = transformSync(await readFile(join(__dirname, '../../src/main/session-analysis-service.ts'), 'utf8'), { loader: 'ts', format: 'cjs', target: 'node22' }).code;
-  const module = { exports: {} };
-  new Function('require', 'module', 'exports', code)((id: string) => id === 'quotern-core' ? core : require(id), module, module.exports);
-  const { SessionAnalysisService } = module.exports as { SessionAnalysisService: new () => { request(request: AnalysisRequest): Promise<AnalysisResult> } };
-  const service = new SessionAnalysisService();
+  const service = await createService(core);
   const url = 'http://tud.local/functions/tud-session-activity?fromDate=2026-10-16&toDate=2026-10-16';
   const request: AnalysisRequest = { type: 'request', id: 1, url, snapshot: {
     dataDir: directory, config: { statsSince: '2026-01-01T00:00:00Z' } as AnalysisRequest['snapshot']['config'], collectSince: '2026-01-01T00:00:00Z', bucketRevision: 1,
@@ -67,4 +71,44 @@ test('analysis uses current buckets and layered pricing while preserving validat
   assert.equal((await service.request({ ...compact, url: url.replace('activity', 'detail') + '&source=claude' })).status, 400);
   assert.equal((await service.request({ ...compact, init: { headers: { Origin: 'https://evil.example' } } })).status, 403);
   await assert.rejects(service.request({ ...compact, init: { method: 'POST' } }), /invalid/);
+});
+
+test('analysis preserves both projects when one stored row omits a token component', async t => {
+  const core = await import('quotern-core');
+  const original = core.getPricingSnapshot();
+  t.after(() => core.applyPricingSnapshot(original));
+  const dataDir = await mkdtemp(join(tmpdir(), 'quotern-partial-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await mkdir(join(dataDir, 'queue'));
+  const service = await createService(core);
+  const bucketStore = new core.BucketStore();
+  const collectSince = '2026-12-01T00:00:00Z';
+  const config = { statsSince: collectSince } as AnalysisRequest['snapshot']['config'];
+  const direct = core.createLocalApiApp({ dataDir, bucketStore, getConfig: () => config });
+  const url = 'http://tud.local/functions/tud-session-activity?fromDate=2026-12-09&toDate=2026-12-09';
+  const row = { source: 'codex', project: 'A', model: 'gpt-5', hour_start: '2026-12-09T10:00:00.000Z',
+    input_tokens: 10, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+    reasoning_output_tokens: 0, total_tokens: 10, conversation_count: 1 };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12) });
+  for (const field of ['cache_creation_input_tokens', 'cached_input_tokens', 'input_tokens', 'output_tokens', 'reasoning_output_tokens']) {
+    const partial = { ...row, project: 'B', output_tokens: field === 'input_tokens' ? 10 : 0, [field]: undefined };
+    for (const pair of [[row, partial], [partial, row]]) {
+      await writeFile(join(dataDir, 'queue/2026-12.jsonl'), pair.map(item => JSON.stringify(item) + '\n').join(''));
+      await bucketStore.reload(dataDir, collectSince);
+      const expected = await direct.request(url);
+      assert.equal(expected.status, 200);
+      const body = await expected.json() as { data: { totalTokens: number; otherTokens: number } };
+      assert.deepEqual([body.data.totalTokens, body.data.otherTokens], [20, 20]);
+      const rows = await sessionUsageRows(bucketStore.getRows());
+      assert.equal(rows.length, 1);
+      const request: AnalysisRequest = { type: 'request', id: 1, url, snapshot: {
+        dataDir, config, collectSince, bucketRevision: bucketStore.getRevision(), rows,
+        pricingFingerprint: 'fixture', pricing: original, quotaState: null,
+      } };
+      const actual = await service.request(request);
+      assert.equal(actual.status, expected.status);
+      assert.deepEqual(actual.body, body, field);
+      assert.deepEqual(JSON.parse(JSON.stringify(rows)), rows, field);
+    }
+  }
 });

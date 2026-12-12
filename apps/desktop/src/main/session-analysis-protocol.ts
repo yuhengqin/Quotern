@@ -46,10 +46,11 @@ export async function sessionUsageRows(rows: readonly QueueBucket[], stillActive
       slots.set(row.hour_start, slot);
       result.push(slot);
     }
-    slot.input_tokens += row.input_tokens;
-    slot.output_tokens += row.output_tokens;
-    slot.cached_input_tokens += row.cached_input_tokens;
-    slot.cache_creation_input_tokens += row.cache_creation_input_tokens;
+    // Match computeTokens for older records before summing across projects.
+    slot.input_tokens += row.input_tokens ?? 0;
+    slot.output_tokens += row.output_tokens ?? 0;
+    slot.cached_input_tokens += row.cached_input_tokens ?? 0;
+    slot.cache_creation_input_tokens += row.cache_creation_input_tokens ?? 0;
     slot.reasoning_output_tokens += row.reasoning_output_tokens ?? 0;
     slot.total_tokens += row.total_tokens ?? 0;
     slot.conversation_count += row.conversation_count ?? 0;

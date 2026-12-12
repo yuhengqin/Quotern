@@ -19,6 +19,13 @@ const profile = join(home,'profile');
 const config = join(home,'config');
 await Promise.all([data,profile,config].map(dir=>mkdir(dir,{recursive:true})));
 const since = new Date(Date.now() - 86_400_000).toISOString();
+// A missing legacy component must not erase another project's cache writes in IPC.
+const hour_start = new Date(Math.floor(Date.now() / 1_800_000) * 1_800_000).toISOString();
+const partial = { source: 'codex', model: 'gpt-5', project: 'legacy', hour_start, input_tokens: 10, output_tokens: 0,
+  cached_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 10, conversation_count: 1 };
+await mkdir(join(data, 'queue'));
+await writeFile(join(data, 'queue', hour_start.slice(0, 7) + '.jsonl'),
+  JSON.stringify({ ...partial, project: 'current', input_tokens: 6, cache_creation_input_tokens: 4 }) + '\n' + JSON.stringify(partial) + '\n');
 await writeFile(join(data, 'config.json'), JSON.stringify({
   deviceId: '54327e68-27f5-4c0d-acda-8678c47f564a', hostname: 'Isolated test',
   dataDir: data, statsSince: since, localCollectSince: since, serverPort: 8252, lastSyncAt: null,
@@ -106,20 +113,29 @@ try {
   assert.deepEqual(health,{status:200,body:{ok:true}});
   assert.equal(summary.status,200);
   assert.equal(summary.body.success,true);
+  const activity = await send('tud:api-request', '/functions/tud-session-activity?days=7&sources=codex');
+  assert.equal(activity.status, 200);
+  assert.deepEqual([activity.body.data.totalTokens, activity.body.data.otherTokens], [20, 20], 'partial history must survive the session worker');
   const cursorSync = await send('tud:api-request', '/functions/tud-trigger-sync', {
     method: 'POST', body: JSON.stringify({ source: 'cursor' }),
   });
   assert.equal(cursorSync.status, 200);
-  const cursorUsage = await send('tud:api-request', '/functions/tud-usage-summary?source=cursor');
-  assert.equal(cursorUsage.body.data.totalTokens, 2500, 'bundled Desktop must collect Cursor usage');
+  const checkUsage = async () => {
+    const summary = await send('tud:api-request', '/functions/tud-usage-summary');
+    assert.equal(summary.status, 200);
+    const { totalTokens, bySource } = summary.body.data;
+    assert.equal(totalTokens, 2520);
+    assert.equal(bySource.find(row => row.source === 'cursor')?.tokens, 2500, 'bundled Desktop must retain Cursor usage');
+    assert.equal(bySource.find(row => row.source === 'codex')?.tokens, 20, 'partial history must match session activity');
+  };
+  await checkUsage();
   assert.equal(quota.providers.find(provider => provider.id === 'cursor')?.access?.method, 'local-session');
   assert.equal(JSON.parse(await readFile(join(data,'tud.pid'),'utf8')).pid,child.pid);
   const ownerBeforeWake = await readFile(join(data, 'tud.pid'), 'utf8');
   await Promise.all([send('runtime:wake'), send('runtime:wake')]);
   assert.equal(await send('runtime:ping'), 'pong');
   assert.equal(await readFile(join(data, 'tud.pid'), 'utf8'), ownerBeforeWake, 'wake must retain the runtime owner');
-  const afterWake = await send('tud:api-request', '/functions/tud-usage-summary?source=cursor');
-  assert.equal(afterWake.body.data.totalTokens, 2500, 'wake must preserve the collected usage');
+  await checkUsage();
   const heartbeat = async () => JSON.parse(await readFile(join(data, 'tud.heartbeat'), 'utf8'));
   const initialHeartbeat = await heartbeat();
   assert.equal(initialHeartbeat.pid, child.pid);

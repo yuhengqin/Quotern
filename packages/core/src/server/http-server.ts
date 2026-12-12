@@ -26,6 +26,7 @@ export interface HttpServerOptions {
 
 export function createHttpServer(opts: HttpServerOptions): Server {
   const host = opts.host ?? '127.0.0.1';
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   const port = opts.port ?? DEFAULT_PORT;
   const demoHead = opts.demo ? `<script id="quotern-demo" type="application/json">${JSON.stringify(demoMetadata(opts.demo)).replace(/</g, '\\u003c')}</script>` : undefined;
   let dashboardHead = demoHead;
@@ -80,7 +81,7 @@ export function createHttpServer(opts: HttpServerOptions): Server {
         }
 
         const response = await opts.honoApp.fetch(
-          new Request(sessionAction || localAdmin || localAction || agentAction ? `http://${req.headers.host ?? 'invalid.local'}${url}` : `http://${host}:${port}${url}`, {
+          new Request(sessionAction || localAdmin || localAction || agentAction ? `http://${req.headers.host ?? 'invalid.local'}${url}` : `http://${urlHost}:${port}${url}`, {
             method: req.method,
             headers,
             body: body as BodyInit | undefined,

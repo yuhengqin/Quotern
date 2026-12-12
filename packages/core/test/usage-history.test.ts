@@ -126,6 +126,37 @@ test('legacy ledger provenance survives absent quality but does not override mal
     { recorded: 0, estimated: 0, ledger: 10, mixed: 0, unknown: 10 });
 });
 
+test('null pricing evidence is a revision in both directions, distinct from absent or empty evidence', async t => {
+  const initial = row(10), empty = row(10, { pricing_requests: [] });
+  const damaged = { ...initial, pricing_requests: null };
+  const before = await fixture(t, [initial]);
+  const after = await fixture(t, [initial]);
+  await appendFile(file(after), encode([damaged, damaged]));
+  const trace = await readUsageTrace(after, query, { now });
+  assert.equal(trace.summary.tokens, 10);
+  assert.equal(trace.issues.counts.invalid_fact, 1);
+  assert.deepEqual(trace.records[0]!.revisions.map(r => [r.kind, r.deltaTokens, r.changes]), [
+    ['initial', 10, ['added']], ['replacement', 0, ['evidence']], ['repeated', 0, []],
+  ]);
+  for (const [a, b] of [[before, after], [after, before]] as const) {
+    const diff = await compareUsageHistory(a, b, query, { now });
+    assert.equal(diff.pagination.total, 1);
+    assert.deepEqual(diff.changes.map(item => item.reasons), [['evidence']]);
+    assert.equal(diff.changes[0]!.deltaTokens, 0);
+    assert.equal(diff.changes[0]!.deltaKnownCostUsd, 0);
+    assert.equal((a === after ? diff.before : diff.after).issues.counts.invalid_fact, 1);
+  }
+  await appendFile(file(after), encode([empty]));
+  assert.equal((await compareUsageHistory(before, after, query, { now })).pagination.total, 0);
+  await appendFile(file(after), encode([initial]));
+  const fixed = await readUsageTrace(after, query, { now });
+  assert.equal(fixed.issues.count, 0);
+  assert.deepEqual(fixed.records[0]!.revisions.slice(-2).map(r => [r.kind, r.changes]), [
+    ['replacement', ['evidence']], ['repeated', []],
+  ]);
+  assert.equal((await compareUsageHistory(before, after, query, { now })).pagination.total, 0);
+});
+
 test('manual recovery contributes only when no equivalent base request exists, including outside the filter', async t => {
   const imported = (id: string) => row(15, { source: 'claude', collector: 'claude-code-cli', pricing_requests: [fact(id, 15)], token_quality: 'recorded' });
   const dir = await fixture(t, [{ ...imported('duplicate'), project: 'other' }]);

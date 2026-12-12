@@ -24,14 +24,6 @@ int wmain(int argc, wchar_t **argv) {
     if (!file || (wcscmp(file + 1, L"Quotern.exe") &&
         (wcsncmp(file + 1, L"Quotern-", 8) || !wcsstr(file + 1, L"-portable.exe")))) return 2;
 
-    // If the probe times out, its entire dedicated process tree must exit.
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    CHECK(job);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    CHECK(SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
-    CHECK(AssignProcessToJobObject(job, GetCurrentProcess()));
-
     HANDLE self;
     CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &self));
     struct { TOKEN_MANDATORY_LABEL label; BYTE storage[SECURITY_MAX_SID_SIZE]; } current;
@@ -50,6 +42,15 @@ int wmain(int argc, wchar_t **argv) {
     fprintf(stderr, "Upgrade launcher integrity: %lu -> %lu\n", level, reduced);
     if (reduced > SECURITY_MANDATORY_MEDIUM_RID || reduced > level) return 2;
     CloseHandle(self);
+
+    // Create the job with the same integrity as the processes it contains.
+    // If the probe times out, its entire dedicated process tree must exit.
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    CHECK(job);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    CHECK(SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)));
+    CHECK(AssignProcessToJobObject(job, GetCurrentProcess()));
 
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};

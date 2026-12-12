@@ -86,6 +86,7 @@ async function windows(work, oldSetup) {
   async function readUsage(executable, stage, expected) {
     const webview = join(work, stage, 'webview');
     const temporary = join(work, stage, 'tmp');
+    const browserLog = join(temporary, 'webview2.log');
     await mkdir(temporary, { recursive: true });
     const launcher = join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
     const probe = await launchProbe(launcher, join(work, stage), {
@@ -95,6 +96,9 @@ async function windows(work, oldSetup) {
         // This is an empty hosted Windows account. Let the OS locate its installed
         // WebView2 runtime normally, while keeping application state in the fixture.
         for (const key of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) env[key] = process.env[key];
+        // The x64 runner uses a Windows Server virtual display.
+        if (process.arch === 'x64') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --disable-gpu';
+        env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --enable-logging --log-level=2 --log-file="' + browserLog + '"';
         Object.assign(env, {
           TMP: temporary, TEMP: temporary,
           QUOTERN_CONFIG_HOME: join(work, 'config'), QUOTERN_DESKTOP_USER_DATA: profile,
@@ -127,7 +131,18 @@ async function windows(work, oldSetup) {
         portFile: existsSync(join(webview, 'EBWebView', 'DevToolsActivePort')),
         configured: existsSync(join(data, 'config.json')), synced: existsSync(join(data, 'sync.done')),
         owner: existsSync(dataFiles[0]), heartbeat: existsSync(dataFiles[1]) }));
-      // Report only the fixture's process counts, never the browser command lines.
+      // Print error locations and numeric codes only. Never log page content or command lines.
+      if (existsSync(browserLog)) {
+        const log = await readFile(browserLog, 'utf8').catch(e => {
+          console.error('WebView2 log unreadable:', e.code);
+          return '';
+        });
+        const errors = log.split(/\r?\n/).flatMap(line => {
+          const source = line.match(/(?:ERROR|FATAL):([\w.\\/-]+\(\d+\))/)?.[1];
+          return source ? [[source, line.match(/0x[0-9a-f]{4,8}/i)?.[0]]] : [];
+        });
+        console.error(JSON.stringify({ browserErrors: errors.slice(-10) }));
+      }
       const details = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
         $root = [int]$env:QUOTERN_TEST_LAUNCHER
         $apps = @(Get-CimInstance Win32_Process -Filter "Name='Quotern.exe' OR Name='quotern-node.exe' OR ParentProcessId=$root")

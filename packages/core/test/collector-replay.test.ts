@@ -173,3 +173,115 @@ test('Command Code upgrades legacy dedup keys and accepts identifiers matching o
   assert.equal(second.result.buckets[0]?.total_tokens, 2);
   assert.equal(second.result.buckets[0]?.conversation_count, 0);
 });
+
+const sonnet = 'claude-sonnet-4-5';
+const creation1h = { ephemeral_1h_input_tokens: 5000 };
+function claudePiece(second: number, model: string | undefined, output: number,
+  cache?: Record<string, number>, id = 'm', extra: Record<string, number> = {}) {
+  return JSON.stringify({ sessionId: 's', requestId: 'r-' + id, type: 'assistant',
+    timestamp: '2026-12-09T10:29:' + String(second).padStart(2, '0') + 'Z',
+    message: { id, model, usage: { input_tokens: 100, output_tokens: output, cache_creation: cache, ...extra } },
+  }) + '\n';
+}
+
+async function streamClaude(home: string, lines: string[], incremental: boolean, legacyCursor = false) {
+  const dir = await mkdtemp(join(home, 'data-')), file = join(home, '.claude/projects/test/stream.jsonl');
+  const config = { dataDir: dir, hostname: 'fixture', deviceId: 'test', statsSince: '2026-12-01T00:00:00Z' };
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, '');
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+  const scan = async () => {
+    resetCursorsCache(dir);
+    const result = await syncClaude(dir, config);
+    assert.equal(result.error, undefined);
+    await syncSessionSource(dir, 'claude');
+    return result;
+  };
+  for (const chunk of incremental ? lines : [lines.join('')]) {
+    await appendFile(file, chunk);
+    await scan();
+    if (legacyCursor) {
+      const path = join(dir, 'cursors.json');
+      const cursors = JSON.parse(await readFile(path, 'utf8'));
+      for (const entry of Object.values(cursors.claude.seenUsage) as { model?: string }[]) delete entry.model;
+      await writeFile(path, JSON.stringify(cursors));
+    }
+  }
+  assert.equal((await scan()).bucketsWritten, 0);
+  const trace = await readUsageTrace(dir, { all: true }, { now: new Date('2026-12-12T00:00:00Z') });
+  assert.deepEqual(trace.issues.examples, []);
+  const history = await readSessionHistory(dir, ['claude']);
+  const events = trace.records.flatMap(row => row.events).filter(event => event.tokens > 0);
+  const rows = prepareSessionObservations(history.observations).events.filter(row => row.usageKnown);
+  assert.equal(rows.length, events.length);
+  for (const event of events) {
+    const row = rows.find(row => row.pricingFact?.id === event.evidenceRef);
+    assert.ok(row);
+    assert.equal(row.model, event.model);
+    assert.deepEqual(row.tokenParts, event.parts);
+    assert.equal(row.pricingFact?.cacheWrite1hTokens, event.cacheWrite1hTokens);
+    assert.equal(row.pricingFact?.cacheWrite5mTokens, event.cacheWrite5mTokens);
+  }
+  return { summary: trace.summary, events: events.sort((a, b) => a.model.localeCompare(b.model)), rows };
+}
+
+test('Claude retains the request model when a later streaming fragment omits it', async t => {
+  const home = await isolate(t);
+  const lines = [claudePiece(2, sonnet, 2, creation1h), claudePiece(3, undefined, 6)];
+  for (const incremental of [false, true]) {
+    const { summary, events, rows } = await streamClaude(home, lines, incremental);
+    assert.equal(summary.tokens, 5106);
+    assert.equal(summary.knownCostUsd, 0.03039);
+    assert.equal(events[0]?.model, sonnet);
+    assert.equal(rows[0]?.costUsd, 0.03039);
+  }
+});
+
+test('Claude attributes a later model even if no measured tokens grew', async t => {
+  const home = await isolate(t);
+  for (const output of [2, 6]) {
+    const lines = [claudePiece(2, undefined, 2, creation1h), claudePiece(3, sonnet, output)];
+    for (const incremental of [false, true]) {
+      const { summary, events, rows } = await streamClaude(home, lines, incremental);
+      assert.equal(summary.tokens, 5100 + output);
+      assert.equal(summary.knownCostUsd, output === 2 ? 0.03033 : 0.03039);
+      assert.equal(events[0]?.model, sonnet);
+      assert.equal(rows[0]?.costUsd, summary.knownCostUsd);
+    }
+  }
+});
+
+test('Claude model updates only move the matching request across a mixed bucket', async t => {
+  const home = await isolate(t);
+  const a = claudePiece(1, 'claude-opus-4-5', 7000, undefined, 'other');
+  const b = claudePiece(2, undefined, 2, creation1h);
+  const c = claudePiece(3, sonnet, 6);
+  for (const lines of [[a, b, c], [b, a, c], [claudePiece(2, sonnet, 2, creation1h), a, claudePiece(3, undefined, 6)]]) {
+    for (const incremental of [false, true]) {
+      const { summary, events } = await streamClaude(home, lines, incremental);
+      assert.equal(summary.tokens, 12206);
+      assert.equal(summary.localMetrics?.requestCount, 2);
+      assert.deepEqual(events.map(event => [event.model, event.tokens]), [['claude-opus-4-5', 7100], [sonnet, 5106]]);
+    }
+  }
+});
+
+test('Claude updates one of two unknown requests and resumes a cursor written without a model', async t => {
+  const home = await isolate(t);
+  const earlier = claudePiece(1, undefined, 1000, undefined, 'other');
+  const pending = claudePiece(2, undefined, 2, creation1h);
+  const named = claudePiece(3, sonnet, 6);
+  for (const incremental of [false, true]) {
+    const { summary, events } = await streamClaude(home, [earlier, pending, named], incremental);
+    assert.equal(summary.localMetrics?.requestCount, 2);
+    assert.deepEqual(events.map(event => [event.model, event.tokens]), [[sonnet, 5106], ['unknown', 1100]]);
+  }
+  const namedFirst = claudePiece(2, sonnet, 2, creation1h);
+  const continuation = claudePiece(3, undefined, 6);
+  for (const lines of [[namedFirst, continuation], [pending, named]]) {
+    const { summary, events } = await streamClaude(home, lines, true, true);
+    assert.equal(summary.knownCostUsd, 0.03039);
+    assert.equal(summary.localMetrics?.requestCount, 1);
+    assert.deepEqual(events.map(event => [event.model, event.tokens]), [[sonnet, 5106]]);
+  }
+});

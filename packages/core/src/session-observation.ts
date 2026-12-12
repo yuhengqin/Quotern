@@ -3,7 +3,7 @@ import { codexEventKey, codexTokenParts, codexUsageSnapshot, normalizeCacheWrite
 import { modelFromRolloutEvent, readModel } from './parsers/rollout-model.js';
 import { createHash } from 'node:crypto';
 import { computeRowCost, isModelPriced, explainRowCost, getModelPricingRates } from './pricing/index.js';
-import { claudeMessageDedupKey, claudeRequestPricingFact, claudeSnapshot, normalizeClaudeUsage } from './parsers/claude.js';
+import { claudeMessageDedupKey, claudeRequestPricingFact, claudeSnapshot, claudeStreamModel, normalizeClaudeUsage } from './parsers/claude.js';
 import { serviceTierFromEvent, TOKEN_FIELDS, type RequestPricingFact, type TokenParts, type TokenCostItem } from './pricing/request-pricing.js';
 import { localDateAndHour } from './timezone.js';
 import type { SessionMessage, SessionMetricOptions } from './session-metrics.js';
@@ -277,7 +277,7 @@ export function extractSessionObservation(source: string, record: Obj, context: 
     } else {
       if (record.type !== 'assistant' || !Object.keys(obj(body.usage)).length) return null;
       usage = obj(body.usage); usageKnown = true;
-      model = text(body.model) || model;
+      model = claudeStreamModel(undefined, body.model);
       const messageId = trimmed(body.id) || trimmed(record.uuid), requestId = trimmed(record.requestId);
       // Keep existing short keys compatible with offline snapshots. Hash longer
       // identifiers rather than truncating them into potentially identical keys.
@@ -408,7 +408,7 @@ export function mergeSessionObservation(previous: SessionObservation | undefined
     const pricingFact = pricing_requests![0]!;
     const latest = (next.context?.observedAt ?? next.timestamp) >= (previous.context?.observedAt ?? previous.timestamp) ? next : previous;
     return repriceObservation({
-      ...latest, timestamp: previous.timestamp, tokens, tokenParts, pricingFact,
+      ...latest, model: claudeStreamModel(previous.model, next.model), timestamp: previous.timestamp, tokens, tokenParts, pricingFact,
       ...(latest.context ? { context: { ...latest.context, usedTokens: pricingFact.requestInputTokens ?? null } } : {}),
     });
   }

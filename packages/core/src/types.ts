@@ -151,7 +151,7 @@ export interface CursorsFile {
     /** Legacy first-wins keys; still honored so already-ingested rows are not double-counted. */
     seenHashes?: string[];
     /** Cumulative high-water marks per message.id[:requestId] across streamed fragments. */
-    seenUsage?: Record<string, TokenTotals>;
+    seenUsage?: Record<string, TokenTotals & { model?: string }>;
   };
   codex?: {
     /** Forces one replay when adding compaction support to old byte cursors. */

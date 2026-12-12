@@ -7,7 +7,11 @@ const syncCase = (source: string): Replay => ['collector-replay', `replay ${sour
 // Index actual native-format fixtures, including SQLite and compressed logs.
 // A format label is not evidence that a specific upstream release was tested.
 export const replayCatalog = {
-  claude: [syncCase('claude'), ['claude-desktop', 'parseClaudeIncremental reads Desktop local-agent JSONL']],
+  claude: [syncCase('claude'), ['claude-desktop', 'parseClaudeIncremental reads Desktop local-agent JSONL'],
+    ['collector-replay', 'Claude retains the request model when a later streaming fragment omits it'],
+    ['collector-replay', 'Claude attributes a later model even if no measured tokens grew'],
+    ['collector-replay', 'Claude model updates only move the matching request across a mixed bucket'],
+    ['collector-replay', 'Claude updates one of two unknown requests and resumes a cursor written without a model']],
   codex: [syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
     ['codex-compressed', 'Codex archived session upgrade keeps distinct calls and offline history in plain and zstd logs'],
     ['codex-compaction', 'compaction preserves cumulative baseline and request-local model'],

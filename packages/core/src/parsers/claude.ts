@@ -16,6 +16,7 @@ import {
 } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
+import { UNKNOWN_MODEL } from '../queue/align-unknown.js';
 import { saveStreamSnapshot, streamDelta, streamSnapshot } from './stream-usage.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import {
@@ -76,6 +77,14 @@ export function claudeMessageDedupKey(obj: ClaudeMessage): string | null {
   if (typeof msgId !== 'string' || !msgId) return null;
   const reqId = obj?.requestId;
   return reqId ? `${msgId}:${reqId}` : msgId;
+}
+
+/** A fragment can fill in the request model but cannot erase an identified one. */
+export function claudeStreamModel(previous: unknown, next: unknown): string {
+  for (const model of [previous, next]) {
+    if (typeof model === 'string' && model.trim() && model.trim() !== UNKNOWN_MODEL) return model.trim();
+  }
+  return UNKNOWN_MODEL;
 }
 
 export function normalizeClaudeUsage(u: ClaudeUsage): TokenTotals {
@@ -266,17 +275,19 @@ export async function parseClaudeIncremental(
     if (dedup) {
       const prev = Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined;
       const snapshot = claudeSnapshot(row.totals, prev);
-      saveStreamSnapshot(seenUsage, dedup, snapshot);
+      const model = claudeStreamModel(prev?.model, row.model);
+      saveStreamSnapshot(seenUsage, dedup, { ...snapshot, model });
       if (!prev && legacyHashes.has(dedup)) return;
       let delta = streamDelta(snapshot, prev);
       const pricingChanged = JSON.stringify(prev?.pricing_requests) !== JSON.stringify(snapshot.pricing_requests);
-      if (!delta && !pricingChanged) return;
+      const modelAdded = prev && model !== UNKNOWN_MODEL && model !== prev.model;
+      if (!delta && !pricingChanged && !modelAdded) return;
       delta ??= { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, local_metrics: localEvidence(0, true, true, true), token_quality: 'recorded' };
       delta.pricing_requests = snapshot.pricing_requests;
       accumulateBucket(
         bucketState,
         'claude',
-        row.model,
+        model,
         row.project,
         toUtcHalfHourStart(prev?.pricing_requests?.[0]?.timestamp ?? '') ?? row.hourStart,
         delta,
@@ -358,7 +369,7 @@ export async function parseClaudeIncremental(
       if (dedup) totals.pricing_requests = [claudeRequestPricingFact(dedup, ts, usage, obj.sessionId)];
 
       const pending: PendingClaudeRow = {
-        model: obj.message?.model ?? 'unknown',
+        model: claudeStreamModel(undefined, obj.message?.model),
         hourStart,
         totals,
         project,
@@ -368,6 +379,7 @@ export async function parseClaudeIncremental(
         const first = keyedRows.get(dedup);
         keyedRows.set(dedup, {
           ...pending,
+          model: claudeStreamModel(first?.model, pending.model),
           totals: claudeSnapshot(totals, first?.totals),
           hourStart: first?.hourStart ?? pending.hourStart,
         });

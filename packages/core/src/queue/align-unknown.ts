@@ -1,7 +1,7 @@
 import { bucketKey } from './keys.js';
 import { mergeLocalEvidence, localEvidence } from '../local-metrics.js';
 import { mergeTokenQuality } from '../token-quality.js';
-import { mergePricingRequests } from '../pricing/request-pricing.js';
+import { mergePricingRequests, TOKEN_FIELDS, validRequestFact, type RequestPricingFact } from '../pricing/request-pricing.js';
 import type { QueueBucket } from '../types.js';
 
 export const UNKNOWN_MODEL = 'unknown';
@@ -155,6 +155,57 @@ function retargetUnknown(
   return out;
 }
 
+/** A keyed Claude request can acquire a model on a later poll. Only move
+ * that request's prior contribution, never the rest of the unknown bucket. */
+function alignClaudeRequests(unknown: QueueBucket, known: QueueBucket[], retract: boolean): QueueBucket[] {
+  const byId = new Map<string, { row: QueueBucket; index: number } | null>();
+  const targets = known.map(row => ({ ...row, pricing_requests: row.pricing_requests?.slice() }));
+  for (const row of targets) {
+    row.pricing_requests?.forEach((fact, index) => {
+      if (validRequestFact(fact)) byId.set(fact.id, byId.has(fact.id) ? null : { row, index });
+    });
+  }
+  const remaining = { ...unknown };
+  const unmatched: RequestPricingFact[] = [];
+  for (const fact of unknown.pricing_requests!) {
+    const hit = validRequestFact(fact) && byId.get(fact.id);
+    if (!hit) { unmatched.push(fact); continue; }
+    const { row, index } = hit;
+    const named = row.pricing_requests![index]!;
+    // Pre-upgrade cursors lack the model. In that case the unknown fragment
+    // can itself be the new delta, carrying the larger cumulative snapshot.
+    const unknownIsDelta = TOKEN_FIELDS.some(key => fact[key] > named[key]) || unknown.total_tokens === 0;
+    const parts = TOKEN_FIELDS.map(key => fact[key] - (unknownIsDelta ? named[key] : 0));
+    if (fact.timestamp !== named.timestamp || parts.some((amount, i) => amount < 0 || amount > (remaining[TOKEN_FIELDS[i]!] ?? 0))
+      || parts.reduce((sum, n) => sum + n, 0) > remaining.total_tokens
+      || (!unknownIsDelta && TOKEN_FIELDS.some(key => named[key] - fact[key] > (row[key] ?? 0)))) {
+      unmatched.push(fact);
+      continue;
+    }
+    byId.delete(fact.id);
+    if (unknownIsDelta) row.pricing_requests![index] = fact;
+    for (const [i, key] of TOKEN_FIELDS.entries()) {
+      const amount = parts[i]!;
+      if (!amount) continue;
+      remaining[key] -= amount;
+      remaining.total_tokens -= amount;
+      row[key] += amount;
+      row.total_tokens += amount;
+    }
+    if (!unknownIsDelta && remaining.conversation_count > 0) {
+      remaining.conversation_count--;
+      row.conversation_count++;
+      if (remaining.local_metrics && remaining.local_metrics.requestCount > 0) {
+        remaining.local_metrics = { ...remaining.local_metrics, requestCount: remaining.local_metrics.requestCount - 1 };
+        row.local_metrics = mergeLocalEvidence(row.local_metrics, { ...remaining.local_metrics, requestCount: 1 });
+      }
+    }
+  }
+  remaining.pricing_requests = unmatched.length ? unmatched : undefined;
+  if (remaining.total_tokens || remaining.conversation_count || unmatched.length) return [...targets, remaining];
+  return retract ? [...targets, zeroBucket(remaining)] : targets;
+}
+
 /**
  * Same-hour unknown → dominant known model (if any). Every Code hours that
  * only have unknown borrow the nearest Codex hour's dominant model.
@@ -184,6 +235,11 @@ export function alignUnknownIntoDominant(
   for (const group of groups.values()) {
     const unknownRows = group.filter((row) => row.model === UNKNOWN_MODEL);
     const knownRows = group.filter((row) => row.model !== UNKNOWN_MODEL);
+    const unknown = unknownRows[0];
+    if (unknown?.source === 'claude' && unknownRows.length === 1 && unknown.pricing_requests?.length && knownRows.length) {
+      out.push(...alignClaudeRequests(unknown, knownRows, retractUnknown));
+      continue;
+    }
     const unknownHasUsage = unknownRows.some(
       (row) => row.total_tokens > 0 || row.conversation_count > 0,
     );

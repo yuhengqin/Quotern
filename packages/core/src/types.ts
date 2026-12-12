@@ -150,7 +150,7 @@ export interface CursorsFile {
     files: Record<string, ClaudeFileCursor>;
     /** Legacy first-wins keys; still honored so already-ingested rows are not double-counted. */
     seenHashes?: string[];
-    /** Last-seen cumulative usage per message.id[:requestId] for streaming last-wins deltas. */
+    /** Cumulative high-water marks per message.id[:requestId] across streamed fragments. */
     seenUsage?: Record<string, TokenTotals>;
   };
   codex?: {
@@ -275,8 +275,8 @@ export interface CursorsFile {
     files: Record<string, ClaudeFileCursor>;
     /** Legacy first-wins keys; still honored so already-ingested rows are not double-counted. */
     seenHashes?: string[];
-    /** Last-seen cumulative usage per message.id for streaming last-wins deltas. */
-    seenUsage?: Record<string, TokenTotals>;
+    /** Cumulative high-water marks and initial time bucket per streaming message. */
+    seenUsage?: Record<string, TokenTotals & { hourStart?: string }>;
   };
   antigravity?: {
     /** Per transcript.jsonl: inode/size/mtime + delta-billing cursor. */

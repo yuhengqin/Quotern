@@ -1,0 +1,7 @@
+{"type":"session","cwd":"/work/replay-project"}
+{"type":"message","timestamp":"2026-06-09T10:01:00Z","model":"model-a","message":{"role":"user"},"usage":{"inputTokens":999}}
+{"type":"message","timestamp":"2026-06-09T10:01:10Z","model":"model-a","message":{"role":"assistant","id":"synthetic-msg-a"},"usage":{"inputTokens":12,"outputTokens":2,"cacheReadTokens":7,"cacheWriteTokens":3}}
+{"type":"message","timestamp":"2026-06-09T10:31:11Z","message":{"role":"assistant","id":"synthetic-msg-a","model":"model-a"},"usage":{"inputTokens":12,"outputTokens":9,"cacheReadTokens":7,"cacheWriteTokens":3}}
+{"type":"message","timestamp":"2026-06-09T10:01:10Z","model":"model-a","message":{"role":"assistant","id":"synthetic-msg-a"},"usage":{"inputTokens":12,"outputTokens":2,"cacheReadTokens":7,"cacheWriteTokens":3}}
+{"type":"message","timestamp":"2026-06-09T10:31:11Z","message":{"role":"assistant","id":"synthetic-msg-a","model":"model-a"},"usage":{"inputTokens":12,"outputTokens":9,"cacheReadTokens":7,"cacheWriteTokens":3}}
+{"type":"message","timestamp":"2026-06-09T10:07:10Z","model":"model-a","message":{"role":"assistant"},"usage":{"inputTokens":3,"outputTokens":1}}

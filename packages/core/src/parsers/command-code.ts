@@ -7,6 +7,7 @@ import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
 import { commandCodeProjectsDirs } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
+import { saveStreamSnapshot, streamDelta, streamSnapshot } from './stream-usage.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import {
   accumulateBucket,
@@ -70,28 +71,6 @@ export function normalizeCommandCodeUsage(u: CommandCodeUsage): TokenTotals {
     total_tokens: computeTotalTokens(body),
     conversation_count: 1,
   };
-}
-
-function diffCommandCodeUsage(next: TokenTotals, prev: TokenTotals | undefined): TokenTotals | null {
-  if (!prev) {
-    return next.total_tokens > 0 ? { ...next, conversation_count: 1 } : null;
-  }
-  const body = {
-    input_tokens: Math.max(0, next.input_tokens - prev.input_tokens),
-    output_tokens: Math.max(0, next.output_tokens - prev.output_tokens),
-    cached_input_tokens: Math.max(0, next.cached_input_tokens - prev.cached_input_tokens),
-    cache_creation_input_tokens: Math.max(
-      0,
-      next.cache_creation_input_tokens - prev.cache_creation_input_tokens,
-    ),
-    reasoning_output_tokens: Math.max(
-      0,
-      next.reasoning_output_tokens - prev.reasoning_output_tokens,
-    ),
-  };
-  const total = computeTotalTokens(body);
-  if (total === 0) return null;
-  return { ...body, total_tokens: total, conversation_count: 0 };
 }
 
 /**
@@ -177,20 +156,19 @@ export async function parseCommandCodeIncremental(
 
   const commitRow = (row: PendingCommandCodeRow, dedup: string | null): void => {
     if (dedup) {
-      const prev = seenUsage[dedup];
-      if (!prev && legacyHashes.has(dedup)) {
-        seenUsage[dedup] = row.totals;
-        return;
-      }
-      const delta = diffCommandCodeUsage(row.totals, prev);
-      seenUsage[dedup] = row.totals;
+      const prev = Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined;
+      const snapshot = streamSnapshot(row.totals, prev);
+      const hourStart = prev?.hourStart ?? row.hourStart;
+      saveStreamSnapshot(seenUsage, dedup, { ...snapshot, hourStart });
+      if (!prev && legacyHashes.has(dedup)) return;
+      const delta = streamDelta(snapshot, prev);
       if (!delta) return;
       accumulateBucket(
         bucketState,
         'command-code',
         row.model,
         row.project,
-        row.hourStart,
+        hourStart,
         delta,
         COMMAND_CODE_COLLECTOR,
       );
@@ -224,7 +202,7 @@ export async function parseCommandCodeIncremental(
     }
 
     const project =
-      sameInode && prev.project
+      startOffset > 0 && prev?.project
         ? prev.project
         : await resolveCommandCodeProject(filePath);
 
@@ -262,7 +240,9 @@ export async function parseCommandCodeIncremental(
       };
       const msgId = obj.message?.id;
       if (msgId) {
-        keyedRows.set(msgId, pending);
+        const first = keyedRows.get(msgId);
+        keyedRows.set(msgId, { ...pending, hourStart: first?.hourStart ?? pending.hourStart,
+          totals: streamSnapshot(totals, first?.totals) });
       } else {
         unkeyedRows.push(pending);
       }

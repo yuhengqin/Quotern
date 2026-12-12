@@ -1,7 +1,7 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
 import { usageSessionReference } from '../account-reference.js';
-import { normalizeServiceTier, type RequestPricingFact } from '../pricing/request-pricing.js';
+import { normalizeServiceTier, TOKEN_FIELDS, type RequestPricingFact } from '../pricing/request-pricing.js';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { stat } from 'node:fs/promises';
@@ -16,6 +16,7 @@ import {
 } from '../paths.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
+import { saveStreamSnapshot, streamDelta, streamSnapshot } from './stream-usage.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import {
   accumulateBucket,
@@ -126,35 +127,18 @@ function retainClaudeIdentity(previous: RequestPricingFact | undefined, next: Re
   next.sessionRef = next.sessionRef === undefined || next.sessionRef === previous.sessionRef ? previous.sessionRef : null;
 }
 
-function diffClaudeUsage(
-  next: TokenTotals,
-  prev: TokenTotals | undefined,
-): TokenTotals | null {
-  if (!prev) {
-    return next.total_tokens > 0 ? { ...next, conversation_count: 1 } : null;
+function claudeSnapshot(next: TokenTotals, previous?: TokenTotals): TokenTotals {
+  const snapshot = streamSnapshot(next, previous);
+  const fact = snapshot.pricing_requests?.[0];
+  if (fact && previous) {
+    const old = previous.pricing_requests?.[0];
+    retainClaudeIdentity(old, fact);
+    const merged = { ...old, ...fact };
+    for (const key of TOKEN_FIELDS) merged[key] = snapshot[key];
+    merged.requestInputTokens = snapshot.input_tokens + snapshot.cached_input_tokens + snapshot.cache_creation_input_tokens;
+    snapshot.pricing_requests = [merged];
   }
-  const body = {
-    input_tokens: Math.max(0, next.input_tokens - prev.input_tokens),
-    output_tokens: Math.max(0, next.output_tokens - prev.output_tokens),
-    cached_input_tokens: Math.max(0, next.cached_input_tokens - prev.cached_input_tokens),
-    cache_creation_input_tokens: Math.max(
-      0,
-      next.cache_creation_input_tokens - prev.cache_creation_input_tokens,
-    ),
-    reasoning_output_tokens: Math.max(
-      0,
-      next.reasoning_output_tokens - prev.reasoning_output_tokens,
-    ),
-  };
-  const total = computeTotalTokens(body);
-  if (total === 0) return null;
-  return {
-    ...body,
-    total_tokens: total,
-    conversation_count: 0,
-    token_quality: 'recorded',
-    local_metrics: { ...next.local_metrics!, requestCount: 0 },
-  };
+  return snapshot;
 }
 
 function projectRelativePath(
@@ -284,36 +268,12 @@ export async function parseClaudeIncremental(
 
   const commitRow = (row: PendingClaudeRow, dedup: string | null): void => {
     if (dedup) {
-      const prev = seenUsage[dedup];
-      retainClaudeIdentity(prev?.pricing_requests?.[0], row.totals.pricing_requests?.[0]);
-      if (!prev && legacyHashes.has(dedup)) {
-        // Already ingested under first-wins; seed last-wins from this snapshot.
-        seenUsage[dedup] = row.totals;
-        return;
-      }
-      let delta = diffClaudeUsage(row.totals, prev);
-      // A truncated/replayed prefix must never move the saved usage backwards.
-      const snapshot = { ...row.totals };
-      if (prev) {
-        for (const key of [
-          'input_tokens',
-          'output_tokens',
-          'cached_input_tokens',
-          'cache_creation_input_tokens',
-          'reasoning_output_tokens',
-          'total_tokens',
-        ] as const) {
-          snapshot[key] = Math.max(snapshot[key], prev[key]);
-        }
-      }
-      if (snapshot.pricing_requests?.[0]) {
-        const fact = { ...prev?.pricing_requests?.[0], ...snapshot.pricing_requests[0] };
-        for (const key of ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_creation_input_tokens', 'reasoning_output_tokens'] as const) fact[key] = snapshot[key];
-        fact.requestInputTokens = snapshot.input_tokens + snapshot.cached_input_tokens + snapshot.cache_creation_input_tokens;
-        snapshot.pricing_requests = [fact];
-      }
+      const prev = Object.hasOwn(seenUsage, dedup) ? seenUsage[dedup] : undefined;
+      const snapshot = claudeSnapshot(row.totals, prev);
+      saveStreamSnapshot(seenUsage, dedup, snapshot);
+      if (!prev && legacyHashes.has(dedup)) return;
+      let delta = streamDelta(snapshot, prev);
       const pricingChanged = JSON.stringify(prev?.pricing_requests) !== JSON.stringify(snapshot.pricing_requests);
-      seenUsage[dedup] = snapshot;
       if (!delta && !pricingChanged) return;
       delta ??= { input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0, local_metrics: localEvidence(0, true, true, true), token_quality: 'recorded' };
       delta.pricing_requests = snapshot.pricing_requests;
@@ -369,7 +329,7 @@ export async function parseClaudeIncremental(
     const projectsDir = allProjectsDirs.find((d) => filePath.startsWith(d + sep));
     const relative = projectsDir ? projectRelativePath(filePath, projectsDir) : null;
     const project =
-      sameInode && prev.project
+      startOffset > 0 && prev?.project
         ? prev.project
         : await resolveClaudeProject(filePath, relative);
     const collector = claudeCollectorForFile(filePath);
@@ -410,9 +370,9 @@ export async function parseClaudeIncremental(
       };
       if (dedup) {
         const first = keyedRows.get(dedup);
-        retainClaudeIdentity(first?.totals.pricing_requests?.[0], pending.totals.pricing_requests?.[0]);
         keyedRows.set(dedup, {
           ...pending,
+          totals: claudeSnapshot(totals, first?.totals),
           hourStart: first?.hourStart ?? pending.hourStart,
         });
       } else {

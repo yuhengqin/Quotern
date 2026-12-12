@@ -488,12 +488,12 @@ export async function parseCodexIncremental(
           }
         } catch { /* malformed row */ }
       }
-      serviceTier ??= 'unknown';
       if (needPrefixHash && prefixSeen === prev!.tokenCountSeen) {
         countedHash = prefixHash;
         hasValidCountedHash = true;
       }
     }
+    serviceTier ??= 'unknown';
     let sessionUuid: string | null = startOffset > 0 ? prev?.meta?.sessionId ?? meta.sessionId : meta.sessionId;
     // The file index can contain a later session. Attribute only metadata already read at this offset.
     let sessionRef = startOffset > 0 && prev?.meta?.sessionId ? usageSessionReference('codex', prev.meta.sessionId) : undefined;

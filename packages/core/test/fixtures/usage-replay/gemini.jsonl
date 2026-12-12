@@ -1,0 +1,4 @@
+{"directories":["/work/replay-project"]}
+{"type":"gemini","timestamp":"2026-06-09T10:01:00Z","model":"model-a","tokens":{"input":3,"output":1,"cached":1,"thoughts":0,"tool":0,"total":5}}
+{"type":"gemini","timestamp":"2026-06-09T10:01:00Z","model":"model-a","tokens":{"input":3,"output":1,"cached":1,"thoughts":0,"tool":0,"total":5}}
+{"type":"gemini","timestamp":"2026-06-09T10:02:00Z","model":"model-a","tokens":{"input":8,"output":3,"cached":2,"thoughts":1,"tool":1,"total":15}}

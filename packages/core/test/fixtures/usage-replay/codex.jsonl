@@ -1,0 +1,6 @@
+{"type":"session_meta","timestamp":"2026-06-09T10:00:00Z","payload":{"id":"synthetic-session","cwd":"/work/replay-project","creator_account_id":"synthetic-account"}}
+{"type":"turn_context","timestamp":"2026-06-09T10:00:01Z","payload":{"model":"model-a"}}
+{"type":"event_msg","timestamp":"2026-06-09T10:00:02Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":120,"cached_input_tokens":10,"output_tokens":0,"total_tokens":120}}}}
+{"type":"token_usage_record","timestamp":"2026-06-09T10:00:03Z","payload":{"response_id":"synthetic-compact","model":"model-b","usage":{"input_tokens":330,"output_tokens":0,"total_tokens":330}}}
+{"type":"compacted","timestamp":"2026-06-09T10:00:04Z","payload":{"compaction_response_id":"synthetic-compact"}}
+{"type":"event_msg","timestamp":"2026-06-09T10:00:05Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":175,"cached_input_tokens":10,"output_tokens":5,"total_tokens":180},"last_token_usage":{"input_tokens":55,"cached_input_tokens":0,"output_tokens":5,"total_tokens":60}}}}

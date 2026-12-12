@@ -11,7 +11,7 @@ import { loadUsageSnapshot } from './queue/index.js';
 import {
   computeRowCost, explainRowCost, withPersistedPricing, roundCostUsd, type RowCostExplanation,
 } from './pricing/index.js';
-import { addLocalDays, localDateAndHour } from './timezone.js';
+import { addLocalDays } from './timezone.js';
 import { explainUsage, type UsageInsights } from './usage-insights.js';
 
 export const USAGE_REPORT_PERIODS = ['summary', 'overview', 'daily', 'weekly', 'monthly', 'models', 'projects'] as const;
@@ -133,13 +133,12 @@ export function usageReportTotals(rows: readonly QueueBucket[]): UsageReportTota
 function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, context: UsageReportContext, includeInsights: boolean): UsageReport {
   const period = query.period ?? 'summary';
   if (!(USAGE_REPORT_PERIODS as readonly string[]).includes(period)) throw new Error('无效的报表类型');
-  const { selected, scope, now } = selectUsageBuckets(rows, query, context);
+  const { selected, scope, now, hourOf } = selectUsageBuckets(rows, query, context);
   const { fromDate, toDate, coverage, filters } = scope;
   const summary = usageReportTotals(selected);
   const groupRows = (dimension: Exclude<UsageReportPeriod, 'overview'>): UsageReportRow[] => {
     const groups = new Map<string, { identity: Omit<UsageReportRow, keyof UsageReportTotals>; rows: QueueBucket[] }>();
     for (const row of selected) {
-      const date = localDateAndHour(row.hour_start).date;
       let key = 'summary';
       let identity: Omit<UsageReportRow, keyof UsageReportTotals> = { key, label: '合计' };
       if (dimension === 'models') {
@@ -149,6 +148,7 @@ function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, cont
         key = normalizeProjectName(row.project || 'unknown');
         identity = { key, label: key, project: key };
       } else if (dimension !== 'summary') {
+        const date = hourOf(row.hour_start).date;
         key = dimension === 'daily' ? date : dimension === 'monthly' ? date.slice(0, 7)
           : addLocalDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
         const start = dimension === 'monthly' ? `${key}-01` : key;

@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { gunzipSync } from 'node:zlib';
 import { hostNodeTriple } from './prepare-tauri-node.mjs';
 import { prepareQuotaCliFixture } from './tauri-quota-fixture.mjs';
 
@@ -113,6 +114,20 @@ try {
   assert.deepEqual(health,{status:200,body:{ok:true}});
   assert.equal(summary.status,200);
   assert.equal(summary.body.success,true);
+  const datasetPath = '/functions/tud-usage-dataset?query=' + encodeURIComponent(JSON.stringify({
+    dailyDays: 365, breakdownDays: 7, hourlyDays: 7,
+  }));
+  const dataset = async () => {
+    const reply = await send('tud:api-request', datasetPath, null, 'gzip');
+    assert.equal(reply.status, 200);
+    assert.equal(reply.encoding, 'gzip', 'the WebView can opt into compact usage replies');
+    return JSON.parse(gunzipSync(Buffer.from(reply.body, 'base64')).toString('utf8')).data;
+  };
+  // The startup collector can already have populated Cursor by now.
+  assert.equal((await dataset()).summary.bySource.find(row => row.source === 'codex')?.tokens, 20);
+  const invalid = await send('tud:api-request', '/functions/tud-usage-dataset?query=invalid', null, 'gzip');
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.message, 'INVALID_DATASET_QUERY');
   const activity = await send('tud:api-request', '/functions/tud-session-activity?days=7&sources=codex');
   assert.equal(activity.status, 200);
   assert.deepEqual([activity.body.data.totalTokens, activity.body.data.otherTokens], [20, 20], 'partial history must survive the session worker');
@@ -129,6 +144,11 @@ try {
     assert.equal(bySource.find(row => row.source === 'codex')?.tokens, 20, 'partial history must match session activity');
   };
   await checkUsage();
+  const updated = await dataset();
+  const plain = await send('tud:api-request', datasetPath);
+  assert.equal(updated.summary.totalTokens, 2520, 'compressed focus refresh sees the completed sync');
+  assert.deepEqual(updated.dailyRows, plain.body.data.dailyRows);
+  assert.deepEqual(updated.projectRows, plain.body.data.projectRows);
   assert.equal(quota.providers.find(provider => provider.id === 'cursor')?.access?.method, 'local-session');
   assert.equal(JSON.parse(await readFile(join(data,'tud.pid'),'utf8')).pid,child.pid);
   const ownerBeforeWake = await readFile(join(data, 'tud.pid'), 'utf8');

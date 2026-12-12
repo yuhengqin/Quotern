@@ -1,11 +1,62 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalApiApp } from '../src/server/local-api.js';
 import { BucketStore } from '../src/server/state.js';
+import { applyRemotePricingOverlay, resetPricingRuntime } from '../src/pricing/index.js';
+import { encodeUsageBatch, NEXT_CURSORS, PENDING_BATCH } from '../src/queue/storage.js';
+import { syncSessionSource } from '../src/session-collector.js';
 import type { TudConfig } from '../src/types.js';
+
+test('focus reuses unchanged achievement days but rechecks sessions, pricing and committed or pending queue changes', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'quotern-awards-focus-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  t.after(resetPricingRuntime);
+  const queue = join(dataDir, 'queue');
+  const path = join(queue, '2024-01.jsonl');
+  await mkdir(queue);
+  const row = { hour_start: '2024-01-02T00:00:00Z', source: 'claude', model: 'awards-fixture', project: 'P',
+    input_tokens: 1_000_000, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+    reasoning_output_tokens: 0, total_tokens: 1_000_000, conversation_count: 1 };
+  await writeFile(path, JSON.stringify(row) + '\n');
+  const app = createLocalApiApp({ dataDir, bucketStore: new BucketStore(), getConfig: () => ({ statsSince: '2026-01-01' } as TudConfig) });
+  const read = async () => {
+    const response = await app.request('/functions/tud-achievements');
+    assert.equal(response.status, 200);
+    return (await response.json()).data.summary;
+  };
+  const { default: io } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const spy = t.mock.method(io, 'createReadStream');
+  syncBuiltinESMExports();
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+  const reads = () => spy.mock.calls.filter(call => call.arguments[0] === path).length;
+  applyRemotePricingOverlay({ exact: { 'awards-fixture': { input: 1 } } });
+  assert.equal((await read()).totalCostUsd, 1);
+  assert.equal((await read()).totalTokens, 1_000_000);
+  assert.equal(reads(), 1, 'a focus refresh must not parse an unchanged queue twice');
+  const log = join(dataDir, 'session.jsonl');
+  await writeFile(log, JSON.stringify({ type: 'assistant', sessionId: 'fixture', timestamp: row.hour_start,
+    message: { id: 'm', model: row.model, usage: { input_tokens: 1 } } }) + '\n');
+  await syncSessionSource(dataDir, 'claude', { complete: true, inputs: [{ path: log, kind: 'jsonl', sessionId: 'fixture' }] });
+  assert.equal((await read()).sessionCount, 1);
+  assert.equal(reads(), 1);
+  applyRemotePricingOverlay({ exact: { 'awards-fixture': { input: 3 } } });
+  assert.equal((await read()).totalCostUsd, 3);
+  await appendFile(path, JSON.stringify({ ...row, input_tokens: 40, total_tokens: 40 }) + '\n');
+  assert.equal((await read()).totalTokens, 40);
+  await writeFile(join(queue, '2024-02.jsonl'), JSON.stringify({ ...row, hour_start: '2024-02-01T00:00:00Z' }) + '\n');
+  assert.equal((await read()).totalTokens, 1_000_040);
+  const cursors = '{"claude":{"files":{}}}';
+  await writeFile(join(dataDir, NEXT_CURSORS), cursors);
+  await writeFile(join(dataDir, PENDING_BATCH), encodeUsageBatch([row], cursors));
+  assert.equal((await read()).totalTokens, 2_000_000);
+  assert.equal((await read()).totalTokens, 2_000_000, 'recovered absolute usage remains idempotent');
+  await rm(join(queue, '2024-02.jsonl'));
+  assert.equal((await read()).totalTokens, 1_000_000);
+});
 
 test('shared achievement API reads complete disk history independently of current dashboard floor and validates local mutations', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'quotern-awards-api-'));

@@ -2,12 +2,12 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { isIP } from 'node:net';
 import { AchievementError, AchievementStore, validateAchievementOperation } from '../achievements/store.js';
-import { readAchievementFacts } from '../achievements/facts.js';
+import { createAchievementFactsReader } from '../achievements/facts.js';
 
 export const ACHIEVEMENTS_ROUTE = '/functions/tud-achievements';
 export function registerAchievementsApi(parent: Hono, dataDir: string): void {
   const app = new Hono();
-  const store = new AchievementStore(dataDir, () => readAchievementFacts(dataDir));
+  const store = new AchievementStore(dataDir, createAchievementFactsReader(dataDir));
   app.onError((error, c) => {
     const status = error instanceof AchievementError ? error.status : 500;
     return c.json({ success: false, message: error instanceof AchievementError ? error.message : '成就收藏暂时不可用，请重试', data: null }, status === 403 ? 403 : status === 413 ? 413 : status === 500 ? 500 : 400);

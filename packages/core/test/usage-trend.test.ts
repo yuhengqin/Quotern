@@ -12,6 +12,41 @@ const trend = (...args: any[]): any => {
 };
 afterEach(() => core.resetPricingRuntime());
 
+test('indexed snapshots keep query order, live prices, invalid coverage and rolling boundaries', () => {
+  const rows = [
+    bucket({ hour_start: '2026-10-18T00:00:00+08:00' }),
+    bucket({ hour_start: '2026-10-17T15:30:00Z', model: 'trend-b' }),
+    bucket({ hour_start: '2026-10-18T00:30:00+08:00', source: 'codex', project: 'Q' }),
+    bucket({ hour_start: '2026-10-17T15:00:00Z' }),
+    bucket({ hour_start: '2026-09-02T00:00:00Z', input_tokens: -1 }),
+  ];
+  const snapshot = Object.freeze([...rows]);
+  const runtime = { ...context, snapshot: 'runtime' as const };
+  const range = { fromTime: '2026-10-17T15:30:00Z', toTime: '2026-10-17T16:30:00Z' };
+  core.applyRemotePricingOverlay({ exact: { 'trend-a': { input: 1 }, 'trend-b': { input: 10 } } });
+  for (const query of [range, { days: 2 }, { days: 1, sources: ['codex'] },
+    { days: 2, model: 'trend-b', project: 'P' }, { days: 7, project: 'Q' }]) {
+    const options = { period: 'overview' as const, ...query };
+    const report = core.buildUsageReport(snapshot, options, runtime);
+    assert.deepEqual(report, core.buildUsageReport(rows, options, runtime));
+    assert.equal(report.coverage.invalidRows, 1);
+    const chart = { granularity: 'hourly' as const, ...query };
+    assert.deepEqual(core.aggregateUsageTrend(snapshot, chart, runtime), core.aggregateUsageTrend(rows, chart, runtime));
+  }
+  const first = core.buildUsageReport(snapshot, range, runtime);
+  assert.equal(first.summary.costUsd, 11);
+  first.summary.costExplanation.entries.length = 0;
+  core.applyRemotePricingOverlay({ exact: { 'trend-a': { input: 2 }, 'trend-b': { input: 7 } } });
+  const updated = core.buildUsageReport(snapshot, range, runtime);
+  assert.equal(updated.summary.costUsd, 9);
+  assert.equal(updated.summary.costExplanation.entries.length, 2);
+  const later = { ...runtime, now: new Date('2026-10-19T00:00:00Z') };
+  assert.equal(core.buildUsageReport(snapshot, { days: 1 }, later).summary.tokens, 0);
+  assert.equal(core.buildUsageReport(snapshot, { days: 2 }, { ...runtime, collectSince: '2026-10-18T00:00:00+08:00' }).summary.tokens, 2_000_000);
+  rows[0]!.input_tokens = -1;
+  assert.equal(core.buildUsageReport(rows, range, runtime).coverage.invalidRows, 2, 'mutable input must be validated again');
+});
+
 test('report and trend exclude the same invalid buckets when projecting costs and models', () => {
   const rows = [bucket(), bucket({ model: 'invalid-count', conversation_count: -1 })];
   const query = { fromDate: '2026-10-18', toDate: '2026-10-18' };

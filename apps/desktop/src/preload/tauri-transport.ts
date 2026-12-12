@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { DesktopTransport } from './index';
 import { BACKUP_ROUTE, BACKUP_TRANSFER, backupChunk } from '../shared/backup-transfer';
+import { decodeUsageReply, isUsageTransfer, type UsageReply } from '../shared/usage-transfer';
 
 type Listener = (...args: any[]) => void;
 type DesktopEvent = { channel: string; args: unknown[] };
@@ -48,6 +49,10 @@ export function createTauriTransport(): { transport: DesktopTransport; ready: Pr
 
   const transport: DesktopTransport = {
     invoke: (channel, ...args) => {
+      if (channel === 'tud:api-request' && typeof args[0] === 'string' &&
+          typeof DecompressionStream === 'function' && isUsageTransfer(args[0], args[1]?.method)) {
+        return requestNative<UsageReply>(channel, [args[0], args[1], 'gzip']).then(decodeUsageReply);
+      }
       if (channel === 'tud:api-request' && typeof args[0] === 'string' &&
           args[0].split('?')[0] === BACKUP_ROUTE && typeof args[1]?.method === 'string' &&
           args[1].method.toUpperCase() === 'POST' && typeof args[1].body === 'string') {

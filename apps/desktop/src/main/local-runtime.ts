@@ -45,6 +45,7 @@ import { getQuotaRuntimeState, getQuotaBackupDirectory } from './runtime-quota';
 import { createRecoverableSync } from './sync-recovery';
 import { runSessionAnalysisRequest, stopSessionAnalysisWorker } from './session-analysis-host';
 import { isSessionAnalysisRequest } from './session-analysis-protocol';
+import type { UsageReply } from '../shared/usage-transfer';
 import {
   invalidateSyncWorkerCursors,
   runSyncViaWorker,
@@ -719,7 +720,8 @@ export function getLocalRuntimeRole(): 'owner' | null {
 export async function localApiRequest(
   path: string,
   init?: { method?: string; body?: string; headers?: Record<string, string> },
-): Promise<{ status: number; body: unknown }> {
+  encode?: (json: string) => Promise<UsageReply | undefined>,
+): Promise<UsageReply> {
   const generation = runtimeRequestGeneration;
   if (runtimeStopping || quitting) {
     return { status: 503, body: { success: false, message: 'LOCAL_RUNTIME_NOT_READY', data: null } };
@@ -765,18 +767,20 @@ export async function localApiRequest(
 
   if (isSessionAnalysisRequest(url, method)) {
     const current = runtime;
+    let result;
     try {
-      const result = await runSessionAnalysisRequest(url, init, {
+      result = await runSessionAnalysisRequest(url, init, {
         dataDir: current.dir, config: current.config,
         bucketRevision: current.bucketStore.getRevision(), rows: current.bucketStore.getRows(),
         collectSince: current.bucketStore.reportSince(resolveLocalCollectSince(current.config)),
         pricingFingerprint: getPricingFingerprint(), pricing: getPricingSnapshot(), quotaState: getQuotaRuntimeState(),
       });
-      return result;
     } catch (error) {
       console.warn('[tud-desktop] session analysis request failed:', error instanceof Error ? error.message : String(error));
       return { status: 500, body: { success: false, message: 'SESSION_ANALYSIS_UNAVAILABLE', data: null } };
     }
+    if (encode && result.status === 200) return await encode(JSON.stringify(result.body)) ?? result;
+    return result;
   }
 
   const headers = new Headers(init?.headers);
@@ -793,6 +797,12 @@ export async function localApiRequest(
   let body: unknown = null;
   const text = await response.text();
   if (text) {
+    // Pass Hono's JSON directly to the negotiated transport. No second object
+    // graph or JSON serialization is needed for a multi-megabyte dataset.
+    if (encode && response.status === 200 && response.headers.get('content-type')?.startsWith('application/json')) {
+      const encoded = await encode(text);
+      if (encoded) return encoded;
+    }
     try {
       body = JSON.parse(text) as unknown;
     } catch {

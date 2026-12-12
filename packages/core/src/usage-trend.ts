@@ -35,7 +35,7 @@ const finish = (v: UsageTrendValue) => { v.knownCostUsd = roundCostUsd(v.knownCo
 export function aggregateUsageTrend(rows: readonly QueueBucket[], query: UsageReportQuery & { granularity?: TrendGranularity }, context: UsageReportContext): UsageTrend {
   const granularity = query.granularity ?? 'daily';
   if (!['hourly', 'daily', 'weekly', 'monthly'].includes(granularity)) throw new Error('INVALID_GRANULARITY');
-  const { selected, scope, now } = selectUsageBuckets(rows, query, context);
+  const { selected, scope, now, hourOf } = selectUsageBuckets(rows, query, context);
   const { fromDate, toDate } = scope.coverage;
   // A bounded chart payload even when the CLI report allows a much wider range.
   if ((Date.parse(`${toDate}T00:00Z`) - Date.parse(`${fromDate}T00:00Z`)) / 86400000 > 366) throw new Error('TREND_RANGE_TOO_LARGE');
@@ -56,7 +56,7 @@ export function aggregateUsageTrend(rows: readonly QueueBucket[], query: UsageRe
   }
   const modelTotals = new Map<string, number>();
   for (const row of selected) {
-    const { date, hour } = localDateAndHour(row.hour_start);
+    const { date, hour } = hourOf(row.hour_start);
     const point = points.get(keyFor(date, hour, granularity));
     if (!point) continue;
     const model = point.models[row.model] ??= empty();

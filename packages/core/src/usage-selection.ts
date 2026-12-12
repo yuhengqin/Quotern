@@ -1,6 +1,6 @@
 import { normalizeProjectName } from './project-label.js';
 import { normalizeSyncSource } from './sync/sources.js';
-import { DEFAULT_STATS_TIMEZONE, isCalendarDate, localDateAndHour, localDateDaysAgo, localDateNow } from './timezone.js';
+import { DEFAULT_STATS_TIMEZONE, isCalendarDate, localDateAndHour, localDateDaysAgo, localDateNow, type LocalDateHour } from './timezone.js';
 import type { QueueBucket } from './types.js';
 import { inTimeBounds, validTimeBounds, type UsageBounds } from './usage-window.js';
 
@@ -44,6 +44,34 @@ function validBucket(row: QueueBucket): boolean {
       .every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0);
 }
 
+// BucketStore publishes a new frozen array on every change. Keep only the
+// selection metadata here: prices, filters and moving windows are live inputs.
+interface UsageIndex {
+  days: Map<string, number[]>;
+  hours: Map<string, LocalDateHour>;
+  invalidRows: number;
+}
+const indexes = new WeakMap<readonly QueueBucket[], UsageIndex>();
+
+function usageIndex(rows: readonly QueueBucket[]): UsageIndex {
+  const cached = indexes.get(rows);
+  if (cached) return cached;
+  const index: UsageIndex = { days: new Map(), hours: new Map(), invalidRows: 0 };
+  rows.forEach((row, position) => {
+    if (!validBucket(row)) { index.invalidRows++; return; }
+    let local = index.hours.get(row.hour_start);
+    if (!local) {
+      local = localDateAndHour(row.hour_start);
+      index.hours.set(row.hour_start, local);
+    }
+    const day = index.days.get(local.date);
+    if (day) day.push(position);
+    else index.days.set(local.date, [position]);
+  });
+  indexes.set(rows, index);
+  return index;
+}
+
 /** Select once for every projection so coverage and the visible totals agree. */
 export function selectUsageBuckets(rows: readonly QueueBucket[], query: UsageSelectionQuery, context: UsageReportContext) {
   const now = context.now ?? new Date();
@@ -70,15 +98,30 @@ export function selectUsageBuckets(rows: readonly QueueBucket[], query: UsageSel
   if (query.model !== undefined && !model || query.project !== undefined && !query.project.trim()) throw new Error('模型和项目筛选不能为空');
   const floorDate = localDateAndHour(context.collectSince).date;
   const effectiveFrom = floorDate > fromDate ? floorDate : fromDate;
-  let invalidRows = 0;
-  const selected = rows.filter((row) => {
-    if (!validBucket(row)) { invalidRows++; return false; }
-    const date = localDateAndHour(row.hour_start).date;
-    return date >= effectiveFrom && date <= toDate && inTimeBounds(row.hour_start, query)
-      && (!selectedSources.length || selectedSources.includes(row.source))
-      && (!model || row.model === model)
-      && (!project || normalizeProjectName(row.project || 'unknown') === project);
-  });
+  const index = context.snapshot === 'runtime' && Object.isFrozen(rows) ? usageIndex(rows) : undefined;
+  const hourOf = (stamp: string) => index?.hours.get(stamp) ?? localDateAndHour(stamp);
+  const matches = (row: QueueBucket) => (!timeRange || inTimeBounds(row.hour_start, query))
+    && (!selectedSources.length || selectedSources.includes(row.source))
+    && (!model || row.model === model)
+    && (!project || normalizeProjectName(row.project || 'unknown') === project);
+  let invalidRows = index?.invalidRows ?? 0;
+  let selected: QueueBucket[];
+  if (index) {
+    const positions: number[] = [];
+    for (const [date, day] of index.days) {
+      if (date >= effectiveFrom && date <= toDate) for (const position of day) positions.push(position);
+    }
+    // Imports and replacements can interleave days. Preserve the original
+    // ordering for cost sums, evidence and ties in the report.
+    positions.sort((a, b) => a - b);
+    selected = positions.map(position => rows[position]).filter(matches);
+  } else {
+    selected = rows.filter(row => {
+      if (!validBucket(row)) { invalidRows++; return false; }
+      const date = hourOf(row.hour_start).date;
+      return date >= effectiveFrom && date <= toDate && matches(row);
+    });
+  }
   const scope: UsageScope = {
     timeZone: DEFAULT_STATS_TIMEZONE, fromDate, toDate,
     ...(timeRange ? { fromTime: query.fromTime, toTime: query.toTime } : {}),
@@ -89,5 +132,5 @@ export function selectUsageBuckets(rows: readonly QueueBucket[], query: UsageSel
       snapshot: context.snapshot ?? 'runtime', lastSyncAt: context.lastSyncAt ?? null, readAt: now.toISOString(), invalidRows,
     },
   };
-  return { selected, scope, now };
+  return { selected, scope, now, hourOf };
 }

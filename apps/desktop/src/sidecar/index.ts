@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { isAbsolute } from 'node:path';
 import type { DesktopService } from './service';
+import { MAX_FRAME } from './protocol';
 
 // stdout is the private protocol stream. Core and its workers can log freely to stderr.
 const output = process.stdout.write.bind(process.stdout);
@@ -13,7 +14,6 @@ if (!profile || !isAbsolute(profile)) throw new Error('Desktop profile must be a
 if (process.env.QUOTERN_DEV_ISOLATED === '1' && ![process.env.QUOTERN_DATA_DIR, process.env.QUOTERN_CONFIG_HOME].every(value => value && isAbsolute(value))) {
   throw new Error('Missing isolated desktop data directories');
 }
-const MAX_FRAME = 64 * 1024 * 1024;
 let closing = false;
 let writes = Promise.resolve();
 function publish(message: object): Promise<void> {

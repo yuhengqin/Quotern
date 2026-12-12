@@ -87,6 +87,10 @@ async function measure(endpoint) {
       try {
         const response = await request(...args);
         call.status = response.status;
+        if (call.route.endsWith('tud-usage-dataset') && response.status === 200) {
+          const data = response.body.data;
+          call.dataset = { tokens: data.summary.totalTokens, days: data.dailyRows.length, projects: data.projectRows.length };
+        }
         return response;
       } finally { call.time = now(); }
     };
@@ -142,6 +146,7 @@ async function measure(endpoint) {
     result.focusDispatchMs = refresh.started - focused;
     result.focusRequestMs = refresh.time - refresh.started;
     result.focusMs = refresh.time - focused;
+    result.focusDataset = refresh.dataset;
     // Keep the polling interval quiet: the probe must not drive idle rendering.
     running = false;
     result.activeFrameGapMs = Math.max(...delays);
@@ -297,6 +302,7 @@ try {
   assert.notEqual(owner.pid, child.pid);
   assert.equal(result?.sessions, sessions);
   assert.equal(result?.totalTokens, 3000000);
+  assert.deepEqual(result.focusDataset, { tokens: result.totalTokens, days: 100, projects: 300 });
   assert.equal(result.recheckedTokens, result.totalTokens);
   assert.equal(result.syncOk, true);
   assert.equal(result.restoredTokens, result.totalTokens);

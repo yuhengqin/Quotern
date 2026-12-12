@@ -3,7 +3,45 @@ import { test } from 'node:test';
 import { createLocalApiApp } from '../src/server/local-api.js';
 import { BucketStore } from '../src/server/state.js';
 import { localDateNow, addLocalDays } from '../src/timezone.js';
-import type { TudConfig } from '../src/types.js';
+import type { QueueBucket, TudConfig } from '../src/types.js';
+
+test('trend and both overview periods share a single history lookup per bucket snapshot', async () => {
+  const today = localDateNow();
+  const date = (delta: number) => addLocalDays(today, delta);
+  const row = (day: number, tokens: number): QueueBucket => ({
+    hour_start: `${date(day)}T12:00:00+08:00`, source: 'codex', model: 'gpt-5', project: 'P',
+    input_tokens: tokens, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0,
+    reasoning_output_tokens: 0, total_tokens: tokens, conversation_count: 1,
+  });
+  const store = new BucketStore();
+  let oldReads = 0;
+  const historical = row(-80, 7);
+  store.apply([{ ...historical, get input_tokens() { oldReads++; return historical.input_tokens; } },
+    row(-2, 10), row(-4, 5), row(-1, 20)]);
+  const config = { localCollectSince: date(-100), lastSyncAt: null } as TudConfig;
+  const app = createLocalApiApp({ dataDir: 'unused-report-test', getConfig: () => config, bucketStore: store });
+  const read = async (query: string) => {
+    const response = await app.request('/functions/tud-usage-' + query);
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+  const range = `fromDate=${date(-2)}&toDate=${date(-1)}`;
+  const overview = () => read(`report?period=overview&${range}`);
+  const trend = () => read(`trend?granularity=daily&${range}`);
+  const [chart, report] = await Promise.all([trend(), overview()]);
+  assert.deepEqual(chart.points.map((point: { tokens: number }) => point.tokens), [10, 20]);
+  assert.equal(report.summary.tokens, 30);
+  assert.ok(report.insights.comparison);
+  assert.equal(oldReads, 1, 'unrelated history must only be validated once across all three selections');
+  config.lastSyncAt = '2026-01-01T01:00:00Z';
+  assert.equal((await overview()).coverage.lastSyncAt, config.lastSyncAt);
+  await trend();
+  assert.equal(oldReads, 1, 'focus refresh must not revisit out-of-range history');
+  store.apply([row(-1, 40)]);
+  assert.equal((await overview()).summary.tokens, 50);
+  assert.equal((await trend()).points[1].tokens, 40);
+  assert.equal(oldReads, 2, 'a replacement invalidates the shared snapshot once');
+});
 
 test('usage and cost reports remain available after removing platform billing endpoints', async () => {
   const today = localDateNow();

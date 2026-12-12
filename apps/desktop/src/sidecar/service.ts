@@ -23,6 +23,8 @@ import { allowsLocalApiRequest } from './local-api-access';
 import { BACKUP_ROUTE, BACKUP_TRANSFER } from '../shared/backup-transfer';
 import { createBackupTransfer } from './backup-transfer';
 import { prepareQuotaShortcut } from '../shared/quota-desktop';
+import { isUsageTransfer } from '../shared/usage-transfer';
+import { encodeUsageJson } from './protocol';
 
 export interface DesktopService {
   request(window: string, channel: string, args: unknown[]): Promise<unknown>;
@@ -145,7 +147,8 @@ export async function createDesktopService(profile: string, emit: (channel: stri
           if (url.pathname === BACKUP_ROUTE && method === 'POST') {
             return runBackup(() => localApiRequest(url.pathname + url.search, init));
           }
-          return localApiRequest(url.pathname + url.search, init);
+          const encode = args[2] === 'gzip' && isUsageTransfer(url.pathname, method) ? encodeUsageJson : undefined;
+          return localApiRequest(url.pathname + url.search, init, encode);
         }
         default: throw Error('Unsupported desktop operation: ' + channel);
       }

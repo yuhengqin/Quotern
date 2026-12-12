@@ -23,7 +23,10 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
     getPricingSnapshot: () => ({ builtin: { exact: {} }, overlay: null }), getPricingFingerprint: () => 'fixture',
     BucketStore: class { reload = noOp; refresh = noOp; getRows = () => []; getRevision = () => 1; reportSince = (since: string) => since; },
     createAggregateCache: async () => ({ rebuildFromRows: noOp }),
-    createApplyAfterSync: () => noOp, createLocalApiApp: () => ({ request: async (url: string) => { mainRequests.push(url); return Response.json({ success: true, data: 'main' }); } }),
+    createApplyAfterSync: () => noOp, createLocalApiApp: () => ({ request: async (url: string) => {
+      mainRequests.push(url);
+      return new Response('{ "success": true, "data": "main" }', { headers: { 'Content-Type': 'application/json' } });
+    } }),
     watchRuntimeSignals: (deps: { runSyncOverride: unknown }) => {
       watcherCount++; return { runSync: deps.runSyncOverride, stop: () => { watcherCount--; } };
     },
@@ -55,7 +58,11 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
     if (id === './sync-recovery') return require('./sync-recovery.js');
     return require(id);
   }, module, module.exports, { log() {}, warn() {}, error() {} });
-  const runtime = module.exports as { startLocalRuntime(): Promise<unknown>; stopLocalRuntime(): Promise<void>; localApiRequest(path: string, init?: { method?: string }): Promise<{ status: number; body: unknown }> };
+  const runtime = module.exports as {
+    startLocalRuntime(): Promise<unknown>;
+    stopLocalRuntime(): Promise<void>;
+    localApiRequest(path: string, init?: { method?: string }, encode?: (json: string) => Promise<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown }>;
+  };
   t.after(async () => { failStop = false; await runtime.stopLocalRuntime(); });
   await assert.rejects(runtime.startLocalRuntime(), /startup failed/);
   assert.equal((await runtime.localApiRequest('/health')).status, 503);
@@ -74,6 +81,11 @@ test('a failed worker stop cannot masquerade as an active runtime during update 
   assert.equal((await runtime.localApiRequest('/functions/tud-session-list')).status, 500);
   assert.equal(mainRequests.length, 2, 'analysis failure must not fall back to heavy main-thread work');
   failAnalysis = false;
+  const capture = async (json: string) => ({ status: 200, body: json });
+  const dataset = await runtime.localApiRequest('/functions/tud-usage-dataset', undefined, capture);
+  assert.equal(dataset.body, '{ "success": true, "data": "main" }', 'the transport receives the original JSON without a decode/encode cycle');
+  const activity = await runtime.localApiRequest('/functions/tud-session-activity', undefined, capture);
+  assert.equal(activity.body, JSON.stringify({ success: true, data: 'analysis' }));
   failStop = true;
   const stopping = runtime.stopLocalRuntime();
   const stopped = stopping.catch(error => error);

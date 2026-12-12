@@ -1,29 +1,49 @@
+import { join } from 'node:path';
 import type { QueueBucket } from '../types.js';
 import type { SessionMessage } from '../session-metrics.js';
 import { DEFAULT_STATS_TIMEZONE, localDateAndHour, localDateNow } from '../timezone.js';
 import { bucketKey } from '../queue/keys.js';
-import { loadBucketsForRange } from '../queue/index.js';
-import { computeRowCost, computeTokens } from '../pricing/index.js';
+import { listQueueMonths, loadBucketsForRange } from '../queue/index.js';
+import { cursorStamp, PENDING_BATCH } from '../queue/storage.js';
+import { queueDir } from '../paths.js';
+import { computeRowCost, computeTokens, getPricingFingerprint } from '../pricing/index.js';
 import { readSessionHistory } from '../session-collector.js';
 import type { AchievementDay, AchievementFacts, AchievementProject, AchievementSession } from './types.js';
 
 /** Queue rows are replacements, not deltas. This also supports hand-provided histories. */
 export function buildAchievementFacts(rows: readonly QueueBucket[], messages: readonly SessionMessage[], missingSessionSources: readonly string[] = [], now = new Date()): AchievementFacts {
-  const observedAt = now.toISOString(), timeZone = DEFAULT_STATS_TIMEZONE;
-  const today = localDateNow(timeZone, now);
   const latest = new Map(rows.map(row => [bucketKey(row), row]));
+  return achievementSessions(achievementUsage(latest.values(), now).days, messages, missingSessionSources, now);
+}
+
+function achievementUsage(rows: Iterable<QueueBucket>, now: Date) {
   const days = new Map<string, AchievementDay>();
-  for (const row of latest.values()) {
+  const sources = new Set<string>();
+  let nextBucketAt = Infinity;
+  for (const row of rows) {
+    const tokens = computeTokens(row);
+    if (tokens > 0) sources.add(row.source);
     const stamp = Date.parse(row.hour_start);
-    if (!Number.isFinite(stamp) || stamp > now.getTime()) continue;
-    const tokens = computeTokens(row), costUsd = computeRowCost(row);
+    if (!Number.isFinite(stamp)) continue;
+    if (stamp > now.getTime()) { nextBucketAt = Math.min(nextBucketAt, stamp); continue; }
+    const costUsd = computeRowCost(row);
     if (!Number.isFinite(tokens) || !Number.isFinite(costUsd) || (!tokens && !costUsd)) continue;
-    const date = localDateAndHour(row.hour_start, timeZone).date;
+    const date = localDateAndHour(row.hour_start).date;
     const day = days.get(date) ?? { date, tokens: 0, costUsd: 0, sources: Object.create(null) as Record<string, number> };
     day.tokens += tokens; day.costUsd += costUsd;
     day.sources[row.source] = (day.sources[row.source] ?? 0) + tokens;
     days.set(date, day);
   }
+  const dayRows = [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map(day => ({
+    ...day, tokens: Math.max(0, day.tokens), costUsd: Math.max(0, day.costUsd),
+    sources: Object.fromEntries(Object.entries(day.sources).filter(([, tokens]) => tokens > 0)),
+  })).filter(day => day.tokens > 0 || day.costUsd > 0);
+  return { days: dayRows, sources: [...sources], asOf: now.getTime(), nextBucketAt };
+}
+
+function achievementSessions(dayRows: AchievementDay[], messages: readonly SessionMessage[], missingSessionSources: readonly string[], now: Date): AchievementFacts {
+  const observedAt = now.toISOString(), timeZone = DEFAULT_STATS_TIMEZONE;
+  const today = localDateNow(timeZone, now);
   const unique = new Map<string, SessionMessage>();
   for (const message of messages) {
     const stamp = Date.parse(message.timestamp);
@@ -63,20 +83,36 @@ export function buildAchievementFacts(rows: readonly QueueBucket[], messages: re
       projects.set(id, project);
     }
   }
-  const dayRows = [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map(day => ({
-    ...day, tokens: Math.max(0, day.tokens), costUsd: Math.max(0, day.costUsd),
-    sources: Object.fromEntries(Object.entries(day.sources).filter(([, tokens]) => tokens > 0)),
-  })).filter(day => day.tokens > 0 || day.costUsd > 0);
   const sessionRows = [...sessions.values()].sort((a, b) => a.firstAt.localeCompare(b.firstAt) || a.source.localeCompare(b.source) || a.id.localeCompare(b.id));
   const projectRows: AchievementProject[] = [...projects].map(([id, project]) => ({ id, label: project.label, kind: project.kind, aliases: [...project.aliases].sort(), dates: [...project.dates].sort() })).sort((a, b) => a.id.localeCompare(b.id));
   const starts = [dayRows[0]?.date, sessionRows[0] ? localDateAndHour(sessionRows[0].firstAt, timeZone).date : undefined].filter((date): date is string => Boolean(date)).sort();
   return { observedAt, today, timeZone, coverageFromDate: starts[0] ?? null, days: dayRows, sessions: sessionRows, projects: projectRows, missingSessionSources: [...new Set(missingSessionSources)].sort() };
 }
 
-/** Intentionally independent of dashboard collect/display floors. No source logs are opened here. */
-export async function readAchievementFacts(dataDir: string, now = new Date()): Promise<AchievementFacts> {
-  const rows = await loadBucketsForRange(dataDir, '0001-01-01T00:00:00.000Z');
-  const sources = [...new Set(rows.filter(row => computeTokens(row) > 0).map(row => row.source))];
-  const history = await readSessionHistory(dataDir, sources);
-  return buildAchievementFacts(rows, history.messages, history.missingSources, now);
+async function queueVersion(dataDir: string): Promise<string> {
+  const months = await listQueueMonths(dataDir);
+  const files = [join(dataDir, PENDING_BATCH), ...months.map(month => join(queueDir(dataDir), month + '.jsonl'))];
+  return JSON.stringify([months, await Promise.all(files.map(cursorStamp))]);
+}
+
+/** Achievements include the full queue, even outside the dashboard's collection window.
+ * Retain only daily totals for one stable version. Sessions can change independently. */
+export function createAchievementFactsReader(dataDir: string) {
+  let cached: { version: string; pricing: string; usage: ReturnType<typeof achievementUsage> } | undefined;
+  return async function readAchievementFacts(now = new Date()): Promise<AchievementFacts> {
+    const version = await queueVersion(dataDir);
+    let usage: ReturnType<typeof achievementUsage>;
+    if (cached && cached.version === version && cached.pricing === getPricingFingerprint()
+        && now.getTime() >= cached.usage.asOf && now.getTime() < cached.usage.nextBucketAt) {
+      usage = cached.usage;
+    } else {
+      const rows = await loadBucketsForRange(dataDir, '0001-01-01T00:00:00.000Z');
+      const stable = version === await queueVersion(dataDir);
+      usage = achievementUsage(rows, now);
+      cached = stable ? { version, pricing: getPricingFingerprint(), usage } : undefined;
+    }
+    const history = await readSessionHistory(dataDir, usage.sources);
+    const days = usage.days.map(day => ({ ...day, sources: { ...day.sources } }));
+    return achievementSessions(days, history.messages, history.missingSources, now);
+  };
 }

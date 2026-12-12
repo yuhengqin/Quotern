@@ -26,7 +26,7 @@ function baseConfig(dataDir: string): TudConfig {
   };
 }
 
-test('syncAllStaggered visits sources with gaps and skips missing installs', async () => {
+test('syncAllStaggered visits sources with gaps and skips missing installs', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'tud-stagger-'));
   // Sandboxed home: only the two sources seeded below exist. Without this the
   // round walks the developer's real ~/.claude, ~/.codex, … — which made this
@@ -39,12 +39,17 @@ test('syncAllStaggered visits sources with gaps and skips missing installs', asy
     await seedCodexSession(home);
 
     const seen: string[] = [];
-    const ticks: Array<{ skipped: boolean; t: number }> = [];
+    // Observe scheduled waits directly. Filesystem and scheduler latency can
+    // exceed the configured gap even when no delay was requested.
+    const gapMs = 41;
+    const timers = t.mock.method(globalThis, 'setTimeout');
+    const countGaps = () => timers.mock.calls.filter(call => call.arguments[1] === gapMs).length;
+    const gapsBefore: number[] = [];
 
     const results = await syncAllStaggered(dir, baseConfig(dir), {
-      gapMs: 40,
+      gapMs,
       onSourceDone: async (result) => {
-        ticks.push({ skipped: Boolean(result.skipped), t: Date.now() });
+        gapsBefore.push(countGaps());
         seen.push(result.source);
       },
     });
@@ -71,18 +76,13 @@ test('syncAllStaggered visits sources with gaps and skips missing installs', asy
       'only the seeded sources may report events',
     );
 
-    // Skipped channels must not insert the stagger gap.
-    const skippedGaps: number[] = [];
-    for (let i = 1; i < ticks.length; i++) {
-      if (ticks[i]!.skipped && ticks[i - 1]!.skipped) {
-        skippedGaps.push(ticks[i]!.t - ticks[i - 1]!.t);
-      }
+    assert.ok(results.some(result => result.skipped), 'sandbox must leave at least one source skipped');
+    let expected = 0;
+    for (const [index, result] of results.entries()) {
+      assert.equal(gapsBefore[index], expected, 'scheduled gaps before ' + result.source);
+      if (!result.skipped && index < results.length - 1) expected++;
     }
-    assert.ok(skippedGaps.length > 0, 'sandboxed home must leave some source skipped');
-    assert.ok(
-      skippedGaps.every((g) => g < 25),
-      `skipped source gaps should be << 40ms, got ${skippedGaps.join(',')}`,
-    );
+    assert.equal(countGaps(), expected, 'no additional gap after the final source');
   } finally {
     restoreEnv();
     await rm(dir, { recursive: true, force: true });

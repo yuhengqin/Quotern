@@ -29,7 +29,9 @@ describe('pricing display', () => {
     assert.equal(formatPricingDisplayRate(1234.5, 'USD', null, 'de-DE').exact, '$1.234,5');
     assert.equal(formatPricingReleaseDate('2026-10-14', 'en'), '10/14/2026');
     assert.equal(formatPricingReleaseDate('2026-10', 'ja'), '2026/10');
-    assert.equal(formatPricingReleaseDate('2026-10-14', 'ko'), '2026. 10. 14.');
+    // Korean date separators vary with the ICU data bundled in Node.
+    assert.equal(formatPricingReleaseDate('2026-10-14', 'ko'),
+      new Date('2026-10-14T00:00:00Z').toLocaleDateString('ko-KR', { timeZone: 'UTC' }));
     assert.equal(formatPricingTokens(10_000_000, 'ja'), '1,000万');
   });
 

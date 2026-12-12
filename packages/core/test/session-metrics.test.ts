@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aggregateSessionMetrics, type SessionMessage } from '../src/session-metrics.js';
 import { extractSessionMessage, type SessionFileContext } from '../src/session-sources.js';
-import { mkdtemp, writeFile, appendFile, readFile } from 'node:fs/promises';
+import { mkdtemp, writeFile, appendFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { syncSessionSource, readSessionMetrics } from '../src/session-collector.js';
+import { syncSessionSource, readSessionHistory, readSessionMetrics } from '../src/session-collector.js';
 import { createLocalApiApp } from '../src/server/local-api.js';
 import { BucketStore, createApplyAfterSync } from '../src/server/state.js';
 import type { TudConfig } from '../src/types.js';
@@ -144,6 +144,25 @@ test('Kimi user messages and assistant text fragments are counted without inject
   assert.equal(aggregateSessionMetrics(rows).sessionCount, 1);
   assert.equal(aggregateSessionMetrics(rows).messageCount, 2);
   assert.equal(aggregateSessionMetrics(rows).durationSeconds, 3);
+});
+
+test('coverage retains the last message or observation for each session in a mixed file', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-coverage-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'mixed.jsonl');
+  const inputs = [{ path: file, sessionId: 'fallback', kind: 'jsonl' as const }];
+  const at = (minute: number) => new Date(Date.UTC(2026, 9, 1, 10, minute)).toISOString();
+  const user = (sessionId: string, minute: number) => ({ type: 'user', sessionId, uuid: 'u' + minute, timestamp: at(minute), message: { content: 'fixture' } });
+  const cost = (sessionId: string, minute: number) => ({ type: 'cost-state', sessionId, timestamp: at(minute), totalCostUSD: 0 });
+  const coverage = async () => {
+    await syncSessionSource(dir, 'claude', { inputs, complete: true });
+    const history = await readSessionHistory(dir, ['claude']);
+    return history.evidence.filter(e => e.kind === 'coverage').map(e => [e.sessionId, e.timestamp, e.complete]).sort();
+  };
+  await writeFile(file, [user('a', 5), cost('b', 2), cost('a', 4), user('c', 3), user('a', 1)].map(row => JSON.stringify(row) + '\n').join(''));
+  assert.deepEqual(await coverage(), [['a', at(5), true], ['b', at(2), true], ['c', at(3), true]]);
+  await appendFile(file, JSON.stringify(cost('a', 6)) + '\n');
+  assert.deepEqual(await coverage(), [['a', at(6), false], ['b', at(2), false], ['c', at(3), false]]);
 });
 
 test('missing clocks on real messages disclose incomplete coverage', async () => {

@@ -261,9 +261,18 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         fileComplete = fileComplete && !context.incomplete && (source !== 'kimi' || context.kimiContext === true);
         if (source === 'muse' && context.projectLabel) for (const observation of Object.values(observations)) observation.projectLabel = context.projectLabel;
         if (source === 'codex' && context.legacyCodexMessages && !context.canonicalCodexMessages) fileComplete = false;
-        if(['codex','claude'].includes(source))for(const sessionId of new Set([...Object.values(messages).map(m=>m.sessionId),...Object.values(observations).map(e=>e.sessionId)])) {
-          const clocks=[...Object.values(messages).filter(m=>m.sessionId===sessionId).map(m=>m.timestamp),...Object.values(observations).filter(e=>e.sessionId===sessionId).map(e=>e.timestamp)].sort();
-          const timestamp=clocks[clocks.length-1];if(timestamp)evidence[JSON.stringify([sessionId,'coverage'])]={source,sessionId,id:'coverage',kind:'coverage',timestamp,complete:fileComplete&&!append};
+        if (source === 'codex' || source === 'claude') {
+          const latest = new Map<string, string>();
+          const recordClock = ({ sessionId, timestamp }: CollectedSessionMessage | SessionObservation) => {
+            if (timestamp > (latest.get(sessionId) ?? '')) latest.set(sessionId, timestamp);
+          };
+          Object.values(messages).forEach(recordClock);
+          Object.values(observations).forEach(recordClock);
+          for (const [sessionId, timestamp] of latest) {
+            evidence[JSON.stringify([sessionId, 'coverage'])] = {
+              source, sessionId, id: 'coverage', kind: 'coverage', timestamp, complete: fileComplete && !append,
+            };
+          }
         }
         next.files[input.path] = { complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '', context, messages, timings, observations, titles, evidence };
         dirty = true;

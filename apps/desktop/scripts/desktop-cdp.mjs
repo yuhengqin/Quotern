@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -18,12 +18,15 @@ export async function launchProbe(executable, output, { args = [], env: extraEnv
   const directory = path.resolve(output);
   await mkdir(directory, { recursive: true });
   assert.ok(!existsSync(path.join(directory, 'profile')) && !existsSync(path.join(directory, 'data')), 'Use a new, dedicated acceptance output directory');
-  const port = await unusedPort();
+  const port = webview2 ? 0 : await unusedPort();
+  const webview = path.join(directory, 'webview');
   const env = { ...process.env, QUOTERN_DEV_ISOLATED: '1', QUOTERN_DESKTOP_USER_DATA: path.join(directory, 'profile'), QUOTERN_DATA_DIR: path.join(directory, 'data'), QUOTERN_CONFIG_HOME: path.join(directory, 'config-home'), PORTABLE_EXECUTABLE_FILE: path.resolve(executable), ...extraEnv };
   delete env.ELECTRON_RUN_AS_NODE;
   if (webview2) {
+    await mkdir(webview);
     Object.assign(env, { HOME: directory, USERPROFILE: directory, APPDATA: directory, LOCALAPPDATA: directory,
-      XDG_CONFIG_HOME: directory, XDG_DATA_HOME: directory, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1` });
+      XDG_CONFIG_HOME: directory, XDG_DATA_HOME: directory, WEBVIEW2_USER_DATA_FOLDER: webview,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0' });
     for (const name of Object.keys(env)) if (/^(?:CODEX_HOME|CLAUDE_CONFIG_DIR|CURSOR_CONFIG_DIR|OPENAI_API_KEY|ANTHROPIC_API_KEY)$/.test(name)) delete env[name];
   }
   if (prepare) await prepare(env);
@@ -34,7 +37,13 @@ export async function launchProbe(executable, output, { args = [], env: extraEnv
   const clients = [];
   const deadline = setTimeout(() => child.kill(), 600_000);
   const targets = async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2_000) });
+    // A freshly created WebView2 profile owns its debug endpoint, including for
+    // portable launchers which start the actual host as a child process.
+    const active = webview2
+      ? Number((await readFile(path.join(webview, 'EBWebView', 'DevToolsActivePort'), 'utf8')).split('\n')[0])
+      : port;
+    assert.ok(Number.isInteger(active) && active > 0 && active <= 65535, 'Invalid WebView2 port');
+    const response = await fetch(`http://127.0.0.1:${active}/json/list`, { signal: AbortSignal.timeout(2_000), redirect: 'error' });
     if (!response.ok) throw Error('CDP HTTP ' + response.status);
     const list = await response.json();
     assert.ok(Array.isArray(list), 'Invalid CDP target list');
@@ -49,7 +58,7 @@ export async function launchProbe(executable, output, { args = [], env: extraEnv
       let target, lastError, observed;
       while (Date.now() < until && child.exitCode === null && child.signalCode === null) {
         try { observed = await targets(); lastError = undefined; }
-        catch (error) { lastError = error.cause?.code ?? error.name; }
+        catch (error) { lastError = error.cause?.code ?? error.code ?? error.name; }
         if (lastError === undefined && observed) target = observed.filter(isPage).find(predicate);
         if (target) break;
         await wait(100);

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import yaml from 'js-yaml';
 import { macosBuildEnvironment, macosTauriArgs } from './macos-release-policy.mjs';
+import { launchProbe } from '../apps/desktop/scripts/desktop-cdp.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 test('CI and release verification install fresh dependencies instead of restoring a global virtual store', async () => {
@@ -34,6 +37,35 @@ test('安装升级验收只允许手动执行，覆盖四种原生运行器，�
   const upgrade = script.indexOf("await readUsage(exe, 'upgrade'");
   assert.ok(previous >= 0 && previous < build && build < upgrade);
   assert.doesNotMatch(JSON.stringify(workflow), /build:desktop:win/);
+});
+
+test('WebView2 discovery waits for the isolated profile and omits query details on failure', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-upgrade-probe-'));
+  const fixture = String.raw`
+    const { mkdirSync, writeFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const profile = join(process.env.WEBVIEW2_USER_DATA_FOLDER, 'EBWebView');
+    const server = require('node:http').createServer((_req, res) => {
+      res.setHeader('Connection', 'close');
+      res.end(JSON.stringify([{ type: 'page', url: 'http://tauri.localhost/?sessionId=fixture-private' }]));
+      server.close();
+    });
+    server.listen(0, '127.0.0.1', () => {
+      mkdirSync(profile);
+      writeFileSync(join(profile, 'DevToolsActivePort'), server.address().port + '\r\n/devtools/browser/example');
+    });
+  `;
+  const probe = await launchProbe(process.execPath, dir, { webview2: true, args: ['-e', fixture] });
+  try {
+    let found;
+    await assert.rejects(probe.connect(page => { found = page; return false; }), error =>
+      error.message.includes('http://tauri.localhost') && !error.message.includes('fixture-private'));
+    assert.equal(found.type, 'page');
+    assert.equal(probe.child.exitCode, 0);
+  } finally {
+    await probe.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('desktop releases default to verification and limit write access to explicit draft publication', async () => {

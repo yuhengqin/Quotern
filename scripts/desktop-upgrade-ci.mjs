@@ -84,8 +84,7 @@ async function windows(work, oldSetup) {
   const dataFiles = ['tud.pid', 'tud.heartbeat'].map(name => join(data, name));
 
   async function readUsage(executable, stage, expected) {
-    const webview = join(work, 'webview-' + stage);
-    await mkdir(webview);
+    const webview = join(work, stage, 'webview');
     const probe = await launchProbe(executable, join(work, stage), {
       webview2: true,
       prepare(env) {
@@ -96,7 +95,6 @@ async function windows(work, oldSetup) {
         Object.assign(env, {
           QUOTERN_CONFIG_HOME: join(work, 'config'), QUOTERN_DESKTOP_USER_DATA: profile,
           QUOTERN_DATA_DIR: data, AI_USAGE_CODEX_HOME: join(home, '.codex'),
-          WEBVIEW2_USER_DATA_FOLDER: webview,
         });
       },
     });
@@ -122,7 +120,20 @@ async function windows(work, oldSetup) {
       assert.equal((await readJson(dataFiles[1])).pid, (await readJson(dataFiles[0])).pid);
     } catch (error) {
       console.error(JSON.stringify({ stage, webviewStarted: existsSync(join(webview, 'EBWebView')),
+        portFile: existsSync(join(webview, 'EBWebView', 'DevToolsActivePort')),
         owner: existsSync(dataFiles[0]), heartbeat: existsSync(dataFiles[1]) }));
+      // Report only the fixture's process counts, never the browser command lines.
+      const details = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+        $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+          Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:QUOTERN_TEST_WEBVIEW) })
+        [PSCustomObject]@{
+          WebViews = $views.Count
+          Renderers = @($views | Where-Object { $_.CommandLine -match '--type=renderer' }).Count
+          WithPort = @($views | Where-Object { $_.CommandLine -match '--remote-debugging-port=' }).Count
+        } | ConvertTo-Json -Compress
+      `], { env: { ...process.env, QUOTERN_TEST_WEBVIEW: webview }, timeout: 15_000 })
+        .catch(e => ({ stdout: 'WebView2 diagnostics unavailable: ' + e.code }));
+      console.error(details.stdout.trim());
       throw error;
     } finally {
       await probe.close();

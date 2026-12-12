@@ -33,13 +33,32 @@ export async function launchProbe(executable, output, { args = [], env: extraEnv
   child.stderr.on('data', chunk => { stderr += String(chunk); });
   const clients = [];
   const deadline = setTimeout(() => child.kill(), 600_000);
-  const pages = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(page => page.type === 'page');
+  const targets = async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2_000) });
+    if (!response.ok) throw Error('CDP HTTP ' + response.status);
+    const list = await response.json();
+    assert.ok(Array.isArray(list), 'Invalid CDP target list');
+    return list;
+  };
+  const isPage = page => page.type === 'page' || (webview2 && page.type === 'webview');
+  const pages = async () => (await targets()).filter(isPage);
   return {
     child, directory, pages,
     async connect(predicate = () => true, options) {
-      let target;
-      for (let i = 0; i < 120; i++) { try { target = (await pages()).find(predicate); } catch {} if (target) break; await wait(100); }
-      assert.ok(target, `No renderer: ${stderr}`);
+      const until = Date.now() + (options?.timeoutMs ?? 12_000);
+      let target, lastError, observed;
+      while (Date.now() < until && child.exitCode === null && child.signalCode === null) {
+        try { observed = await targets(); lastError = undefined; }
+        catch (error) { lastError = error.cause?.code ?? error.name; }
+        if (lastError === undefined && observed) target = observed.filter(isPage).find(predicate);
+        if (target) break;
+        await wait(100);
+      }
+      if (!target) {
+        // Avoid reporting page contents, query parameters and session identifiers.
+        const seen = observed?.map(({ type, url }) => [type, URL.parse(url)?.origin]);
+        throw Error(`No renderer: ${JSON.stringify({ lastError, seen, exit: child.exitCode, signal: child.signalCode })}\n${stderr}`);
+      }
       const client = await connectPage(target, options);
       clients.push(client);
       return client;

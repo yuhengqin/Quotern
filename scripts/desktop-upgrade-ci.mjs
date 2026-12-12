@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -84,19 +84,27 @@ async function windows(work, oldSetup) {
   const dataFiles = ['tud.pid', 'tud.heartbeat'].map(name => join(data, name));
 
   async function readUsage(executable, stage, expected) {
+    const webview = join(work, 'webview-' + stage);
+    await mkdir(webview);
     const probe = await launchProbe(executable, join(work, stage), {
       webview2: true,
       prepare(env) {
         delete env.PORTABLE_EXECUTABLE_FILE;
+        // This is an empty hosted Windows account. Let the OS locate its installed
+        // WebView2 runtime normally, while keeping application state in the fixture.
+        for (const key of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) env[key] = process.env[key];
         Object.assign(env, {
           QUOTERN_CONFIG_HOME: join(work, 'config'), QUOTERN_DESKTOP_USER_DATA: profile,
           QUOTERN_DATA_DIR: data, AI_USAGE_CODEX_HOME: join(home, '.codex'),
-          WEBVIEW2_USER_DATA_FOLDER: join(work, 'webview-' + stage),
+          WEBVIEW2_USER_DATA_FOLDER: webview,
         });
       },
     });
     try {
-      const page = await probe.connect(target => target.url.includes('tauri.localhost') && !target.url.includes('view='));
+      const page = await probe.connect(target => {
+        const url = URL.parse(target.url);
+        return url?.hostname === 'tauri.localhost' && !url.searchParams.has('view');
+      }, { timeoutMs: 60_000 });
       const deadline = Date.now() + 60_000;
       let actual;
       do {
@@ -112,6 +120,10 @@ async function windows(work, oldSetup) {
       assert.deepEqual(actual, [expected, expected], stage);
       assert.equal((await readJson(dataFiles[0])).kind, 'desktop');
       assert.equal((await readJson(dataFiles[1])).pid, (await readJson(dataFiles[0])).pid);
+    } catch (error) {
+      console.error(JSON.stringify({ stage, webviewStarted: existsSync(join(webview, 'EBWebView')),
+        owner: existsSync(dataFiles[0]), heartbeat: existsSync(dataFiles[1]) }));
+      throw error;
     } finally {
       await probe.close();
     }
@@ -127,6 +139,7 @@ async function windows(work, oldSetup) {
   const runtime = join(installed, 'node/quotern-desktop-runtime.cjs');
   const before = await sha256(runtime);
   await readUsage(exe, 'previous', initial);
+  execFileSync('cmd.exe', ['/d', '/c', 'corepack pnpm build:desktop:win'], { cwd: root, stdio: 'inherit' });
   assert.equal(await install(prefix + '-setup.exe', version, true), installed);
   const after = await sha256(runtime);
   assert.notEqual(after, before);

@@ -28,6 +28,12 @@ test('安装升级验收只允许手动执行，覆盖四种原生运行器，�
   assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
   assert.ok(job.steps.some(step => step.run?.includes('scripts/desktop-upgrade-ci.mjs')));
   assert.doesNotMatch(JSON.stringify(workflow), /secrets\.|upload-artifact|gh release|release:desktop:/);
+  const script = await read('scripts/desktop-upgrade-ci.mjs');
+  const previous = script.indexOf("await readUsage(exe, 'previous'");
+  const build = script.indexOf('corepack pnpm build:desktop:win');
+  const upgrade = script.indexOf("await readUsage(exe, 'upgrade'");
+  assert.ok(previous >= 0 && previous < build && build < upgrade);
+  assert.doesNotMatch(JSON.stringify(workflow), /build:desktop:win/);
 });
 
 test('desktop releases default to verification and limit write access to explicit draft publication', async () => {

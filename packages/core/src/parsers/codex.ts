@@ -1,7 +1,8 @@
 import { inheritedPrefix, replayKey } from './codex-replay.js';
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
-import { serviceTierFromEvent, type RequestPricingFact } from '../pricing/request-pricing.js';
+import { isUsageRef, serviceTierFromEvent, type RequestPricingFact } from '../pricing/request-pricing.js';
+import { accountReference, usageSessionReference } from '../account-reference.js';
 import { type Stats } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -37,6 +38,7 @@ import {
 
 interface SessionMeta {
   id?: string;
+  creator_account_id?: string;
   forked_from_id?: string | null;
   cwd?: string;
   git?: { repository_url?: string };
@@ -326,7 +328,7 @@ export async function parseCodexIncremental(
         : { ...(await indexSessionFile(filePath)), size: st.size };
 
     fileMeta.set(filePath, meta);
-    if (prev && prev.inode === st.ino) prev.meta = meta;
+    // Keep the identity at the previous offset until the appended records have been consumed.
     if (meta.sessionId) {
       codexCursor.sessionIndex[meta.sessionId] = {
         tokenCount: meta.tokenCountRecords,
@@ -415,6 +417,7 @@ export async function parseCodexIncremental(
     );
 
     if (sameInode && !truncated && startOffset >= st.size) {
+      prev.meta = meta;
       if (matchedPrev?.key === logicalPath && (prev?.tokenCountSeen ?? 0) > 0 && !prev?.countedHash) {
         const prefix = createCodexLineReader(filePath, 0);
         let prefixSeen = 0;
@@ -491,7 +494,10 @@ export async function parseCodexIncremental(
         hasValidCountedHash = true;
       }
     }
-    let sessionUuid: string | null = meta.sessionId;
+    let sessionUuid: string | null = startOffset > 0 ? prev?.meta?.sessionId ?? meta.sessionId : meta.sessionId;
+    // The file index can contain a later session. Attribute only metadata already read at this offset.
+    let sessionRef = startOffset > 0 && prev?.meta?.sessionId ? usageSessionReference('codex', prev.meta.sessionId) : undefined;
+    let accountRef = startOffset > 0 && isUsageRef(prev?.accountRef) ? prev.accountRef : undefined;
     // On replay reconstruct response ordering from the file, rather than
     // applying the last response from the previous scan to older events.
     let latestUsageResponseId = startOffset > 0 && sessionUuid ? compactions.latest[sessionUuid] : undefined;
@@ -521,7 +527,14 @@ export async function parseCodexIncremental(
 
       if (obj.type === 'session_meta') {
         const payload = obj.payload as SessionMeta;
-        sessionUuid = payload.id ?? sessionUuid;
+        if (typeof payload?.id === 'string' && payload.id.trim()) {
+          if (payload.id !== sessionUuid) accountRef = undefined;
+          sessionUuid = payload.id;
+          sessionRef = usageSessionReference('codex', payload.id.trim());
+        }
+        if (typeof payload?.creator_account_id === 'string' && payload.creator_account_id.trim()) {
+          accountRef = accountReference('openai', payload.creator_account_id.trim());
+        }
       }
 
       if (obj.type === 'compacted' || obj.type === 'token_usage_record') {
@@ -543,6 +556,7 @@ export async function parseCodexIncremental(
           const delta = normalizeCodexUsage(raw);
           if (!delta || !Number.isFinite(delta.total_tokens)) continue;
           delta.pricing_requests = [{ ...delta, id: createHash('sha256').update(id).digest('hex'), timestamp,
+            meterKind: 'compaction', ...(sessionRef ? { sessionRef } : {}), ...(accountRef ? { accountRef } : {}),
             requestInputTokens: delta.input_tokens + delta.cached_input_tokens + delta.cache_creation_input_tokens, serviceTier }];
           const validCache = validUsageFields([raw.input_tokens], [raw.cached_input_tokens, raw.cache_read_input_tokens, raw.cache_creation_input_tokens]);
           delta.local_metrics = localEvidence(1, true, validCache, validCache);
@@ -681,6 +695,7 @@ export async function parseCodexIncremental(
       );
       const model = readModel(info.model) ?? turnContextModel;
       if (delta.token_quality !== 'ledger') delta.pricing_requests = [{
+        ...(sessionRef ? { sessionRef } : {}), ...(accountRef ? { accountRef } : {}),
         id: createHash('sha256').update(dedupKey ?? `${logicalPath}:${ts}:${tokenCountSeen}`).digest('hex'), timestamp: ts,
         input_tokens: delta.input_tokens, output_tokens: delta.output_tokens, cached_input_tokens: delta.cached_input_tokens,
         cache_creation_input_tokens: delta.cache_creation_input_tokens, reasoning_output_tokens: delta.reasoning_output_tokens,
@@ -749,6 +764,7 @@ export async function parseCodexIncremental(
       lastUsageSnapshot,
       prevTotal: prevTotalSave,
       lastModel: turnContextModel,
+      ...(accountRef ? { accountRef } : {}),
       ...(serviceTier !== undefined ? { serviceTier } : {}),
       meta,
     };

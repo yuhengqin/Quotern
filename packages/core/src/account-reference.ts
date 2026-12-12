@@ -4,3 +4,8 @@ import { createHash } from 'node:crypto';
 export function accountReference(service: string, identity: string | readonly string[]): string {
   return createHash('sha256').update(JSON.stringify([service, identity])).digest('hex');
 }
+
+/** Source-scoped reference for linking a local session without copying its ID into the queue. */
+export function usageSessionReference(source: string, sessionId: string): string {
+  return createHash('sha256').update(JSON.stringify([source, sessionId])).digest('hex');
+}

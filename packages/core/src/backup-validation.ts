@@ -1,4 +1,4 @@
-import { TOKEN_FIELDS } from './pricing/request-pricing.js';
+import { TOKEN_FIELDS, isUsageRef, validRequestFact } from './pricing/request-pricing.js';
 
 type ObjectValue = Record<string, unknown>;
 const object = (value: unknown): value is ObjectValue => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -9,7 +9,6 @@ function requireValid(valid: unknown): asserts valid { if (!valid) throw new Err
 const map = (value: unknown, valid: (item: unknown) => boolean): boolean => object(value) && Object.values(value).every(valid);
 const optional = (value: ObjectValue, keys: string[], valid: (item: unknown) => boolean) => keys.every(key => value[key] === undefined || valid(value[key]));
 const tokens = (value: unknown) => object(value) && TOKEN_FIELDS.every(key => number(value[key]));
-const fact = (value: unknown) => object(value) && text(value.id) && stamp(value.timestamp) && tokens(value);
 const event = (value: unknown) => object(value) && text(value.source) && text(value.sessionId) && text(value.id) && stamp(value.timestamp)
   && optional(value, ['parentId', 'model', 'projectLabel', 'projectId', 'replayKey', 'turnId', 'agentRole', 'agentNickname'], text)
   && optional(value, ['seq', 'durationMs', 'ttftMs', 'outputTokens'], number);
@@ -26,7 +25,7 @@ const billing = (value: unknown) => object(value) && text(value.service) && ['su
 const observation = (row: unknown) => event(row) && object(row) && text(row.model) && number(row.tokens) && typeof row.usageKnown === 'boolean'
   && (row.costUsd === null || number(row.costUsd)) && ['recorded', 'estimated', 'unknown'].includes(String(row.costKind))
   && billing(row.billing)
-  && optional(row, ['tokenParts', 'estimatedTokenParts'], tokens) && optional(row, ['pricingFact'], fact)
+  && optional(row, ['tokenParts', 'estimatedTokenParts'], tokens) && optional(row, ['pricingFact'], validRequestFact)
   && optional(row, ['codexCompactionId', 'codexCoveredResponseId'], responseHash)
   && optional(row, ['context'], context => object(context) && (context.usedTokens === null || number(context.usedTokens)) && (context.limitTokens === null || number(context.limitTokens)) && stamp(context.observedAt));
 const responseObservation = (value: unknown) => object(value) && responseHash(value.id) && observation(value.event)
@@ -67,6 +66,7 @@ export function validateBackupCursors(value: ObjectValue): void {
       if (stringLists.has(key)) requireValid(Array.isArray(field) && field.every(text));
       if (['files', 'fileOffsets', 'updateOffsets'].includes(key)) for (const entry of Object.values(field as ObjectValue)) {
         requireValid(object(entry) && optional(entry, ['offset', 'inode', 'ino', 'size', 'mtimeMs', 'lastIndex', 'lastLine', 'tokenCountSeen'], number));
+        if (slot === value.codex) requireValid(optional(entry, ['accountRef'], isUsageRef));
       }
       if (key === 'messages') requireValid(map(field, item => object(item) && tokens(item.lastTotals)));
     }

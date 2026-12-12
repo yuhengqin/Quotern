@@ -13,6 +13,7 @@ export * from './owner-sync.js';
 export * from './runtime-supervisor.js';
 export * from './aggregate.js';
 export * from './usage-report.js';
+export * from './usage-event.js';
 export type { UsageReportContext } from './usage-selection.js';
 export { isCalendarDate as isUsageReportDate } from './timezone.js';
 export * from './usage-trend.js';

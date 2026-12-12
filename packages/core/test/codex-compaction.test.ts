@@ -133,3 +133,23 @@ test('upgrading preserves the old ledger credit when ordinary usage grows after 
   await f.append(token(180));
   assert.equal(sum(await f.scan()), 60);
 }));
+
+test('on-disk request evidence follows explicit Codex session and account metadata through restart', async () => fixture(async f => {
+  const { accountReference } = await import('../src/account-reference.js');
+  const { createHash } = await import('node:crypto');
+  const ref = (id: string) => createHash('sha256').update(JSON.stringify(['codex', id])).digest('hex');
+  const metadata = event('session_meta', { id: 'session', creator_account_id: 'private-account', cwd: '/work/app' });
+  await f.write(metadata, turn, token(120));
+  const first = (await f.scan()).result.buckets[0]!.pricing_requests![0]!;
+  assert.equal(first.sessionRef, ref('session'));
+  assert.equal(first.accountRef, accountReference('openai', 'private-account'));
+  await f.append(usage(), marker());
+  const second = (await f.scan()).result.buckets[0]!.pricing_requests![0]!;
+  assert.equal(second.meterKind, 'compaction');
+  assert.equal(second.accountRef, accountReference('openai', 'private-account'));
+  assert.doesNotMatch(JSON.stringify(f.cursor()), /private-account/);
+  await f.append(meta('other'), token(240));
+  const other = (await f.scan()).result.buckets[0]!.pricing_requests![0]!;
+  assert.equal(other.sessionRef, ref('other'));
+  assert.equal(other.accountRef, undefined);
+}));

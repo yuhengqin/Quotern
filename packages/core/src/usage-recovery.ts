@@ -158,7 +158,11 @@ export function selectRecoveryRows(base: Iterable<QueueBucket>, candidates: read
   for (const row of base) {
     if (row.source !== 'claude') continue;
     const byId = new Map<string, RequestPricingFact>();
-    for (const fact of row.pricing_requests ?? []) if (goodFact(fact)) byId.set(fact.id, fact);
+    for (const fact of row.pricing_requests ?? []) {
+      // The recovery document keeps its original strict numerical schema.
+      const { sessionRef: _session, ...numeric } = fact;
+      if (goodFact(numeric)) byId.set(fact.id, fact);
+    }
     for (const fact of byId.values()) known.add(identity(row, fact));
     const facts = [...byId.values()];
     if (TOKEN_FIELDS.some(key => facts.reduce((sum, fact) => sum + fact[key], 0) !== (row[key] ?? 0)) || facts.length < row.conversation_count) {

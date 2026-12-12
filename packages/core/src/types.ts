@@ -90,6 +90,8 @@ export interface ClaudeFileCursor {
 }
 
 export interface CodexFileCursor {
+  /** Last explicit creator at the parsed offset, never the currently logged-in account. */
+  accountRef?: string;
   serviceTier?: import('./pricing/request-pricing.js').RequestPricingFact['serviceTier'];
   /** Physical encoding/stamp; offsets always refer to decoded JSONL bytes. */
   encoding?: 'jsonl' | 'zst';

@@ -1,4 +1,4 @@
-import { TOKEN_FIELDS } from '../pricing/request-pricing.js';
+import { TOKEN_FIELDS, validRequestFact } from '../pricing/request-pricing.js';
 import type { QueueBucket } from '../types.js';
 
 const amount = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -12,6 +12,5 @@ export function validStoredBucket(value: unknown): boolean {
     && typeof row.model === 'string' && (row.collector === undefined || typeof row.collector === 'string')
     && TOKEN_FIELDS.every(field => field === 'reasoning_output_tokens' && row[field] === undefined || amount(row[field]))
     && [row.total_tokens, row.conversation_count, row.reported_cost_usd].every(n => n === undefined || amount(n))
-    && (row.pricing_requests === undefined || Array.isArray(row.pricing_requests) && row.pricing_requests.every(fact =>
-      fact && typeof fact.id === 'string' && time(fact.timestamp) && TOKEN_FIELDS.every(field => amount(fact[field]))));
+    && (row.pricing_requests === undefined || Array.isArray(row.pricing_requests) && row.pricing_requests.every(validRequestFact));
 }

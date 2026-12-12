@@ -8,7 +8,7 @@ import { proxyAwareFetch } from '../quota/readers/system-proxy.js';
 import { MODELS_DEV_URL } from './models-dev.mjs';
 import { loadPricingSources, pricingComputationData, pricingPublicationData } from './pricing-sources.mjs';
 import type { QueueBucket } from '../types.js';
-import { builtinRequestRules, priceRequest, tokenCostItem, TOKEN_FIELDS, validRequestRules, REQUEST_PRICING_REVISION, type TokenCostItem } from './request-pricing.js';
+import { builtinRequestRules, priceRequest, tokenCostItem, partitionRequestEvidence, validRequestRules, REQUEST_PRICING_REVISION, type TokenCostItem } from './request-pricing.js';
 export * from './request-pricing.js';
 import { pricingOverlayPath } from '../paths.js';
 import pricingData from './pricing.json' with { type: 'json' };
@@ -696,17 +696,13 @@ function requestAwareCost(row: QueueBucket) {
   const base = match.value ?? {};
   const rules = [...builtinRequestRules(match.matchedModel ?? '', row.source, base), ...tableRequestRules()]
     .filter(rule => rule.source === row.source && (rule.model === match.matchedModel || rule.model === row.model));
-  const remainder = { ...row, pricing_requests: undefined };
+  const { accepted, remainder: parts } = partitionRequestEvidence(row);
+  const remainder = { ...row, ...parts, pricing_requests: undefined };
   let cost = 0, unpricedTokens = 0;
   const items: TokenCostItem[] = [];
   const references = new Set<string>(), tiers = new Set<string>();
   let requests = 0;
-  for (const fact of row.pricing_requests ?? []) {
-    if (!fact.id || !Number.isFinite(Date.parse(fact.timestamp)) || !TOKEN_FIELDS.every(key => Number.isFinite(fact[key]) && fact[key] >= 0)) continue;
-    if ([fact.requestInputTokens, fact.cacheWrite5mTokens, fact.cacheWrite1hTokens].some(n => n !== undefined && (!Number.isFinite(n) || n < 0))) continue;
-    // Historical partial annotations cannot spend quantities they did not contribute.
-    if (TOKEN_FIELDS.some(key => fact[key] > (remainder[key] ?? 0))) continue;
-    for (const key of TOKEN_FIELDS) remainder[key] = (remainder[key] ?? 0) - fact[key];
+  for (const fact of accepted) {
     const priced = priceRequest(fact, base, rules);
     cost += priced.cost; unpricedTokens += priced.unpricedTokens; requests++;
     items.push(...priced.items);

@@ -1,5 +1,6 @@
 import { localEvidence, validUsageFields } from '../local-metrics.js';
 import { createHash } from 'node:crypto';
+import { usageSessionReference } from '../account-reference.js';
 import { normalizeServiceTier, type RequestPricingFact } from '../pricing/request-pricing.js';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -46,6 +47,7 @@ interface ClaudeUsage {
 
 interface ClaudeMessage {
   type?: string;
+  sessionId?: string;
   uuid?: string;
   timestamp?: string;
   requestId?: string;
@@ -105,15 +107,23 @@ export function normalizeClaudeUsage(u: ClaudeUsage): TokenTotals {
   };
 }
 
-export function claudeRequestPricingFact(id: string, timestamp: string, usage: ClaudeUsage): RequestPricingFact {
+export function claudeRequestPricingFact(id: string, timestamp: string, usage: ClaudeUsage, sessionId?: string): RequestPricingFact {
   const totals = normalizeClaudeUsage(usage);
   return { id: createHash('sha256').update(id).digest('hex'), timestamp,
+    ...(typeof sessionId === 'string' && sessionId.trim() ? { sessionRef: usageSessionReference('claude', sessionId.trim()) } : {}),
     input_tokens: totals.input_tokens, output_tokens: totals.output_tokens, cached_input_tokens: totals.cached_input_tokens,
     cache_creation_input_tokens: totals.cache_creation_input_tokens, reasoning_output_tokens: totals.reasoning_output_tokens,
     requestInputTokens: totals.input_tokens + totals.cached_input_tokens + totals.cache_creation_input_tokens,
     ...(usage.speed !== undefined ? { serviceTier: normalizeServiceTier(usage.speed) } : {}),
     ...(usage.cache_creation ? { cacheWrite5mTokens: toCount(usage.cache_creation.ephemeral_5m_input_tokens), cacheWrite1hTokens: toCount(usage.cache_creation.ephemeral_1h_input_tokens) } : {}),
   };
+}
+
+function retainClaudeIdentity(previous: RequestPricingFact | undefined, next: RequestPricingFact | undefined) {
+  if (!previous || !next) return;
+  next.timestamp = previous.timestamp;
+  if (previous.sessionRef === undefined) return;
+  next.sessionRef = next.sessionRef === undefined || next.sessionRef === previous.sessionRef ? previous.sessionRef : null;
 }
 
 function diffClaudeUsage(
@@ -275,7 +285,7 @@ export async function parseClaudeIncremental(
   const commitRow = (row: PendingClaudeRow, dedup: string | null): void => {
     if (dedup) {
       const prev = seenUsage[dedup];
-      if (prev?.pricing_requests?.[0] && row.totals.pricing_requests?.[0]) row.totals.pricing_requests[0].timestamp = prev.pricing_requests[0].timestamp;
+      retainClaudeIdentity(prev?.pricing_requests?.[0], row.totals.pricing_requests?.[0]);
       if (!prev && legacyHashes.has(dedup)) {
         // Already ingested under first-wins; seed last-wins from this snapshot.
         seenUsage[dedup] = row.totals;
@@ -389,7 +399,7 @@ export async function parseClaudeIncremental(
       const totals = normalizeClaudeUsage(usage);
       if (totals.total_tokens === 0) continue;
       const dedup = claudeMessageDedupKey(obj);
-      if (dedup) totals.pricing_requests = [claudeRequestPricingFact(dedup, ts, usage)];
+      if (dedup) totals.pricing_requests = [claudeRequestPricingFact(dedup, ts, usage, obj.sessionId)];
 
       const pending: PendingClaudeRow = {
         model: obj.message?.model ?? 'unknown',
@@ -400,7 +410,7 @@ export async function parseClaudeIncremental(
       };
       if (dedup) {
         const first = keyedRows.get(dedup);
-        if (first?.totals.pricing_requests?.[0] && pending.totals.pricing_requests?.[0]) pending.totals.pricing_requests[0].timestamp = first.totals.pricing_requests[0].timestamp;
+        retainClaudeIdentity(first?.totals.pricing_requests?.[0], pending.totals.pricing_requests?.[0]);
         keyedRows.set(dedup, {
           ...pending,
           hourStart: first?.hourStart ?? pending.hourStart,

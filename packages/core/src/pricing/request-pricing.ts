@@ -1,7 +1,7 @@
 import type { ModelPricingRates } from './matcher.js';
 
 /** Bump when built-in request rules or their calculation change, so persisted costs are rebuilt. */
-export const REQUEST_PRICING_REVISION = '2026-11-14-source-rules';
+export const REQUEST_PRICING_REVISION = '2026-12-12-distinct-evidence';
 
 export const TOKEN_FIELDS = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_creation_input_tokens', 'reasoning_output_tokens'] as const;
 export type TokenParts = Record<typeof TOKEN_FIELDS[number], number>;
@@ -26,9 +26,48 @@ export function tokenCostItem(category: TokenCostItem['category'], tokens: numbe
 /** Local numerical evidence. No request content, credentials or raw paths. */
 export interface RequestPricingFact extends TokenParts {
   id: string; timestamp: string;
+  /** Explicit identity only. Null records conflicting session evidence across updates. */
+  sessionRef?: string | null;
+  accountRef?: string;
+  meterKind?: 'compaction';
   requestInputTokens?: number;
   serviceTier?: 'standard' | 'fast' | 'flex' | 'unknown';
   cacheWrite5mTokens?: number; cacheWrite1hTokens?: number;
+}
+
+export const isUsageRef = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
+export function validRequestFact(value: unknown): value is RequestPricingFact {
+  if (!value || typeof value !== 'object') return false;
+  const fact = value as RequestPricingFact;
+  const amount = (n: number) => Number.isFinite(n) && n >= 0;
+  return typeof fact.id === 'string' && Boolean(fact.id) && typeof fact.timestamp === 'string'
+    && fact.timestamp.length <= 40 && Number.isFinite(Date.parse(fact.timestamp))
+    && TOKEN_FIELDS.every(field => amount(fact[field]))
+    && [fact.requestInputTokens, fact.cacheWrite5mTokens, fact.cacheWrite1hTokens].every(n => n === undefined || amount(n))
+    && (fact.serviceTier === undefined || ['standard', 'fast', 'flex', 'unknown'].includes(fact.serviceTier))
+    && (fact.meterKind === undefined || fact.meterKind === 'compaction')
+    && (fact.sessionRef == null || isUsageRef(fact.sessionRef)) && (fact.accountRef === undefined || isUsageRef(fact.accountRef));
+}
+
+export type RequestEvidenceIssue = { code: 'duplicate_fact' | 'invalid_fact' | 'fact_exceeds_bucket'; index: number };
+
+/** Pricing and provenance must consume exactly the same disjoint quantities. */
+export function partitionRequestEvidence(row: TokenParts & { pricing_requests?: RequestPricingFact[] }) {
+  const remainder: TokenParts = { input_tokens: row.input_tokens, output_tokens: row.output_tokens,
+    cached_input_tokens: row.cached_input_tokens, cache_creation_input_tokens: row.cache_creation_input_tokens,
+    reasoning_output_tokens: row.reasoning_output_tokens ?? 0 };
+  const accepted: RequestPricingFact[] = [], issues: RequestEvidenceIssue[] = [];
+  const ids = new Set<string>();
+  for (const [index, fact] of (row.pricing_requests ?? []).entries()) {
+    if (!validRequestFact(fact)) { issues.push({ code: 'invalid_fact', index }); continue; }
+    if (ids.has(fact.id)) { issues.push({ code: 'duplicate_fact', index }); continue; }
+    if (TOKEN_FIELDS.some(key => fact[key] > remainder[key])) { issues.push({ code: 'fact_exceeds_bucket', index }); continue; }
+    ids.add(fact.id);
+    for (const key of TOKEN_FIELDS) remainder[key] -= fact[key];
+    accepted.push(fact);
+  }
+  return { accepted, remainder, issues };
 }
 export interface RequestPricingRule {
   origin?: 'litellm';

@@ -158,6 +158,7 @@ function bucketChanged(a: QueueBucket, b: QueueBucket): boolean {
     a.cache_creation_input_tokens !== b.cache_creation_input_tokens ||
     a.reasoning_output_tokens !== b.reasoning_output_tokens ||
     a.reported_cost_usd !== b.reported_cost_usd ||
+    a.token_quality !== b.token_quality ||
     JSON.stringify(a.local_metrics) !== JSON.stringify(b.local_metrics) ||
     JSON.stringify(a.pricing_requests) !== JSON.stringify(b.pricing_requests) ||
     a.total_tokens !== b.total_tokens ||

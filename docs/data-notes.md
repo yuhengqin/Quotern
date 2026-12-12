@@ -73,6 +73,14 @@ compaction 与账本采取保守重叠口径：账本先补出差额时，可将
 
 数据源目录支持范围要逐个确认。当前 [WorkBuddy parser](../packages/core/src/parsers/workbuddy.ts) 读取单个 `WORKBUDDY_HOME`（默认 `~/.workbuddy`）及其 `workbuddy.db`，没有同时合并两个安装目录的逻辑。其他 Agent 的多目录支持不能直接类推到 WorkBuddy。
 
+## 计量事件和归属
+
+[usageEventsForBucket](../packages/core/src/usage-event.ts) 将一个生效桶拆成互不重叠的本地事件。每条保留来源、采集器、模型、项目、半小时起点、五类用量和证据质量。完整请求为 `request`，明确配对的独立压缩为 `compaction`，只有差量依据时为 `delta`，账本补差为 `ledger`，未覆盖量为 `aggregate`。事件数不等于请求数。费用仍由桶级规则计算，来源上报金额不会按 Token 比例虚分到单个请求。
+
+Claude、Codex 的新明细仅在日志给出会话身份时附加来源内的 SHA-256 引用，可用 `usageSessionReference(source, sessionId)` 从已知本地会话核对。Claude 流式更新冲突时保留冲突标志。Codex 仅从已读的 `creator_account_id` 生成 OpenAI 账号引用，切换会话时清空，文件尾续扫从游标恢复。这是创建者证据，不能证明扣款账号、订阅或实付金额。历史缺失、手动恢复的数值记录和仅有汇总的来源都保留未知，不按时间、模型或当前登录人猜测。导入去重仍以来源和请求摘要为准。对外发送的聚合结构不包含这些引用。
+
+[计价和追溯](../packages/core/src/pricing/request-pricing.ts) 共用校验和扣减规则。重复、损坏或超过剩余分项的请求不消耗明细，未能解释的数量保留汇总定价。校验只影响证据使用，不改桶的五项总量。异常通过事件接口返回。覆盖样例见[增量与旧数据](../packages/core/test/usage-evidence.test.ts)和[压缩与会话切换](../packages/core/test/codex-compaction.test.ts)。
+
 ## Token 总量与展示拆分
 
 [computeTokens](../packages/core/src/pricing/index.ts) 按下面五项相加，缺失字段按 0 处理：

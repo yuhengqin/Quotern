@@ -60,7 +60,12 @@ async function start(t, host) {
   await symlink(join(source, 'packages/cli/node_modules'), join(root, 'packages/cli/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   const ui = join(root, 'packages/dashboard');
   await mkdir(join(ui, 'src/routes'), { recursive: true });
-  await cp(join(source, 'packages/dashboard/vite.config.ts'), join(ui, 'vite.config.ts'));
+  // The fixture shares node_modules, but must not replace a running dashboard's optimized dependencies.
+  await cp(join(source, 'packages/dashboard/vite.config.ts'), join(ui, 'vite.dashboard.ts'));
+  await writeFile(join(ui, 'vite.config.ts'), `
+    import dashboard from './vite.dashboard';
+    export default env => ({ ...dashboard(env), cacheDir: '.vite-test' });
+  `);
   await writeFile(join(ui, 'package.json'), '{"name":"fixture-ui","version":"0.0.0","type":"module"}');
   await writeFile(join(ui, 'index.html'), '<!doctype html><html><body>isolated fixture UI</body></html>');
   await symlink(join(source, 'packages/dashboard/node_modules'), join(ui, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -647,7 +652,9 @@ test('stopping during Windows Job setup cannot start a build after releasing own
   const marker = join(root, 'build-started');
   await writeFile(builder, `require('node:fs').writeFileSync(${JSON.stringify(marker)},'unexpected build')`);
   const supervisor = spawn(process.execPath, [join(root, 'scripts/dev.mjs'), 'api'], {
-    cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, npm_execpath: builder },
+    cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    env: { ...process.env, npm_execpath: builder, VITE_CLI_API_ORIGIN: '',
+      QUOTERN_DEV_API_PORT: undefined, QUOTERN_DEV_UI_PORT: undefined, QUOTERN_DEV_DESKTOP_PORT: undefined },
   });
   let stderr = '';
   supervisor.stderr.on('data', (data) => { stderr += data; });
@@ -726,7 +733,8 @@ for (const exitCode of [0, 1]) test(`Windows desktop wrapper exit ${exitCode} wi
   `);
   const supervisor = spawn(process.execPath, [join(root, 'scripts/dev.mjs'), 'desktop'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, npm_execpath: builder, QUOTERN_DEV_DESKTOP_PORT: undefined },
+    env: { ...process.env, npm_execpath: builder, VITE_CLI_API_ORIGIN: '',
+      QUOTERN_DEV_API_PORT: undefined, QUOTERN_DEV_UI_PORT: undefined, QUOTERN_DEV_DESKTOP_PORT: undefined },
   });
   t.after(async () => {
     if (supervisor.exitCode == null && supervisor.signalCode == null) { supervisor.kill(); await once(supervisor, 'exit'); }

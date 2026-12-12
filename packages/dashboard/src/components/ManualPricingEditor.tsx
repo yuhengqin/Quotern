@@ -3,6 +3,7 @@ import { Button, ComboBox, Description, FieldError, Input, Label, ListBox, Modal
 import { useTranslation } from 'quotern-i18n/react';
 import type { ManualPricingAdminState, PricingRecalculationJob } from 'quotern-core';
 import { request } from '@/lib/api';
+import { withRequestTimeout } from '../lib/request-timeout';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
 import { HelpPopover } from './HelpPopover';
 import { FilterComboBoxPopover } from './FilterMenu';
@@ -76,7 +77,8 @@ function Editor({ initialModel, catalog, currency, exchangeRate }: Props) {
     setPollError(false);
     const poll = async () => {
       try {
-        const result = await request<{ job: PricingRecalculationJob | null }>(route + '/recalculation?id=' + encodeURIComponent(job.id), { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]) });
+        const result = await withRequestTimeout(controller.signal, signal =>
+          request<{ job: PricingRecalculationJob | null }>(route + '/recalculation?id=' + encodeURIComponent(job.id), { signal }));
         if (controller.signal.aborted) return;
         if (!result.job || result.job.id !== job.id) { setPollError(true); return; }
         setJob(result.job); setPollError(false);

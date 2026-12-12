@@ -466,6 +466,8 @@ async function main() {
   await client.call('Emulation.clearDeviceMetricsOverride');
   const beforeChildUrl = window.webContents.getURL();
   const beforeChildCalls = activityCalls.length;
+  // macOS 13.7.4 can provide AbortSignal.timeout without AbortSignal.any.
+  assert.equal(await client.evaluate(`delete AbortSignal.any; typeof AbortSignal.any`), 'undefined');
   await client.evaluate(`(${childLink}).focus(); true`);
   await until(async () => activityCalls.length > beforeChildCalls, 'keyboard focus prefetches related details');
   const parentScroll = await client.evaluate(`${dialog}.querySelector('.modal__body').scrollTop`);
@@ -476,6 +478,7 @@ async function main() {
   assert.equal(window.webContents.getURL(), beforeChildUrl);
   assert.equal(await client.evaluate('document.querySelectorAll("[role=dialog]").length'), 1);
   assert.equal(activityCalls.length, beforeChildCalls + 1, 'prefetch and click share one request');
+  checks.push('desktop-related-detail-without-abort-signal-any');
   const childQuery = new URLSearchParams(activityCalls.at(-1));
   assert.equal(childQuery.get('fromDate'), '2026-10-01');
   assert.equal(childQuery.get('toDate'), '2026-10-25');

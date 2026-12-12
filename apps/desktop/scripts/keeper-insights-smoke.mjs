@@ -151,6 +151,7 @@ async function main() {
 
   await route('/pricing');
   await until(() => client.evaluate(`Boolean(${button('用户价格')})`), 'price manager');
+  assert.equal(await client.evaluate(`delete AbortSignal.any; typeof AbortSignal.any`), 'undefined');
   await client.click(button('用户价格'));
   await until(() => client.evaluate(`Boolean(${labelInput('完整模型 ID')})`), 'price form');
   await client.click(button('保存并更新估算'));
@@ -186,6 +187,7 @@ async function main() {
   assert.equal(JSON.parse(await readFile(path.join(dataDir, 'pricing-manual.json'), 'utf8')).models['openai/gpt-6.1-sol'], undefined);
   await client.key('Escape'); await until(() => client.evaluate(`${dialog}.length === 0`), 'Escape closes after save');
   checks.push('desktop-price-row-prefill-preview-validation-background-failure-retry-revert-and-focus');
+  checks.push('desktop-price-progress-without-abort-signal-any');
 
   await route('/dashboard');
   await until(() => client.evaluate(`Boolean(document.querySelector('button[aria-label="查看 Codex 额度详情"]'))`), 'quota card');

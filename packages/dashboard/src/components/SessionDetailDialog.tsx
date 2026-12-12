@@ -8,6 +8,7 @@ import { useTranslation } from 'quotern-i18n/react';
 import type { SupportedLocale } from 'quotern-i18n';
 import type { SessionActivity, SessionActivitySnapshot, SessionDetailResponse } from 'quotern-core';
 import { request } from '@/lib/api';
+import { withRequestTimeout } from '../lib/request-timeout';
 import { formatSessionDuration, formatSessionTokens, formatSessionUsd } from '@/lib/session-metric-format';
 import { sourceLabel } from '../lib/tokens';
 import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';
@@ -70,13 +71,13 @@ function SessionDetailNavigator({ row, isOpen = true, range, sessions = emptySes
   const [period] = useState(range);
   const abort = useRef(new AbortController());
   const [cache] = useState(() => new SessionDetailCache(async (source, sessionId) => {
-    const signal = () => AbortSignal.any([abort.current.signal, AbortSignal.timeout(30_000)]);
+    const read = <T,>(url: string) => withRequestTimeout(abort.current.signal, signal => request<T>(url, { signal }));
     try {
-      const result = await request<SessionDetailResponse>(sessionDetailItemQuery({ source, sessionId: sessionId! }, period), { signal: signal() });
+      const result = await read<SessionDetailResponse>(sessionDetailItemQuery({ source, sessionId: sessionId! }, period));
       return result.session ? [result.session] : [];
     } catch (error) {
       if (!isMissingSessionEndpoint(error)) throw error;
-      return (await request<SessionActivitySnapshot>(sessionDetailQuery(source, period), { signal: signal() })).sessions;
+      return (await read<SessionActivitySnapshot>(sessionDetailQuery(source, period))).sessions;
     }
   }, [...sessions, row], 'session'));
   const [frames, setFrames] = useState<DetailFrame[]>(() => [{ key: 0, source: row.source, sessionId: row.sessionId, title: sessionDisplayIdentity(row, t('usage.activity.untitledSession')).name, row: cache.get(row) ?? null }]);

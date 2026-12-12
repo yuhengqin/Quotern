@@ -52,6 +52,21 @@ function documentText(html) {
     .replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+async function fetchDocument(url, fetchImpl) {
+  const signal = AbortSignal.timeout(15000);
+  const origin = new URL(url).origin;
+  for (let redirects = 0; ; redirects++) {
+    const response = await fetchImpl(url, { headers: { Accept: 'text/html' }, signal, credentials: 'omit', redirect: 'manual', cache: 'no-store' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get('location');
+    if (!location || redirects >= 3) throw new Error('invalid-redirect');
+    const next = new URL(location, url);
+    if (next.origin !== origin || next.protocol !== 'https:' || next.username || next.password) throw new Error('invalid-redirect');
+    url = next.href;
+  }
+}
+
 export async function checkUpstreamContracts(manifest, deps = {}) {
   if (!validManifest(manifest)) return finish([{ id: 'manifest', status: 'check-failed', reason: 'invalid-manifest' }]);
   const fetchImpl = deps.fetch ?? fetch;
@@ -77,7 +92,7 @@ export async function checkUpstreamContracts(manifest, deps = {}) {
   const documents = await Promise.all(manifest.upstreams.flatMap(upstream => (upstream.documents ?? []).map(async (document, index) => {
     const row = { id: `${upstream.id}:document-${index + 1}`, kind: 'document', url: document.url, requiredText: document.requiredText, missingText: [], status: 'check-failed', reason: null };
     try {
-      const response = await fetchImpl(document.url, { headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(15000), credentials: 'omit', redirect: 'error', cache: 'no-store' });
+      const response = await fetchDocument(document.url, fetchImpl);
       if (!response.ok) throw new Error(`http-${response.status}`);
       const body = documentText(await boundedText(response, 3 * 1024 * 1024));
       row.missingText = document.requiredText.filter(text => !body.includes(text.toLowerCase().replace(/\s+/g, ' ').trim()));

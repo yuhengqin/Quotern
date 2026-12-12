@@ -28,7 +28,7 @@
       ],
       "documents": [
         { "url": "https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work", "requiredText": ["a session limit that resets every five hours", "weekly limits that reset once every week"] },
-        { "url": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-or-max-plan", "requiredText": ["shared across claude and claude code"] }
+        { "url": "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan", "requiredText": ["shared across claude and claude code"] }
       ]
     },
     {

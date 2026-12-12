@@ -34,6 +34,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function finiteNumber(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -88,6 +89,14 @@ function planLabel(value: unknown): string | null {
   return canonicalSubscriptionPlanLabel(value);
 }
 
+function cents(value: unknown): number | null {
+  if (Array.isArray(value)) return null;
+  const amount = asRecord(value);
+  if (!amount) return finiteNumber(value);
+  // A zero-valued Cent is serialized as {} by proto3.
+  return Object.keys(amount).length === 0 ? 0 : finiteNumber(amount.val);
+}
+
 function readPercent(config: Record<string, unknown>): number | null {
   const explicit = boundedPercent(
     config.creditUsagePercent ?? config.usagePercent ?? config.creditsUsedPercent,
@@ -96,9 +105,9 @@ function readPercent(config: Record<string, unknown>): number | null {
   const credits = asRecord(
     config.usage ?? config.credits ?? config.latestHistory ?? config.billingCycle,
   );
-  const monthlyLimit = finiteNumber(config.monthlyLimit ?? credits?.monthlyLimit ?? credits?.limit);
-  const used = finiteNumber(
-    config.totalUsed ?? config.includedUsed ?? credits?.totalUsed ?? credits?.includedUsed ?? credits?.used,
+  const monthlyLimit = cents(config.monthlyLimit ?? credits?.monthlyLimit ?? credits?.limit);
+  const used = cents(
+    config.used ?? config.totalUsed ?? config.includedUsed ?? credits?.totalUsed ?? credits?.includedUsed ?? credits?.used,
   );
   if (monthlyLimit === null || monthlyLimit <= 0 || used === null) return null;
   return Math.min(100, Math.max(0, used / monthlyLimit * 100));
@@ -150,14 +159,10 @@ export function mapGrokBilling(value: unknown): Pick<
           ? config.rateLimits
           : [];
   const reportedPercent = readPercent(config);
-  const hasBillingShape = rawPeriods.length > 0
-    || asRecord(config.currentPeriod ?? config.period) !== null
-    || config.billingPeriodStart != null
-    || config.billingPeriodEnd != null
-    || config.isUnifiedBillingUser != null;
-  // Proto3 omits scalar zeroes. Only a named/populated billing config is strong
-  // enough evidence to interpret a missing percentage as a real 0% reading.
-  const accountPercent = reportedPercent ?? (namedConfig && hasBillingShape ? 0 : null);
+  // Preserve the legacy repeated-period zero convention. The current ACP
+  // currentPeriod only describes dates and cannot establish utilization.
+  const accountPercent = reportedPercent ?? (namedConfig && rawPeriods.length && !('creditUsagePercent' in config)
+    && !('used' in config) && !('monthlyLimit' in config) ? 0 : null);
   const periods = rawPeriods
     .map(normalizePeriod)
     .filter((period): period is NormalizedPeriod => period !== null);
@@ -195,7 +200,7 @@ export function mapGrokBilling(value: unknown): Pick<
     .slice(0, 2);
 
   return {
-    planLabel: planLabel(root.subscriptionTier ?? config.subscriptionTier ?? root.tier ?? root.plan),
+    planLabel: planLabel(root.subscription_tier ?? root.subscriptionTier ?? config.subscriptionTier ?? root.tier ?? root.plan),
     limits,
   };
 }

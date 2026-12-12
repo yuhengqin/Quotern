@@ -4,6 +4,7 @@ import { canonicalSubscriptionPlanLabel } from './subscription-plan.js';
 export type OpenCodeSubscriptionStatus =
   | 'ready'
   | 'unsupported-plan'
+  | 'access-denied'
   | 'not-installed'
   | 'not-signed-in'
   | 'custom-provider'

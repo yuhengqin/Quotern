@@ -13,6 +13,7 @@ import { inTimeBounds } from './usage-window.js';
 import { extractAdditionalObservations } from './session-extra-observation.js';
 import type { SessionInsights } from './session-insights.js';
 import { decodeMuseUsage } from './parsers/muse.js';
+import { normalizePiUsage } from './parsers/pi-usage.js';
 
 export interface SessionBilling {
   service: string;
@@ -312,9 +313,15 @@ export function extractSessionObservation(source: string, record: Obj, context: 
     account = text(data.accountId) ? accountReference(billing(provider, auth, '').service, text(data.accountId)) : '';
     clock ??= timestamp(obj(data.time).completed ?? obj(data.time).created);
     id = `call:${text(record.id ?? data.id)}`;
-    const cached = obj(usage.cache);
-    tokenParts = { input_tokens: count(usage.input), output_tokens: count(usage.output), cached_input_tokens: count(usage.cacheRead ?? cached.read), cache_creation_input_tokens: count(usage.cacheWrite ?? cached.write), reasoning_output_tokens: count(usage.reasoningTokens ?? usage.reasoning) };
-    reportedTotal = count(usage.totalTokens);
+    if (source === 'opencode') {
+      const cached = obj(usage.cache);
+      tokenParts = { input_tokens: count(usage.input), output_tokens: count(usage.output), cached_input_tokens: count(usage.cacheRead ?? cached.read), cache_creation_input_tokens: count(usage.cacheWrite ?? cached.write), reasoning_output_tokens: count(usage.reasoningTokens ?? usage.reasoning) };
+      reportedTotal = count(usage.totalTokens);
+    } else {
+      const { total_tokens, ...parts } = normalizePiUsage(usage);
+      tokenParts = parts;
+      reportedTotal = total_tokens;
+    }
     const cost = source === 'opencode' ? data.cost : obj(usage.cost).total;
     if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) costUsd = cost;
     const capacity = positive(data.contextWindow ?? usage.contextWindow);

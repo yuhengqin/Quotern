@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { markQuotaIdentity } from './quota-identity.js';
+import { copyQuotaIdentity, markQuotaIdentity } from './quota-identity.js';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { guiCliEnvironment } from './cli-runtime.js';
@@ -86,7 +86,7 @@ function unavailable(
 
 function staleFallback(expectedKey: string, message: string): GrokSubscriptionSnapshot {
   if (!lastSuccess || lastSuccess.key !== expectedKey) return unavailable('temporarily-unavailable', message);
-  return { ...lastSuccess.snapshot, stale: true, message };
+  return copyQuotaIdentity(lastSuccess.snapshot, { ...lastSuccess.snapshot, stale: true, message });
 }
 
 function isConfigured(value: string | undefined): boolean {
@@ -321,10 +321,26 @@ export async function runGrokBillingRpc(command: string, grokHome: string): Prom
   }
 }
 
-async function readGrokAuthContent(grokHome: string): Promise<{ identity: string; key: string } | null> {
+/** Only collapse token rotations for one unambiguous OAuth scope. */
+export function grokCredentialKey(raw: string): string {
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  let store: unknown;
+  try { store = JSON.parse(raw); } catch { return hash(raw); }
+  if (!store || typeof store !== 'object' || Array.isArray(store)) return hash(raw);
+  const entries = Object.entries(store);
+  if (entries.length !== 1) return hash(raw);
+  const [scope, auth] = entries[0]!;
+  if (auth?.auth_mode !== 'oidc' || typeof auth.user_id !== 'string' || !auth.user_id.trim()
+    || typeof auth.oidc_issuer !== 'string' || !auth.oidc_issuer || !auth.oidc_client_id
+    || scope !== auth.oidc_issuer.replace(/\/+$/, '') + '::' + auth.oidc_client_id) return hash(raw);
+  return hash(JSON.stringify(['grok', scope, auth.user_id, auth.principal_type, auth.principal_id, auth.team_id, auth.organization_id]));
+}
+
+async function readGrokAuthContent(grokHome: string): Promise<string | null> {
+  const override = process.env.GROK_AUTH_PATH?.trim();
+  const file = override ? path.resolve(homedir(), override) : path.join(grokHome, 'auth.json');
   try {
-    const identity = await readFile(path.join(grokHome, 'auth.json'), 'utf8');
-    return { identity, key: createHash('sha256').update(identity).digest('hex') };
+    return grokCredentialKey(await readFile(file, 'utf8'));
   } catch {
     return null;
   }
@@ -334,7 +350,7 @@ async function verifyGrokAuth(
   grokHome: string,
   expectedKey: string,
   generation: number,
-): Promise<{ ok: true; identity: string } | { ok: false; snapshot: GrokSubscriptionSnapshot }> {
+): Promise<{ ok: true } | { ok: false; snapshot: GrokSubscriptionSnapshot }> {
   if (generation !== cacheGeneration || expectedKey !== lastCredentialKey) {
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度') };
   }
@@ -347,17 +363,16 @@ async function verifyGrokAuth(
     clearGrokCache(snap);
     return { ok: false, snapshot: snap };
   }
-  if (current.key !== expectedKey) {
+  if (current !== expectedKey) {
     clearGrokCache(null);
     return { ok: false, snapshot: unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度') };
   }
-  return { ok: true, identity: current.identity };
+  return { ok: true };
 }
 
 async function fetchFreshGrokSubscription(
   command: string,
   grokHome: string,
-  identity: string,
   key: string,
   generation: number,
 ): Promise<GrokSubscriptionSnapshot> {
@@ -376,7 +391,7 @@ async function fetchFreshGrokSubscription(
       stale: false,
       message: null,
     };
-    markQuotaIdentity(snapshot, identity);
+    markQuotaIdentity(snapshot, key);
     if (generation === cacheGeneration && key === lastCredentialKey) {
       lastSuccess = { key, snapshot };
     }
@@ -432,37 +447,37 @@ export async function readGrokSubscription(
     if (lastCredentialKey === null) {
       return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Grok Build');
     }
-    if (auth.key !== lastCredentialKey) {
+    if (auth !== lastCredentialKey) {
       return unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
     }
   } else {
     latestObservedOrder = readOrder;
     latestNegativeSnapshot = null;
-    if (auth.key !== lastCredentialKey) {
+    if (auth !== lastCredentialKey) {
       lastSuccess = null;
       requestInFlight = null;
-      lastCredentialKey = auth.key;
+      lastCredentialKey = auth;
       cacheGeneration += 1;
     }
   }
-  const cached = lastSuccess && lastSuccess.key === auth.key ? lastSuccess.snapshot : null;
+  const cached = lastSuccess && lastSuccess.key === auth ? lastSuccess.snapshot : null;
   const cacheAge = cached?.fetchedAt
     ? Date.now() - cached.fetchedAt * 1_000
     : Number.POSITIVE_INFINITY;
   if (!options.forceRefresh && cached && cacheAge <= CACHE_TTL_MS) return cached;
-  if (requestInFlight && requestInFlight.key === auth.key && !options.forceRefresh) return requestInFlight.promise;
-  if (requestInFlight && requestInFlight.key === auth.key && options.forceRefresh) {
+  if (requestInFlight && requestInFlight.key === auth && !options.forceRefresh) return requestInFlight.promise;
+  if (requestInFlight && requestInFlight.key === auth && options.forceRefresh) {
     await requestInFlight.promise.catch(() => {});
   }
   if (lastCredentialKey === null) {
     return latestNegativeSnapshot ?? unavailable('not-signed-in', '请先登录 Grok Build');
   }
-  if (auth.key !== lastCredentialKey) {
+  if (auth !== lastCredentialKey) {
     return unavailable('temporarily-unavailable', 'Grok 账号已变化，请刷新额度');
   }
   const generation = cacheGeneration;
-  const pending = fetchFreshGrokSubscription(command, grokHome, auth.identity, auth.key, generation);
-  requestInFlight = { key: auth.key, promise: pending };
+  const pending = fetchFreshGrokSubscription(command, grokHome, auth, generation);
+  requestInFlight = { key: auth, promise: pending };
   try {
     return await pending;
   } finally {

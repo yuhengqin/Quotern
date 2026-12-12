@@ -1,16 +1,19 @@
-import { quotaNodeFetch } from './quota-fetch-state.js';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { opencodeDataDir } from '../../paths.js';
+import { quotaNodeFetch } from './quota-fetch-state.js';
 import { markQuotaIdentity } from './quota-identity.js';
+import { createSubscriptionCache } from './subscription-cache.js';
 import {
   mapOpenCodeUsage,
   type OpenCodeSubscriptionSnapshot,
 } from '../shared/opencode-subscription.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
-const CACHE_TTL_MS = 60_000;
+const cache = createSubscriptionCache<OpenCodeSubscriptionSnapshot>();
 const OFFICIAL_HOSTS = new Set([
   'https://opencode.ai',
   'https://api.opencode.ai',
@@ -20,27 +23,13 @@ interface OpenCodeCredentials {
   token: string;
 }
 
-let lastSuccess: OpenCodeSubscriptionSnapshot | null = null;
-let requestInFlight: Promise<OpenCodeSubscriptionSnapshot> | null = null;
-
-function expandHome(value: string): string {
-  if (value === '~') return homedir();
-  if (value.startsWith('~/') || value.startsWith('~\\')) return path.join(homedir(), value.slice(2));
-  return path.resolve(value);
-}
-
 function openCodeHome(): string {
-  const configured = process.env.OPENCODE_HOME?.trim();
-  if (configured) return expandHome(configured);
-  if (process.platform === 'darwin') {
-    return path.join(homedir(), 'Library', 'Application Support', 'opencode');
-  }
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA?.trim() || path.join(homedir(), 'AppData', 'Roaming');
-    return path.join(appData, 'opencode');
-  }
-  const xdg = process.env.XDG_DATA_HOME?.trim() || path.join(homedir(), '.local', 'share');
-  return path.join(xdg, 'opencode');
+  const primary = opencodeDataDir();
+  if (process.env.OPENCODE_HOME?.trim() || process.env.XDG_DATA_HOME?.trim() || existsSync(path.join(primary, 'auth.json'))) return primary;
+  const legacy = process.platform === 'darwin'
+    ? path.join(homedir(), 'Library', 'Application Support', 'opencode')
+    : process.platform === 'win32' ? path.join(process.env.APPDATA?.trim() || path.join(homedir(), 'AppData', 'Roaming'), 'opencode') : null;
+  return legacy && existsSync(path.join(legacy, 'auth.json')) ? legacy : primary;
 }
 
 function unavailable(
@@ -57,11 +46,6 @@ function unavailable(
   };
 }
 
-function staleFallback(message: string): OpenCodeSubscriptionSnapshot {
-  if (!lastSuccess) return unavailable('temporarily-unavailable', message);
-  return { ...lastSuccess, stale: true, message };
-}
-
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -74,29 +58,13 @@ export function parseOpenCodeCredentials(value: unknown): OpenCodeCredentials | 
     : value;
   const record = asRecord(root);
   if (!record) return null;
-  // Only the `go` entry is treated as an official OpenCode Go subscription
-  // credential. Generic `apiKey`/`token` fields are BYOK and rejected.
-  const goEntry = asRecord(record.go);
-  if (goEntry) {
-    const token = pickToken(goEntry);
-    if (token) return { token };
-  }
-  return null;
-}
-
-function pickToken(record: Record<string, unknown>): string | null {
-  const token = record.token ?? record.apiKey ?? record.api_key;
-  return typeof token === 'string' && token.trim().length > 12 ? token.trim() : null;
-}
-
-async function readOpenCodeAuth(): Promise<OpenCodeCredentials | null> {
-  const authPath = path.join(openCodeHome(), 'auth.json');
-  try {
-    const text = await readFile(authPath, 'utf8');
-    return parseOpenCodeCredentials(JSON.parse(text));
-  } catch {
-    return null;
-  }
+  // Never pick a generic BYOK key, a Zen key or a different provider's credential.
+  const official = asRecord(record['opencode-go']);
+  const legacy = asRecord(record.go);
+  const token = Object.hasOwn(record, 'opencode-go')
+    ? (official?.type === 'api' ? official.key : null)
+    : legacy?.token ?? legacy?.apiKey ?? legacy?.api_key;
+  return typeof token === 'string' && token.trim().length > 12 ? { token: token.trim() } : null;
 }
 
 export function hasCustomOpenCodeConfiguration(env: NodeJS.ProcessEnv): boolean {
@@ -110,9 +78,9 @@ export function hasCustomOpenCodeConfiguration(env: NodeJS.ProcessEnv): boolean 
 }
 
 async function fetchUsage(token: string): Promise<{ ok: boolean; status: number; value: unknown }> {
-  const response = await quotaNodeFetch('https://opencode.ai/zen/go/v1/usage', {
+  const response = await quotaNodeFetch('https://opencode.ai/inference/go/v1/usage', {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error',
   });
   return {
     ok: response.ok,
@@ -121,30 +89,26 @@ async function fetchUsage(token: string): Promise<{ ok: boolean; status: number;
   };
 }
 
-async function fetchFreshOpenCodeSubscription(): Promise<OpenCodeSubscriptionSnapshot> {
-  if (!existsSync(openCodeHome())) {
-    return unavailable('not-installed', '未检测到本机 OpenCode');
-  }
-  const credentials = await readOpenCodeAuth();
-  if (!credentials) return unavailable('not-signed-in', '请先登录 OpenCode Go');
-
+async function fetchFreshOpenCodeSubscription(credentials: OpenCodeCredentials): Promise<OpenCodeSubscriptionSnapshot> {
+  const failed = (message: string) => unavailable('temporarily-unavailable', message);
   try {
     const response = await fetchUsage(credentials.token);
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 403) return unavailable('access-denied', '此密钥无法查询 OpenCode Go 订阅额度');
+    if (response.status === 401) {
       return unavailable('expired', 'OpenCode Go 登录已过期，请重新登录');
     }
     if (response.status === 429) {
-      return staleFallback('OpenCode Go 配额请求过于频繁，请稍后重试');
+      return failed('OpenCode Go 配额请求过于频繁，请稍后重试');
     }
     if (response.status >= 500) {
-      return staleFallback('OpenCode Go 配额服务暂时不可用，请稍后重试');
+      return failed('OpenCode Go 配额服务暂时不可用，请稍后重试');
     }
     if (!response.ok || response.status >= 400) {
-      return staleFallback('暂时无法读取 OpenCode Go 订阅配额');
+      return failed('暂时无法读取 OpenCode Go 订阅配额');
     }
     const mapped = mapOpenCodeUsage(response.value);
     if (mapped.limits.length === 0) {
-      return staleFallback('OpenCode Go 暂未返回可用的订阅配额');
+      return failed('OpenCode Go 暂未返回可用的订阅配额');
     }
     const snapshot: OpenCodeSubscriptionSnapshot = {
       status: 'ready',
@@ -155,10 +119,24 @@ async function fetchFreshOpenCodeSubscription(): Promise<OpenCodeSubscriptionSna
       message: null,
     };
     markQuotaIdentity(snapshot, credentials);
-    lastSuccess = snapshot;
     return snapshot;
   } catch {
-    return staleFallback('网络异常，暂时无法读取 OpenCode Go 配额');
+    return failed('网络异常，暂时无法读取 OpenCode Go 配额');
+  }
+}
+
+async function readOpenCodeAuth(): Promise<OpenCodeCredentials | OpenCodeSubscriptionSnapshot> {
+  if (hasCustomOpenCodeConfiguration(process.env)) {
+    return unavailable('custom-provider', '自定义模型无法获取配额');
+  }
+  const home = openCodeHome();
+  if (!existsSync(home)) return unavailable('not-installed', '未检测到本机 OpenCode');
+  try {
+    return parseOpenCodeCredentials(await readFile(path.join(home, 'auth.json'), 'utf8'))
+      ?? unavailable('not-signed-in', '请先登录 OpenCode Go');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return unavailable('not-signed-in', '请先登录 OpenCode Go');
+    return unavailable('access-denied', '无法读取 OpenCode 登录信息，请检查文件权限');
   }
 }
 
@@ -166,18 +144,18 @@ async function fetchFreshOpenCodeSubscription(): Promise<OpenCodeSubscriptionSna
 export async function readOpenCodeSubscription(
   options: { forceRefresh?: boolean } = {},
 ): Promise<OpenCodeSubscriptionSnapshot> {
-  if (hasCustomOpenCodeConfiguration(process.env)) {
-    return unavailable('custom-provider', '自定义模型无法获取配额');
+  const credentials = await readOpenCodeAuth();
+  if ('status' in credentials) {
+    cache.clear();
+    return credentials;
   }
-  const cacheAge = lastSuccess?.fetchedAt
-    ? Date.now() - lastSuccess.fetchedAt * 1_000
-    : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight) return requestInFlight;
-  requestInFlight = fetchFreshOpenCodeSubscription();
-  try {
-    return await requestInFlight;
-  } finally {
-    requestInFlight = null;
+  const key = createHash('sha256').update(credentials.token).digest('hex');
+  const snapshot = await cache(key, () => fetchFreshOpenCodeSubscription(credentials), options.forceRefresh);
+  const current = await readOpenCodeAuth();
+  if ('status' in current) {
+    cache.clear();
+    return current;
   }
+  if (current.token !== credentials.token) return unavailable('temporarily-unavailable', 'OpenCode Go 账号已变化，请刷新额度');
+  return snapshot;
 }

@@ -127,6 +127,8 @@ input_tokens + output_tokens + cached_input_tokens
 
 会话数按来源和逻辑会话去重，总消息数只计用户与 AI 逻辑消息，排除工具、元数据及事件镜像。日期筛选只使用范围内的消息：跨天会话计一次，总时长是各会话范围内首末消息跨度之和；同时进行的会话分别累计。不具备完整消息元数据的来源显示覆盖不完整。
 
+Pi 的 `reasoning` 和 OMP 的 `reasoningTokens` 都已包含在 `output` 中。解析时将推理从普通输出中拆出，保留上游额外报告的总量。OpenCode 的持久化输出已扣除推理。Pi 和 OMP 新采集记录及可重读的会话明细采用修正后的口径。历史汇总桶缺少逐条归属，升级时不盲目扣减，因此旧汇总与重新读取的明细可能存在差异。
+
 Schema 8 增加独立用量事件与上下文观察，首批支持 Claude、Codex、OpenCode、Pi、OMP，不改变既有消息计数或 Token 桶。OpenCode SQL 只投影用量、模型、provider、费用和时钟，计入 compaction 调用但不把它计作逻辑消息。旧缓存继续可读并重扫仍存在的日志，已删除的原始日志无法恢复会话用量归属。
 
 Claude 和 Codex 的文件快照用 `usageRevision` 单独记录会话计量规则版本。旧快照在下一次发现对应日志时从头重读该文件，暂时缺失的文件保留历史，重现后再更新。重读不修改用量队列和采集游标。两条路径分别从原始日志提取数据，能确认事件身份时，可用会话观察的 `pricingFact.id` 核对计量事件的 `evidenceRef`，参见[逐笔对账回放](../packages/core/test/collector-replay.test.ts)。

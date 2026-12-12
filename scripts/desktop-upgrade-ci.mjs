@@ -84,9 +84,12 @@ async function windows(work, oldSetup) {
     const temporary = join(work, stage, 'tmp');
     const browserLog = join(temporary, 'webview2.log');
     await mkdir(temporary, { recursive: true });
-    const launcher = join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
+    // Server 2022 uses its normal interactive account. Only the Windows 11
+    // runner requires a lower integrity level for its WebView2 environment.
+    const direct = process.arch === 'x64';
+    const launcher = direct ? executable : join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
     const probe = await launchProbe(launcher, join(work, stage), {
-      webview2: true, args: [executable],
+      webview2: true, args: direct ? [] : [executable],
       prepare(env) {
         delete env.PORTABLE_EXECUTABLE_FILE;
         // This is an empty hosted Windows account. Let the OS locate its installed
@@ -144,7 +147,8 @@ async function windows(work, oldSetup) {
         $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
           Where-Object { $_.ParentProcessId -in $hostIds -or $_.CommandLine -like "*$env:QUOTERN_TEST_WEBVIEW*" })
         [PSCustomObject]@{
-          Host = @($apps | Where-Object { $_.Name -eq 'Quotern.exe' -and $_.ParentProcessId -in $hostIds }).Count
+          Host = @($apps | Where-Object { $_.Name -eq 'Quotern.exe' -and ($_.ProcessId -eq $root -or $_.ParentProcessId -in $hostIds) }).Count
+          WebViewVersion = @((Get-Item (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft/EdgeWebView/Application/*/msedgewebview2.exe') -ErrorAction SilentlyContinue).VersionInfo.FileVersion)
           Runtimes = @($apps | Where-Object { $_.Name -eq 'quotern-node.exe' -and $_.ParentProcessId -in $hostIds }).Count
           WebViews = $views.Count
           Renderers = @($views | Where-Object { $_.CommandLine -match '--type=renderer' }).Count

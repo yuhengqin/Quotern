@@ -40,7 +40,7 @@ test('安装升级验收只允许手动执行，覆盖四种原生运行器，�
   assert.ok(previous >= 0 && previous < build && build < upgrade);
   assert.doesNotMatch(JSON.stringify(workflow), /build:desktop:win/);
   const launcher = job.steps.find(step => step.run?.includes('windows-upgrade-launch.c'));
-  assert.equal(launcher.if, "runner.os == 'Windows'");
+  assert.equal(launcher.if, "matrix.os == 'windows-11-arm'");
   assert.match(launcher.run, /Set-Location \$env:RUNNER_TEMP/);
   assert.match(script, /launchProbe\(launcher,/);
 });

@@ -62,15 +62,13 @@ test('saveCursors leaves existing cursors.json and memory cache untouched on wri
     await saveCursors(dir, { claude: { files: {}, seenHashes: ['keep'], seenUsage: {} } });
     const original = await readFile(target, 'utf8');
 
-    // Directory named like the target parent is writable, so make target unreplaceable
-    // by passing a path under a non-existent dir in writeFileAtomic directly, and verify
-    // saveCursors against a directory blocking cursors.json would reject without mutating cache.
     await rm(target);
     await writeFile(join(dir, 'file-blocker'), 'x', 'utf8');
     const blockedDir = join(dir, 'file-blocker', 'nested');
     resetCursorsCache(blockedDir);
     await assert.rejects(
       saveCursors(blockedDir, { claude: { files: {}, seenHashes: ['new'], seenUsage: {} } }),
+      { code: 'ENOTDIR' },
     );
     await assert.rejects(loadCursors(blockedDir), { code: 'ENOTDIR' });
 
@@ -79,6 +77,25 @@ test('saveCursors leaves existing cursors.json and memory cache untouched on wri
     assert.deepEqual((await loadCursors(dir)).claude?.seenHashes, ['keep']);
   } finally {
     resetCursorsCache();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadCursors distinguishes an uninitialized directory from a file ancestor even on a cache hit', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tud-cursors-missing-'));
+  const ancestor = join(dir, 'data');
+  const nested = join(ancestor, 'first', 'second');
+  try {
+    assert.deepEqual(await loadCursors(dir), {});
+    assert.deepEqual(await loadCursors(nested), {});
+    assert.deepEqual(await readdir(dir), []);
+
+    await writeFile(ancestor, 'x');
+    await assert.rejects(loadCursors(ancestor), { code: 'ENOTDIR' });
+    await assert.rejects(loadCursors(nested), { code: 'ENOTDIR' });
+  } finally {
+    resetCursorsCache(dir);
+    resetCursorsCache(nested);
     await rm(dir, { recursive: true, force: true });
   }
 });

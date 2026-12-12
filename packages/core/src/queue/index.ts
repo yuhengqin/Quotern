@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { renameReplacing } from '../atomic-file.js';
 import { withDataTransaction } from '../data-transaction.js';
 import { validStoredBucket } from './validation.js';
@@ -155,6 +155,27 @@ export async function commitUsageBatch(dir: string, rows: QueueBucket[], cursors
 export async function loadCursors(dataDir: string): Promise<CursorsFile> {
   const file = join(dataDir, 'cursors.json');
   const stamp = await cursorStamp(file);
+  if (!stamp && process.platform === 'win32') {
+    // Windows can report ENOENT for a descendant of a file. Check the nearest
+    // existing ancestor only when the cursor file itself could not be found.
+    let ancestor = resolve(dataDir);
+    for (;;) {
+      const info = await stat(ancestor).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (info) {
+        if (!info.isDirectory()) {
+          throw Object.assign(new Error(`Cursor path has a non-directory ancestor: ${ancestor}`), {
+            code: 'ENOTDIR', path: file,
+          });
+        }
+        break;
+      }
+      const parent = dirname(ancestor);
+      if (parent === ancestor) break;
+      ancestor = parent;
+    }
+  }
   const hit = cursorsCache.get(dataDir);
   if (hit?.stamp === stamp) return hit.value;
   const serialized = stamp ? (await readFile(file, 'utf8')).trim() : '{}';

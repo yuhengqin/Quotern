@@ -254,7 +254,7 @@ function normalizeDailyRow(
     outputTokens,
     // 总 Token 用 API 五类之和；有真实 I/O 时输入/输出可小于总（cache 等不进两卡）。
     totalTokens: row.tokens,
-    costUsd: roundCostPrecision(row.costUsd),
+    costUsd: row.costUsd,
     ...(row.unpricedTokens && row.unpricedTokens > 0 ? { unpricedTokens: row.unpricedTokens } : {}),
     durationMinutes: 0,
     ...(row.localMetrics
@@ -330,8 +330,4 @@ function aggregateDailyRows(
 function formatDateLabel(value: string) {
   const [, month = '', day = ''] = value.slice(0, 10).split('-');
   return `${Number(month)}/${Number(day)}`;
-}
-
-function roundCostPrecision(value: number) {
-  return Math.round(value * 1e8) / 1e8;
 }

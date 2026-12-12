@@ -146,9 +146,9 @@ export function buildSummaryFromRange(
 
   return {
     totalTokens,
-    totalCostUsd: Math.round(totalCostUsd * 1e8) / 1e8,
+    totalCostUsd,
     todayTokens,
-    todayCostUsd: Math.round(todayCostUsd * 1e8) / 1e8,
+    todayCostUsd,
     statsSince,
     bySource,
   };
@@ -197,14 +197,14 @@ function buildBySourceFromModels(
       source,
       localMetrics: mergeCompleteLocalMetrics(v.metricParts),
       tokens: v.tokens,
-      costUsd: Math.round(v.costUsd * 1e8) / 1e8,
+      costUsd: v.costUsd,
       pct: grand > 0 ? (v.tokens / grand) * 100 : 0,
       models: Array.from(v.models.entries())
         .map(([model, m]) => ({
           model,
           localMetrics: mergeCompleteLocalMetrics(m.metricParts),
           tokens: m.tokens,
-          costUsd: Math.round(m.costUsd * 1e8) / 1e8,
+          costUsd: m.costUsd,
           pct: v.tokens > 0 ? (m.tokens / v.tokens) * 100 : 0,
         }))
         .sort((a, b) => b.tokens - a.tokens),
@@ -300,10 +300,6 @@ function normalizeDistribution(
     summary.totalTokens,
     visible.map((row) => row.tokens),
   );
-  const costValues = allocateDecimal(
-    summary.totalCostUsd,
-    visible.map((row) => row.costUsd || row.tokens),
-  );
   const durationValues = allocateInteger(
     summary.totalDurationMinutes,
     visible.map((row) => row.tokens),
@@ -314,7 +310,7 @@ function normalizeDistribution(
     label: row.label,
     color: chartColor(index),
     tokens: tokenValues[index] ?? 0,
-    costUsd: costValues[index] ?? 0,
+    costUsd: row.costUsd,
     durationMinutes: durationValues[index] ?? 0,
   }));
 }
@@ -346,6 +342,12 @@ function allocateInteger(total: number, weights: number[]): number[] {
 }
 
 function allocateDecimal(total: number, weights: number[]): number[] {
+  // Compact daily snapshots lack individual model prices. Keep their existing
+  // whole-cent allocation when exact, but never round away a fractional cent.
+  if (Math.round(total * 100) / 100 !== total) {
+    const weightTotal = weights.reduce((sum, value) => sum + value, 0);
+    return weights.map(weight => weightTotal > 0 ? (weight / weightTotal) * total : 0);
+  }
   return allocateInteger(Math.round(total * 100), weights).map(
     (value) => value / 100,
   );

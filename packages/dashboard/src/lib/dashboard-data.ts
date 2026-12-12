@@ -298,7 +298,7 @@ function normalizeDailyRow(
     outputTokens,
     // 总 Token 用 API 五类之和；有真实 I/O 时输入/输出可小于总（cache 等不进两卡）。
     totalTokens: row.tokens,
-    costUsd: roundCostPrecision(row.costUsd),
+    costUsd: row.costUsd,
     ...(row.unpricedTokens && row.unpricedTokens > 0 ? { unpricedTokens: row.unpricedTokens } : {}),
     durationMinutes,
     ...(row.localMetrics
@@ -342,7 +342,7 @@ function buildRecentSevenDays(
 function aggregateDailyRows(
   rows: DashboardDailyUsageRow[],
 ): DashboardUsageSummary {
-  const totals = rows.reduce<DashboardUsageSummary>(
+  return rows.reduce<DashboardUsageSummary>(
     (current, row) => ({
       inputTokens: current.inputTokens + row.inputTokens,
       outputTokens: current.outputTokens + row.outputTokens,
@@ -369,11 +369,6 @@ function aggregateDailyRows(
       totalDurationMinutes: 0,
     },
   );
-
-  return {
-    ...totals,
-    totalCostUsd: roundCostPrecision(totals.totalCostUsd),
-  };
 }
 
 /**
@@ -489,10 +484,6 @@ function buildMetricTrend(
 function formatDateLabel(value: string) {
   const [, month = '', day = ''] = value.slice(0, 10).split('-');
   return `${Number(month)}/${Number(day)}`;
-}
-
-function roundCostPrecision(value: number) {
-  return Math.round(value * 1e8) / 1e8;
 }
 
 function safeRatio(part: number, total: number, fallback: number) {

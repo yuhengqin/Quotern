@@ -35,19 +35,19 @@ function defaultPath(nodePath: string, home: string): string {
   return [...new Set(parts)].join(':');
 }
 
-/** Quote a systemd unit value; `%` is a specifier and must be doubled. */
+function escapeSpecifiers(value: string): string {
+  return value.replace(/%/g, '%%');
+}
+
+/** Quote one ExecStart argument or Environment assignment. */
 export function systemdQuote(value: string): string {
-  const escapedPct = value.replace(/%/g, '%%');
-  if (/^[A-Za-z0-9_./:@+=,-]+$/.test(value)) return escapedPct;
+  if (/^[A-Za-z0-9_./:@+=,-]+$/.test(value)) return value;
+  const escapedPct = escapeSpecifiers(value);
   return `"${escapedPct.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 function envLine(key: string, value: string): string {
-  const assignment = `${key}=${value.replace(/%/g, '%%')}`;
-  if (/^[A-Za-z0-9_]+=[A-Za-z0-9_./:@+=,-]+$/.test(`${key}=${value}`)) {
-    return `Environment=${key}=${value}`;
-  }
-  return `Environment="${assignment.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `Environment=${systemdQuote(`${key}=${value}`)}`;
 }
 
 export function buildLinuxUnit(
@@ -57,8 +57,8 @@ export function buildLinuxUnit(
   logPath: string,
 ): string {
   const execStart = [nodePath, ...args].map(systemdQuote).join(' ');
-  const quotedHome = systemdQuote(home);
-  const output = `append:${systemdQuote(logPath)}`;
+  // WorkingDirectory and append: consume the entire path, including any quotes.
+  const output = `append:${escapeSpecifiers(logPath)}`;
   return `[Unit]
 Description=Quotern CLI
 After=default.target
@@ -66,7 +66,7 @@ After=default.target
 [Service]
 Type=simple
 ExecStart=${execStart}
-WorkingDirectory=${quotedHome}
+WorkingDirectory=${escapeSpecifiers(home)}
 Restart=always
 RestartSec=3
 ${envLine('HOME', home)}

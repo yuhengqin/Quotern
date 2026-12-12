@@ -48,6 +48,12 @@ pnpm --filter quotern-desktop test
 
 测试报告要区分自动化断言、当前机器检查和平台实机结果。某平台跳过的测试不能写成已通过；桌面单元测试也不能代替签名安装包、更新安装或原生窗口验收。
 
+## 采集器兼容回放
+
+在仓库根运行 `corepack pnpm test:replay`，只执行[回放目录](../packages/core/test/fixtures/replay-catalog.ts)登记的采集用例。常规 Core 测试和 CI 也会检查这些用例的实际通过记录。新增来源时，必须在 `SYNC_SOURCE_IDS` 对应的目录项登记至少一个解析或同步用例。每个用例用测试文件名和完整标题定位，跳过、待办和重命名未同步都会导致检查失败。定位单个用例时，可在 `packages/core` 中直接用 `node --test` 运行已编译的对应测试。
+
+记录已验证的文件结构或字段组合。没有上游版本证据时不推定版本号。JSONL、CSV、SQLite、压缩记录和接口快照用合成数据或脱敏样本复现，保留计量与去重所需字段，不放入真实账号、凭据、对话和工作路径。数据库等二进制样本由用例临时生成。[流式日志样本](../packages/core/test/fixtures/usage-replay/)经真实同步入口逐行分段写入，每次重新读取磁盘游标，和一次读完的结果对照。新增格式时同时核对五项 Token、时间归属、身份依据、费用和重复读取，不能只判断文件可读。
+
 ## 源码组合与配置
 
 保留可构建的依赖闭包：CLI 构建要用 Dashboard dist，Dashboard 和 Desktop 都依赖 Core；同时需要根 workspace、TypeScript 配置、lockfile、脚本及实际引用的资源文件。精简源码后从干净目录重新安装并构建所保留入口，避免本机旧 dist 掩盖缺文件。

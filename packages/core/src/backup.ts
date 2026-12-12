@@ -7,7 +7,7 @@ import { readRuntimeOwner, isPidAlive } from './runtime-pid.js';
 import { validateManualPricing } from './pricing/manual-pricing.js';
 import { validQuotaPatch } from './quota/readers/quota-store.js';
 import { validateStoredAchievements } from './achievements/store.js';
-import { validateBackupCursors, validateBackupSessions } from './backup-validation.js';
+import { safeConfig, validateBackupCursors, validateBackupSessions } from './backup-validation.js';
 
 export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 export const MAX_BACKUP_DOCUMENT_BYTES = 256 * 1024 * 1024;
@@ -40,13 +40,6 @@ const allowed = (path: string) => ['config.json', 'cursors.json', 'pricing-manua
   || ['desktop/quota/history.json', 'desktop/quota/preferences.json'].includes(path)
   || /^queue\/\d{4}-(?:0[1-9]|1[0-2])\.jsonl$/.test(path) || /^sessions\/[a-z][a-z0-9-]{0,63}\.json$/.test(path);
 function fail(code = 'BACKUP_INVALID'): never { throw new Error(code); }
-
-function safeConfig(value: unknown): Record<string, unknown> {
-  if (!record(value) || !stamp(value.statsSince) || value.localCollectSince !== undefined && !stamp(value.localCollectSince)
-    || value.coveredBeforeBackfill !== undefined && !stamp(value.coveredBeforeBackfill)
-    || value.lastSyncAt !== undefined && value.lastSyncAt !== null && !stamp(value.lastSyncAt)) return fail();
-  return Object.fromEntries(['statsSince', 'localCollectSince', 'coveredBeforeBackfill', 'lastSyncAt'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
-}
 
 function validateContent(path: string, content: string, onUsage?: (row: Record<string, unknown>) => void): void {
   if (path.startsWith('desktop/quota/')) path = path.slice('desktop/'.length);

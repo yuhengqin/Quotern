@@ -66,11 +66,11 @@ function formatCsv(report: UsageReport): string {
   return [header, ...lines].join('\r\n');
 }
 
-function cleanText(value: unknown): string {
+export function cleanText(value: unknown): string {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
 }
 
-function money(value: number, locale: SupportedLocale): string {
+export function money(value: number, locale: SupportedLocale): string {
   return new Intl.NumberFormat(locale, {
     style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: 6, maximumFractionDigits: 6,

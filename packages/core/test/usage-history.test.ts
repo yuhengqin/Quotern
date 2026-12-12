@@ -1,0 +1,174 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { readUsageReport } from '../src/usage-report.js';
+import { applyRemotePricingOverlay, getPricingFingerprint, getPricingStatus, resetPricingRuntime } from '../src/pricing/index.js';
+import { encodeUsageBatch, NEXT_CURSORS, PENDING_BATCH } from '../src/queue/storage.js';
+import { readUsageAudit, readUsageTrace, compareUsageHistory } from '../src/usage-history.js';
+import type { QueueBucket } from '../src/types.js';
+
+const now = new Date('2026-10-20T00:00:00Z');
+const query = { fromDate: '2026-10-16', toDate: '2026-10-16' };
+const hour = '2026-10-15T16:00:00.000Z';
+const hash = (id: string) => createHash('sha256').update(id).digest('hex');
+const parts = (n: number) => ({ input_tokens: n, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0 });
+const row = (n: number, patch: Partial<QueueBucket> = {}): QueueBucket => ({
+  hour_start: hour, source: 'codex', collector: 'codex-cli', project: 'fixture', model: 'test-unit',
+  ...parts(n), total_tokens: n, conversation_count: 1, ...patch,
+});
+const fact = (id: string, n: number) => ({ ...parts(n), requestInputTokens: n, timestamp: hour, id: hash(id) });
+const file = (dir: string) => join(dir, 'queue/2026-10.jsonl');
+const encode = (rows: unknown[]) => rows.map(row => JSON.stringify(row) + '\n').join('');
+const rate = (n: number) => JSON.stringify({ version: 1, models: { 'test-unit': { input: n } } });
+async function fixture(t: TestContext, rows: QueueBucket[]) {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-usage-history-'));
+  t.after(async () => { resetPricingRuntime(); await rm(dir, { recursive: true, force: true }); });
+  await mkdir(join(dir, 'queue'));
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ statsSince: '2026-10-01T00:00:00Z', hostname: 'sensitive-host' }));
+  await writeFile(join(dir, 'pricing-manual.json'), rate(1));
+  await writeFile(file(dir), encode(rows));
+  return dir;
+}
+async function state(dir: string) {
+  const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter(f => f.isFile()).map(f => join(f.parentPath, f.name)).sort();
+  return Promise.all(files.map(async path => [path, hash(await readFile(path, 'utf8'))]));
+}
+
+test('trace retains physical revisions, applies pending absolute rows once, and matches normal usage selection', async t => {
+  const request = { ...fact('request', 60), sessionRef: hash('session'), accountRef: hash('creator') };
+  const dir = await fixture(t, [row(45), row(70), row(70), row(33, { project: 'elsewhere' }), row(500, { hour_start: '2026-10-15T15:30:00Z' })]);
+  await writeFile(join(dir, NEXT_CURSORS), '{}');
+  await writeFile(join(dir, PENDING_BATCH), encodeUsageBatch([row(100, { pricing_requests: [request] })], '{}'));
+  const before = await state(dir);
+  const filters = { ...query, project: 'fixture', sources: ['codex'] };
+  const normal = await readUsageReport(dir, filters, { now });
+  const trace = await readUsageTrace(dir, filters, { now });
+  assert.deepEqual(trace.summary, normal.summary);
+  assert.equal(trace.summary.tokens, 100);
+  assert.equal(trace.summary.knownCostUsd, 0.0001);
+  assert.equal(trace.storage.pending, true);
+  assert.equal(trace.records.length, 1);
+  assert.equal(trace.attribution.withSessionTokens, 60);
+  assert.equal(trace.attribution.withAccountTokens, 60);
+  assert.equal(trace.attribution.unknownAccountTokens, 40);
+  assert.deepEqual(trace.records[0]!.revisions.map(r => [r.kind, r.line, r.tokens, r.deltaTokens]), [
+    ['initial', 1, 45, 45], ['replacement', 2, 70, 25], ['repeated', 3, 70, 0], ['pending', 1, 100, 30],
+  ]);
+  assert.equal(trace.records[0]!.revisions[0]!.file, 'queue/2026-10.jsonl');
+  assert.equal(trace.records[0]!.revisions.at(-1)!.file, PENDING_BATCH);
+  assert.deepEqual(trace.records[0]!.events.map(e => e.tokens), [60, 40]);
+  assert.doesNotMatch(JSON.stringify(trace), /sensitive-host|quotern-usage-history-/);
+  assert.deepEqual(await state(dir), before);
+});
+
+test('audit reports malformed lines and duplicated evidence without exposing data or discarding later rows', async t => {
+  const shared = fact('same', 50);
+  const dir = await fixture(t, [row(50, { pricing_requests: [shared] })]);
+  await appendFile(file(dir), '\n{"sensitive-prompt"\n{}\n' + encode([row(60, { project: 'other', total_tokens: 8, pricing_requests: [shared] })]));
+  const before = await state(dir);
+  const report = await readUsageAudit(dir, query, { now });
+  assert.equal(report.summary.tokens, 110);
+  assert.equal(report.complete, false);
+  assert.equal(report.issues.counts.invalid_json, 1);
+  assert.equal(report.issues.counts.invalid_bucket, 1);
+  assert.equal(report.issues.counts.total_mismatch, 1);
+  assert.equal(report.issues.counts.duplicate_across_buckets, 1);
+  assert.equal(report.issues.examples.find(i => i.code === 'invalid_json')!.line, 3);
+  assert.doesNotMatch(JSON.stringify(report), /sensitive-prompt|sensitive-host/);
+  assert.deepEqual(await state(dir), before);
+  const trace = await readUsageTrace(dir, query, { now, limit: 1, offset: 1 });
+  assert.equal(trace.records.length, 1);
+  assert.equal(trace.records[0]!.revisions[0]!.line, 5);
+  assert.equal(trace.summary.tokens, 110);
+  assert.equal(trace.pagination.total, 2);
+  await assert.rejects(readUsageTrace(dir, query, { now, limit: 0 }), /LIMIT/);
+});
+
+test('manual recovery contributes only when no equivalent base request exists, including outside the filter', async t => {
+  const imported = (id: string) => row(15, { source: 'claude', collector: 'claude-code-cli', pricing_requests: [fact(id, 15)], token_quality: 'recorded' });
+  const dir = await fixture(t, [{ ...imported('duplicate'), project: 'other' }]);
+  await writeFile(join(dir, 'usage-recovery.json'), JSON.stringify({ version: 1, rows: [imported('duplicate'), imported('new')] }));
+  const trace = await readUsageTrace(dir, { ...query, project: 'fixture' }, { now });
+  assert.equal(trace.summary.tokens, 15);
+  assert.equal(trace.records[0]!.revisions[0]!.kind, 'recovery');
+  assert.equal(trace.records[0]!.revisions[0]!.line, 2);
+  assert.equal(trace.records[0]!.events[0]!.requestRef, hash('new'));
+});
+
+test('diff distinguishes quantity, price-only, identity-only, added and removed rows and restores process pricing', async t => {
+  const a = row(100, { pricing_requests: [fact('a', 100)] });
+  const b = row(100, { project: 'changed' });
+  const c = row(100, { project: 'identity', model: 'unpriced-history-model', pricing_requests: [fact('c', 100)] });
+  const before = await fixture(t, [a, b, c, row(20, { project: 'old' })]);
+  const after = await fixture(t, [a, row(150, { project: 'changed' }),
+    { ...c, pricing_requests: [{ ...fact('c', 100), accountRef: hash('account') }] }, row(30, { project: 'new' })]);
+  await writeFile(join(after, 'pricing-manual.json'), rate(2));
+  applyRemotePricingOverlay({ exact: { 'test-unit': { input: 99 } } });
+  const fingerprint = getPricingFingerprint(), status = getPricingStatus();
+  const diff = await compareUsageHistory(before, after, query, { now });
+  assert.equal(diff.delta.tokens, 60);
+  assert.equal(diff.delta.knownCostUsd, 0.00034);
+  const reasons = (project: string) => diff.changes.find(row => row.project === project)!.reasons;
+  assert.deepEqual(reasons('fixture'), ['pricing']);
+  assert.ok(reasons('changed').includes('tokens'));
+  assert.deepEqual(reasons('identity'), ['evidence']);
+  assert.deepEqual(reasons('new'), ['added']);
+  assert.deepEqual(reasons('old'), ['removed']);
+  assert.equal(diff.pagination.total, 5);
+  assert.equal(getPricingFingerprint(), fingerprint);
+  assert.deepEqual(getPricingStatus(), status);
+  assert.equal((await compareUsageHistory(after, after, query, { now })).changes.length, 0);
+});
+
+test('a corrupt pending cursor is diagnosed read-only and never installed by audit', async t => {
+  const dir = await fixture(t, [row(50)]);
+  await writeFile(join(dir, NEXT_CURSORS), '{"other":{}}');
+  await writeFile(join(dir, PENDING_BATCH), encodeUsageBatch([row(100)], '{}'));
+  const before = await state(dir);
+  const audit = await readUsageAudit(dir, query, { now });
+  assert.equal(audit.issues.counts.invalid_pending_cursors, 1);
+  assert.equal(audit.complete, false);
+  assert.deepEqual(await state(dir), before);
+});
+
+test('unusable pricing and malformed annotations cannot erase usage or reuse another directory’s prices', async t => {
+  const dir = await fixture(t, [row(30), row(50, { pricing_requests: [{ ...fact('bad', 50), accountRef: 'sensitive-account' }] })]);
+  await writeFile(join(dir, 'pricing-manual.json'), '{');
+  await writeFile(join(dir, 'pricing-overlay.json'), '{"exact":false}');
+  applyRemotePricingOverlay({ exact: { 'test-unit': { input: 999 } } });
+  const fingerprint = getPricingFingerprint();
+  const audit = await readUsageAudit(dir, query, { now });
+  assert.equal(audit.summary.tokens, 50);
+  assert.deepEqual(audit.summary, (await readUsageReport(dir, query, { now })).summary);
+  assert.equal(audit.attribution.unknownAccountTokens, 50);
+  assert.equal(audit.issues.counts.invalid_fact, 1);
+  assert.equal(audit.issues.counts.invalid_manual_pricing, 1);
+  assert.equal(audit.issues.counts.invalid_overlay, 1);
+  assert.equal(audit.complete, false);
+  assert.doesNotMatch(JSON.stringify(audit), /sensitive-account/);
+  assert.equal(getPricingFingerprint(), fingerprint);
+});
+
+test('mismatched request dates and same-total replacement produce explicit trace warnings and field changes', async t => {
+  const dir = await fixture(t, [row(20), row(15, { total_tokens: 20, output_tokens: 5, pricing_requests: [
+    { ...fact('bad-time', 15), timestamp: '2026-10-15T17:00:00Z' },
+  ] })]);
+  const trace = await readUsageTrace(dir, query, { now });
+  assert.equal(trace.issues.counts.timestamp_mismatch, 1);
+  assert.equal(trace.records[0]!.revisions[1]!.deltaTokens, 0);
+  assert.deepEqual(trace.records[0]!.revisions[1]!.changes, ['tokens', 'evidence']);
+});
+
+test('reverse diff preserves negative signed changes and page totals', async t => {
+  const left = await fixture(t, [row(500), row(20, { project: 'old' })]);
+  const right = await fixture(t, [row(250)]);
+  const diff = await compareUsageHistory(left, right, query, { now, limit: 1 });
+  assert.equal(diff.delta.tokens, -270);
+  assert.equal(diff.delta.knownCostUsd, -0.00027);
+  assert.equal(diff.pagination.total, 2);
+  assert.equal(diff.changes.length, 1);
+  assert.equal(diff.changes[0]!.deltaTokens, -250);
+});

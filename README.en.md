@@ -271,6 +271,8 @@ The Skill selects the appropriate query. Broad usage requests produce a comprehe
 ```bash
 quotern usage overview --days 7 --json --compact
 quotern usage models --source codex,claude --days 30 --json --compact
+quotern usage audit --all
+quotern usage trace --source codex --days 1 --json
 ```
 
 Queries only read local statistics already written to disk. They also work while Desktop is running and do not require starting an additional Web service. The Skill does not implicitly start services or sync logs. Freshness depends on the latest sync, and costs are either provider-reported amounts or rate-based estimates. See [usage reports and Agent queries](./CLI.md#用量报表与-agent-查询) for all parameters, data coverage, and cost semantics.

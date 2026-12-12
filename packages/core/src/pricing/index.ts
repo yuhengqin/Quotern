@@ -1,7 +1,7 @@
 import { readFileSync, watchFile, unwatchFile } from 'node:fs';
 import { writeFile, rename, unlink } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
-import { getManualPricing, applyManualPricing, loadManualPricing, manualPricingPath, type ManualPricingDocument } from './manual-pricing.js';
+import { getManualPricing, applyManualPricing, loadManualPricing, manualPricingPath, readManualPricing, type ManualPricingDocument } from './manual-pricing.js';
 export * from './manual-pricing.js';
 import { isDeepStrictEqual } from 'node:util';
 import { proxyAwareFetch } from '../quota/readers/system-proxy.js';
@@ -313,6 +313,40 @@ export function loadCachedPricingOverlay(dataDir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Run a synchronous calculation without changing runtime refresh state or leaking a different directory's prices. */
+export function projectPricingSnapshot<T>(snapshot: PricingSnapshot, project: () => T): T {
+  const old = getPricingSnapshot();
+  try {
+    builtinPricing = snapshot.builtin;
+    remoteOverlay = snapshot.overlay;
+    applyManualPricing(snapshot.manual ?? { version: 1, models: {} });
+    return project();
+  } finally {
+    builtinPricing = old.builtin;
+    remoteOverlay = old.overlay;
+    applyManualPricing(old.manual!);
+  }
+}
+
+export function withPersistedPricing<T>(dataDir: string, project: (issues: ('invalid_manual_pricing' | 'invalid_overlay')[]) => T): T {
+  const snapshot: PricingSnapshot = { builtin: packagedPricing, overlay: null };
+  const issues: ('invalid_manual_pricing' | 'invalid_overlay')[] = [];
+  try { snapshot.manual = readManualPricing(dataDir).document; }
+  catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof Error && error.message === 'INVALID_MANUAL_PRICING')) throw error;
+    issues.push('invalid_manual_pricing');
+  }
+  try {
+    const result = validatePricingData(JSON.parse(readFileSync(pricingOverlayPath(dataDir), 'utf8')));
+    if (result.ok) snapshot.overlay = result.data;
+    else issues.push('invalid_overlay');
+  } catch (error) {
+    if (error instanceof SyntaxError) issues.push('invalid_overlay');
+    else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  return projectPricingSnapshot(snapshot, () => project(issues));
 }
 
 /** Persist the current overlay so the next cold start can apply it synchronously. */

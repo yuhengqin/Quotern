@@ -58,6 +58,10 @@ export function partitionRequestEvidence(row: TokenParts & { pricing_requests?: 
     cached_input_tokens: row.cached_input_tokens, cache_creation_input_tokens: row.cache_creation_input_tokens,
     reasoning_output_tokens: row.reasoning_output_tokens ?? 0 };
   const accepted: RequestPricingFact[] = [], issues: RequestEvidenceIssue[] = [];
+  if (row.pricing_requests !== undefined && !Array.isArray(row.pricing_requests)) {
+    issues.push({ code: 'invalid_fact', index: 0 });
+    return { accepted, remainder, issues };
+  }
   const ids = new Set<string>();
   for (const [index, fact] of (row.pricing_requests ?? []).entries()) {
     if (!validRequestFact(fact)) { issues.push({ code: 'invalid_fact', index }); continue; }

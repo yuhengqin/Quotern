@@ -18,21 +18,25 @@ export const NEXT_CURSORS = '.next-cursors.json';
 
 export async function visitJsonlFile(
   filePath: string,
-  visitor: (row: QueueBucket) => void,
+  visitor: (row: QueueBucket, line: number) => void,
+  malformed?: (code: 'invalid_bucket' | 'invalid_json', line: number) => void,
 ): Promise<void> {
   if (!existsSync(filePath)) return;
   const input = createReadStream(filePath, { encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
+  let lineNumber = 0;
   try {
     for await (const line of lines) {
+      lineNumber++;
       if (!line.trim()) continue;
       let row: QueueBucket;
       try { row = JSON.parse(line); }
       catch (error) {
-        if (error instanceof SyntaxError) continue;
+        if (error instanceof SyntaxError) { malformed?.('invalid_json', lineNumber); continue; }
         throw error;
       }
-      if (row && typeof row.hour_start === 'string' && (row.collector == null || typeof row.collector === 'string')) visitor(row);
+      if (row && typeof row.hour_start === 'string' && (row.collector == null || typeof row.collector === 'string')) visitor(row, lineNumber);
+      else malformed?.('invalid_bucket', lineNumber);
     }
   } finally { input.destroy(); }
 }
@@ -226,13 +230,10 @@ export async function readPendingBatch(marker: string): Promise<{ rows: QueueBuc
   return batch;
 }
 
-/** Called under the data lock before another collection, clear or backup. */
-export async function recoverUsageBatch(dir: string): Promise<void> {
-  const marker = join(dir, PENDING_BATCH);
+/** Read-only pairing check shared by recovery and history inspection. */
+export async function pendingCursorStaged(dir: string, batch: { cursorSha256?: string }): Promise<boolean> {
   const staged = join(dir, NEXT_CURSORS);
   const current = join(dir, 'cursors.json');
-  resetCursorsCache(dir);
-  const batch = await readPendingBatch(marker);
   let cursorJson: string | undefined;
   try { cursorJson = await readFile(staged, 'utf8'); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
@@ -243,11 +244,22 @@ export async function recoverUsageBatch(dir: string): Promise<void> {
       if (!cursors || typeof cursors !== 'object' || Array.isArray(cursors)) throw new Error('Invalid cursor object');
       validateBackupCursors(cursors);
     } catch (cause) { throw new Error('Invalid pending usage cursors', { cause }); }
-    await appendBucketsUnlocked(dir, batch.rows, true);
-    await renameReplacing(staged, current);
+    return true;
   } else if (batch.cursorSha256 && digest(await readFile(current, 'utf8')) !== batch.cursorSha256) {
     // 写入新格式后，仅正式游标吻合时才能把暂存文件缺失解释为已完成替换。
     throw new Error('Invalid pending usage cursors');
+  }
+  return false;
+}
+
+/** Called under the data lock before another collection, clear or backup. */
+export async function recoverUsageBatch(dir: string): Promise<void> {
+  const marker = join(dir, PENDING_BATCH);
+  resetCursorsCache(dir);
+  const batch = await readPendingBatch(marker);
+  if (await pendingCursorStaged(dir, batch)) {
+    await appendBucketsUnlocked(dir, batch.rows, true);
+    await renameReplacing(join(dir, NEXT_CURSORS), join(dir, 'cursors.json'));
   }
   await unlink(marker);
 }

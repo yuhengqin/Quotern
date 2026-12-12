@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { BACKUP_INCOMPLETE_FILE } from './backup.js';
 import { selectUsageBuckets, type UsageScope, type UsageSelectionQuery, type UsageReportContext } from './usage-selection.js';
 import type { QueueBucket } from './types.js';
 import type { TokenQuality } from './token-quality.js';
@@ -7,8 +9,7 @@ import { normalizeProjectName } from './project-label.js';
 import { configPath } from './paths.js';
 import { loadUsageSnapshot } from './queue/index.js';
 import {
-  applyRemotePricingOverlay, computeRowCost, explainRowCost,
-  loadCachedPricingOverlay, roundCostUsd, type RowCostExplanation,
+  computeRowCost, explainRowCost, withPersistedPricing, roundCostUsd, type RowCostExplanation,
 } from './pricing/index.js';
 import { addLocalDays, localDateAndHour } from './timezone.js';
 import { explainUsage, type UsageInsights } from './usage-insights.js';
@@ -110,7 +111,7 @@ export function aggregateCostExplanation(rows: readonly QueueBucket[]): CostExpl
   return result;
 }
 
-function totals(rows: readonly QueueBucket[]): UsageReportTotals {
+export function usageReportTotals(rows: readonly QueueBucket[]): UsageReportTotals {
   const costExplanation = aggregateCostExplanation(rows);
   const sum = (key: keyof Pick<QueueBucket, 'input_tokens' | 'output_tokens' | 'cached_input_tokens' | 'cache_creation_input_tokens' | 'reasoning_output_tokens'>) => rows.reduce((n, row) => n + (row[key] ?? 0), 0);
   return {
@@ -129,7 +130,7 @@ function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, cont
   if (!(USAGE_REPORT_PERIODS as readonly string[]).includes(period)) throw new Error('无效的报表类型');
   const { selected, scope, now } = selectUsageBuckets(rows, query, context);
   const { fromDate, toDate, coverage, filters } = scope;
-  const summary = totals(selected);
+  const summary = usageReportTotals(selected);
   const groupRows = (dimension: Exclude<UsageReportPeriod, 'overview'>): UsageReportRow[] => {
     const groups = new Map<string, { identity: Omit<UsageReportRow, keyof UsageReportTotals>; rows: QueueBucket[] }>();
     for (const row of selected) {
@@ -154,7 +155,7 @@ function buildReport(rows: readonly QueueBucket[], query: UsageReportQuery, cont
       group.rows.push(row);
       groups.set(key, group);
     }
-    const reportRows = [...groups.values()].map((group) => ({ ...group.identity, ...totals(group.rows) }));
+    const reportRows = [...groups.values()].map((group) => ({ ...group.identity, ...usageReportTotals(group.rows) }));
     reportRows.sort(dimension === 'models' || dimension === 'projects' ? (a, b) => b.tokens - a.tokens || a.key.localeCompare(b.key) : (a, b) => a.key.localeCompare(b.key));
     if (dimension === 'summary' && !reportRows.length) reportRows.push({ key: 'summary', label: '合计', ...summary });
     return reportRows;
@@ -181,8 +182,9 @@ export function buildUsageReport(rows: readonly QueueBucket[], query: UsageRepor
   return buildReport(rows, query, context, true);
 }
 
-/** Read only persisted metadata and queue snapshots. No config repair, locks, runtime ownership or network. */
-export async function readUsageReport(dataDir: string, query: UsageReportQuery, options?: { now?: Date }): Promise<UsageReport> {
+export async function readUsageConfig(dataDir: string) {
+  try { await access(join(dataDir, BACKUP_INCOMPLETE_FILE)); throw new Error('BACKUP_INCOMPLETE'); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   let raw: unknown;
   try { raw = JSON.parse(await readFile(configPath(dataDir), 'utf8')); }
   catch (error) {
@@ -194,10 +196,16 @@ export async function readUsageReport(dataDir: string, query: UsageReportQuery, 
   const collectSince = typeof config.localCollectSince === 'string' && config.localCollectSince.trim()
     ? config.localCollectSince : config.statsSince;
   if (typeof collectSince !== 'string' || !Number.isFinite(Date.parse(collectSince))) throw new Error('本地配置的采集起点无效');
+  const lastSyncAt = typeof config.lastSyncAt === 'string' && Number.isFinite(Date.parse(config.lastSyncAt)) ? config.lastSyncAt : null;
+  return { collectSince, lastSyncAt };
+}
+
+/** Read only persisted metadata and queue snapshots. No config repair, locks, runtime ownership or network. */
+export async function readUsageReport(dataDir: string, query: UsageReportQuery, options?: { now?: Date }): Promise<UsageReport> {
+  const { collectSince, lastSyncAt } = await readUsageConfig(dataDir);
   const { rows, since } = await loadUsageSnapshot(dataDir, collectSince);
-  if (!loadCachedPricingOverlay(dataDir)) applyRemotePricingOverlay(null);
-  return buildUsageReport(rows, query, {
+  return withPersistedPricing(dataDir, () => buildUsageReport(rows, query, {
     collectSince: since, snapshot: 'persisted', now: options?.now,
-    lastSyncAt: typeof config.lastSyncAt === 'string' && Number.isFinite(Date.parse(config.lastSyncAt)) ? config.lastSyncAt : null,
-  });
+    lastSyncAt,
+  }));
 }

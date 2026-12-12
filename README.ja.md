@@ -271,6 +271,8 @@ Skill は質問に合った照会方法を選びます。広範な利用状況�
 ```bash
 quotern usage overview --days 7 --json --compact
 quotern usage models --source codex,claude --days 30 --json --compact
+quotern usage audit --all
+quotern usage trace --source codex --days 1 --json
 ```
 
 照会ではディスクに保存済みのローカル集計だけを読み取ります。Desktop の実行中にも呼び出せるため、Web サービスを別途起動する必要はありません。Skill が暗黙のうちにサービスを起動したり、ログを同期したりすることはありません。データの新しさは直近の同期状況に左右され、費用はデータソースの報告額または料金に基づく推定です。パラメーター、データの収集範囲、費用の集計方法は[利用状況レポートと Agent による照会](./CLI.md#用量报表与-agent-查询)を参照してください。

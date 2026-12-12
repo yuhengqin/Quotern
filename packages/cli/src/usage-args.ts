@@ -45,7 +45,7 @@ interface OptionValue {
   nextIndex: number;
 }
 
-function readOptionValue(
+export function readOptionValue(
   args: string[],
   index: number,
   option: string,

@@ -81,6 +81,8 @@ Claude、Codex 的新明细仅在日志给出会话身份时附加来源内的 S
 
 [计价和追溯](../packages/core/src/pricing/request-pricing.ts) 共用校验和扣减规则。重复、损坏或超过剩余分项的请求不消耗明细，未能解释的数量保留汇总定价。校验只影响证据使用，不改桶的五项总量。异常通过事件接口返回。覆盖样例见[增量与旧数据](../packages/core/test/usage-evidence.test.ts)和[压缩与会话切换](../packages/core/test/codex-compaction.test.ts)。
 
+[历史核查](../packages/core/src/usage-history.ts)逐月读取物理行，重放绝对记录和已发布的待恢复批次，再对手动补录按原始请求身份去重。查询在文件版本变化时最多读取三次，各次按目录内已验证的价格同步计算，不沿用其他目录的手动价或覆盖表。对比时仅在价格指纹不同的情况下分批复算旧桶。`audit` 的文件结构检查覆盖全部历史，计量警告只检查筛选后的生效桶。旧记录无法说明上游实际操作时，只提供观测到的字段变化。调用方法和重建边界见 [CLI 用量历史](../CLI.md#核查与重建用量历史)。
+
 ## Token 总量与展示拆分
 
 [computeTokens](../packages/core/src/pricing/index.ts) 按下面五项相加，缺失字段按 0 处理：

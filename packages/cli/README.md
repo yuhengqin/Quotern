@@ -48,6 +48,10 @@ quotern start                  # 或直接 quotern
 | `quotern status` | 查看 CLI / 面板当前状态 |
 | `quotern sync` | 手动同步本地用量数据 |
 | `quotern doctor` | 检查运行环境、本地数据源及服务状态 |
+| `quotern usage audit --all` | 核查本地用量与归属覆盖 |
+| `quotern usage trace --days 7 --json` | 查看各项用量、计价依据和修订所在文件行 |
+| `quotern usage diff --against <旧目录>` | 对比现有数据和旧目录 |
+| `quotern usage rebuild --target <新目录>` | 在独立目录重算完整用量历史，保留原目录 |
 | `quotern help` | 显示帮助 |
 
 ## 常用选项

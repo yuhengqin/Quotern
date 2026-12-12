@@ -266,6 +266,8 @@ Skill 会选择对应查询：宽泛的用量报告默认生成综合 HTML 概�
 ```bash
 quotern usage overview --days 7 --json --compact
 quotern usage models --source codex,claude --days 30 --json --compact
+quotern usage audit --all
+quotern usage trace --source codex --days 1 --json
 ```
 
 查询只读取已落盘的本地统计，Desktop 运行时也可调用，无需额外启动 Web 服务。Skill 不会隐式启动服务或同步日志；数据新鲜度取决于最近同步，费用为来源报告金额或费率估算。完整参数、数据覆盖和费用口径见 [用量报表与 Agent 查询](./CLI.md#用量报表与-agent-查询)。

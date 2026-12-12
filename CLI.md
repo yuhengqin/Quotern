@@ -71,6 +71,8 @@ quotern start
 | `quotern sync` | 手动同步本地用量数据 |
 | `quotern doctor` | 检查运行环境、本地数据源及服务状态 |
 | `quotern usage [period]` | 只读查询已采集用量，支持文本、JSON、CSV |
+| `quotern usage audit\|trace\|diff` | 核查本地用量、查看修订记录或比较两个数据目录，只读 |
+| `quotern usage rebuild --target <新目录>` | 在独立目录重建完整用量历史 |
 | `quotern statusline` | 从 Claude stdin 显示会话费用、今日估价、上下文和会话平均费用速率 |
 | `quotern launch claude\|codex` | 使用默认或 `--profile ID` 的配置，在当前目录打开新终端；[账号启动与自动换号](docs/account-launch-billing.md) |
 | `quotern demo export --out <文件>` | 将已采集数据匿名化导出为独立演示快照 |
@@ -113,6 +115,25 @@ JSON 使用 `schemaVersion: 1`，包含 `summary`、`rows`、`filters` 和 `cove
 `overview` 额外返回 `breakdowns.daily`、`breakdowns.models`、`breakdowns.projects`：同一次读取后筛选的记录生成全部维度，共用顶层范围、筛选和覆盖说明，不能将不同维度相加。`rows` 保留总计行；CSV 的 `period` 列分别标识 `summary/daily/models/projects`。Skill 将“查看用量信息”等宽泛请求默认交付为 Quotern 样式的综合 HTML 概览；明确的单项查询仍按问题简洁回答。
 
 Agent 可使用随 npm 包分发的 [quotern-usage Skill](./packages/cli/skills/quotern-usage/SKILL.md)。推荐通过 `npx skills` 跨工具安装，见 [安装方法](./README.md#推荐使用-npx-skills-安装)；也可让 Agent 按 [安装助手说明](./README_AI.md) 执行。手动复制完整 Skill 文件夹作为备用。Skill 只调用上述 JSON 查询，不维护第二套解析器，也不会隐式启动或修复服务。
+
+## 核查与重建用量历史
+
+```bash
+quotern usage audit --all
+quotern usage trace --from 2026-06-09 --to 2026-06-09 --source codex --json
+quotern usage diff --against ./last-week --data-dir ./current --days 30
+quotern usage rebuild --data-dir ./current --target ./recalculated
+quotern usage diff --against ./current --data-dir ./recalculated --all --json --compact
+```
+
+前三个命令只读本地已落盘的数据，默认最近 7 天，也可使用 `--all` 覆盖采集起点至今天。日期和来源、模型、项目筛选与用量报表相同。输出为文本或 `--json`，加 `--compact` 可把完整 JSON 压成一行。明细和差异默认显示前 100 个统计桶，`--limit 1..1000` 与 `--offset N` 只影响展示页，汇总和异常计数始终覆盖整个查询。时间范围内没有记录时，先检查 `coverage` 和 `complete`。
+
+- `audit` 检查所有月份的文件结构、待恢复批次和价格缓存，并列出查询范围内生效桶的用量、计价和匿名归属。异常保留计数和前 50 个样例。若出现损坏行等问题，`complete: false` 提醒可核实的结果可能不完整。无效计量明细不会凭空扣减桶总量。
+- `trace` 的 `records` 提供半小时桶、最新计价说明、计量事件和各次修订。文件名后的编号为从 1 开始的物理行号，待恢复批次和手动补录使用从 1 开始的数组位置。修订按绝对值覆盖，`deltaTokens` 是相对上一版的差额。相同内容重放不会累加。只有早期汇总时，无法还原原始请求或当时使用的历史价格。
+- `diff` 计算当前目录减去 `--against` 指定的旧目录。两个参数都指向数据目录，单个备份文件须先恢复到新目录。输出区分用量分项、计量证据、上报费用和计价变化。计价判断使用旧桶在两份价格表下的结果。两个目录各按其采集起点和可用价格重算，请核对各自的覆盖范围。退出范围不证明用户删除过数据。
+- `rebuild` 处理整个目录，不接受筛选。目标父目录必须存在，目标必须是原目录之外的全新目录。重算每版五项总量、按 UTC 月重新归档、应用经核对的待恢复批次、重建月份索引并核对写入摘要。保留配置中的采集时间、游标、会话、手动补录和已验证的价格文件。不会复制设备身份、登录状态、额度和成就，也不会主动切换实例。它只根据已保存的数字重算，不重新扫描 Agent 原始日志。原始记录损坏、关联文件为链接或源文件在处理期间变化时停止。目标写入中断留下的未完成目录不可使用，请保留原件并选择另一新目录重试。完整应用备份仍使用下方的 `backup`。
+
+用量目录与重建副本可能含本机路径、项目名和会话元数据。仅在可信本机保管。统计引用为本地核对标识，不能证明实付金额。
 
 ## 本地备份与恢复
 

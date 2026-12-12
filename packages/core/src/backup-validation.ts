@@ -72,3 +72,11 @@ export function validateBackupCursors(value: ObjectValue): void {
     }
   }
 }
+
+const configStamp = (value: unknown) => text(value) && value.length <= 40 && stamp(value);
+export function safeConfig(value: unknown): Record<string, unknown> {
+  if (!object(value) || !configStamp(value.statsSince) || value.localCollectSince !== undefined && !configStamp(value.localCollectSince)
+    || value.coveredBeforeBackfill !== undefined && !configStamp(value.coveredBeforeBackfill)
+    || value.lastSyncAt !== undefined && value.lastSyncAt !== null && !configStamp(value.lastSyncAt)) throw new Error('BACKUP_INVALID');
+  return Object.fromEntries(['statsSince', 'localCollectSince', 'coveredBeforeBackfill', 'lastSyncAt'].filter(key => value[key] !== undefined).map(key => [key, value[key]]));
+}

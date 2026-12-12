@@ -596,6 +596,10 @@ async function main(): Promise<void> {
       return;
     }
     if (commandLine.args[0] === 'usage') {
+      if (['audit', 'trace', 'diff', 'rebuild'].includes(commandLine.args[1] ?? '')) {
+        await (await import('./usage-history-command.js')).runUsageHistoryCommand(commandLine.args.slice(1), commandLine.lang ?? activeLocale);
+        return;
+      }
       const parsed = parseUsageArgs([
         ...commandLine.args.slice(1),
         ...(commandLine.lang ? ['--lang', commandLine.lang] : []),

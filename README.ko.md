@@ -271,6 +271,8 @@ Skill은 질문에 맞는 조회 방식을 선택합니다. 포괄적인 사용�
 ```bash
 quotern usage overview --days 7 --json --compact
 quotern usage models --source codex,claude --days 30 --json --compact
+quotern usage audit --all
+quotern usage trace --source codex --days 1 --json
 ```
 
 조회는 디스크에 저장된 로컬 통계만 읽으며 Desktop 실행 중에도 사용할 수 있습니다. 별도로 Web 서비스를 시작할 필요가 없습니다. Skill은 암묵적으로 서비스를 시작하거나 로그를 동기화하지 않습니다. 데이터의 최신성은 최근 동기화 시점에 따라 달라지며, 비용은 소스가 보고한 금액 또는 요금 기준 추정치입니다. 전체 옵션, 데이터 수집 범위 및 비용 산정 기준은 [사용량 보고서와 Agent 조회](./CLI.md#用量报表与-agent-查询)를 참조하세요.

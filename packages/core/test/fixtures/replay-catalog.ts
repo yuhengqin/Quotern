@@ -37,6 +37,7 @@ export const replayCatalog = {
     ['cursor', 'parseCursorCsv maps columns by header name'], ['cursor', 'recordsToBuckets aggregates into half-hour UTC buckets']],
   qoder: [['qoder-trae-collectors', 'parseQoderIncremental reads IDE local.db with collector split']],
   trae: [historical('trae'),
+    ['trae-account-usage', 'Trae restored API history survives unavailable exports and unreadable login until confirmed sign-out'],
     ['trae-account-usage', 'Trae switches only the queried interval and traces partial local-day replacement'],
     ['trae-account-usage', 'Trae never turns opaque credentials into an account or falls back on a failed switch'],
     ['qoder-trae-collectors', 'trae decrypt + parseTraeIncremental via env decrypted db'],

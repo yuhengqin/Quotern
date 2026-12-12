@@ -428,7 +428,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     opts?.cursorMinFetchIntervalMs ? 10 * 60_000 : 0,
     cursors,
   );
-  if (remote.ownsGlobal && cursors.trae?.seenHashes?.length) {
+  if (remote.ownsGlobal && !remote.unavailable && cursors.trae?.seenHashes?.length) {
     // replaceTraeSnapshot zeroes prior trae-ide buckets while API owns Global,
     // so retaining stale local hashes would block restoration after an empty API logout.
     const prefix = `${TRAE_COLLECTOR_IDE}:`;
@@ -438,7 +438,10 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
   const hasActiveApiGlobal = existingTrae.some(
     (b) => b.source === 'trae' && b.collector === TRAE_USAGE_COLLECTOR && (b.total_tokens > 0 || (b.reported_cost_usd ?? 0) > 0),
   );
-  const resetGlobalCursor = !remote.ownsGlobal && (hasActiveApiGlobal || remote.relinquishedGlobal === true);
+  // Backups include the queue but deliberately omit login/backoff state.
+  // An unavailable service after restore is not a switch to local collection.
+  const skipGlobal = remote.ownsGlobal || (remote.unavailable === true && hasActiveApiGlobal);
+  const resetGlobalCursor = !skipGlobal && (hasActiveApiGlobal || remote.relinquishedGlobal === true);
   let globalLocalProcessed = false;
   let globalLocalEvents = 0;
   const local = await syncSourceBuckets(
@@ -448,7 +451,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
     async (c, statsSince) => {
       const parsed = await parseTraeIncremental(c, statsSince, {
         dataDir,
-        skipGlobal: remote.ownsGlobal,
+        skipGlobal,
         resetGlobalCursor,
       });
       globalLocalProcessed = Boolean(parsed.result.globalProcessed);
@@ -459,7 +462,7 @@ export async function syncTrae(dataDir: string, config: TudConfig, opts?: SyncSo
       sharedCursors: cursors,
       snapshotCollectors: resetGlobalCursor ? new Set([TRAE_COLLECTOR_IDE]) : undefined,
       extraBuckets: ({ buckets }) => {
-        if (remote.ownsGlobal || !hasActiveApiGlobal || !globalLocalProcessed || globalLocalEvents <= 0) {
+        if (skipGlobal || !hasActiveApiGlobal || !globalLocalProcessed || globalLocalEvents <= 0) {
           return [];
         }
         const coveredDates = new Set(

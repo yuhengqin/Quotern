@@ -622,3 +622,44 @@ test('Trae never turns opaque credentials into an account or falls back on a fai
   assert.ok(failed.result.error);
   assert.deepEqual(await loadBucketsForRange(directory, since), [row]);
 });
+
+test('Trae restored API history survives unavailable exports and unreadable login until confirmed sign-out', async t => {
+  const { directory, login, storage } = await fixture(t);
+  const { createDataBackup, restoreDataBackup } = await import('../src/backup.js');
+  const cfg = { deviceId: 'fixture', hostname: 'fixture', dataDir: directory, statsSince: since, localCollectSince: since };
+  await writeFile(join(directory, 'config.json'), JSON.stringify(cfg));
+  const row = session('online', 100);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ total: 1, user_usage_group_by_sessions: [row] }));
+  await syncTrae(directory, cfg);
+  const target = join(directory, 'restored');
+  await restoreDataBackup(await createDataBackup(directory), target);
+  const prev = process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+  t.after(() => {
+    if (prev === undefined) delete process.env.TRAE_DECRYPTED_DB_TRAE_IDE;
+    else process.env.TRAE_DECRYPTED_DB_TRAE_IDE = prev;
+  });
+  const path = join(directory, 'partial-restore.db');
+  process.env.TRAE_DECRYPTED_DB_TRAE_IDE = path;
+  const db = new DatabaseSync(path);
+  db.exec('CREATE TABLE chat_turn (id TEXT PRIMARY KEY, context TEXT, created_at TEXT)');
+  db.prepare('INSERT INTO chat_turn VALUES (?, ?, ?)').run('local', JSON.stringify({ token_usage: { prompt_tokens: 4, completion_tokens: 1 } }), new Date(now).toISOString());
+  db.close();
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 503 }));
+  const sync = async (dataDir: string, poll = false) => {
+    const result = await syncTrae(dataDir, { ...cfg, dataDir }, poll ? { cursorMinFetchIntervalMs: 1 } : undefined);
+    const tokens = (await loadBucketsForRange(dataDir, since)).reduce((sum, b) => sum + computeTokens(b), 0);
+    return { result, tokens };
+  };
+  const failed = await sync(target);
+  assert.ok(failed.result.error);
+  assert.equal(failed.tokens, 120);
+  assert.equal((await sync(target, true)).tokens, 120);
+  await writeFile(storage, '{');
+  const unreadable = await sync(directory);
+  assert.match(unreadable.result.error ?? '', /登录状态/);
+  assert.equal(unreadable.tokens, 120);
+  assert.equal((await sync(target)).tokens, 120);
+  await login(null);
+  assert.equal((await sync(target)).tokens, 5);
+  assert.equal((await sync(target)).result.bucketsWritten, 0);
+});

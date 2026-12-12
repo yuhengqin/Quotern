@@ -51,12 +51,15 @@ export function replaceTraeSnapshot(existing: QueueBucket[], fresh: QueueBucket[
 
 type TraeSyncState = { identity?: string; attemptIdentity: string; since: string; attemptedAt: number };
 
-export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0, shared?: CursorsFile): Promise<{ ownsGlobal: boolean; relinquishedGlobal?: boolean; result: SyncResult }> {
+export async function syncTraeApi(dataDir: string, statsSince: string, minIntervalMs = 0, shared?: CursorsFile): Promise<{ ownsGlobal: boolean; relinquishedGlobal?: boolean; unavailable?: boolean; result: SyncResult }> {
   const result: SyncResult = { source: 'trae', eventsParsed: 0, filesProcessed: 0, bucketsWritten: 0, writtenBuckets: [] };
   // Kept outside parser cursors: range backfills clear cursors.json.
   const statePath = join(dataDir, 'trae-usage-state.json');
   let previous: TraeSyncState | undefined;
-  try { previous = JSON.parse(await readFile(statePath, 'utf8')) as TraeSyncState; } catch { /* first sync */ }
+  try { previous = JSON.parse(await readFile(statePath, 'utf8')) as TraeSyncState; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Trae 同步状态无法读取，已保留用量。请检查数据目录。');
+  }
   const saveState = async (state: TraeSyncState) => {
     await mkdir(dataDir, { recursive: true });
     await writeFileAtomicReplacing(statePath, JSON.stringify(state), { mode: 0o600 });
@@ -65,7 +68,7 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
   if (!installed && !previous) return { ownsGlobal: false, result };
   // Once an API snapshot exists, a failed account switch must not fall back
   // to local rows. Only a confirmed sign-out releases ownership.
-  let ownsGlobal = Boolean(previous?.identity);
+  const ownsGlobal = Boolean(previous?.identity);
   let publishing = false;
   try {
     const account = await readTraeAccount();
@@ -78,7 +81,7 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
       return { ownsGlobal: false, ...(relinquishedGlobal ? { relinquishedGlobal: true } : {}), result };
     }
     if (previous?.attemptIdentity === account.identity && previous.since === statsSince && Date.now() - previous.attemptedAt < minIntervalMs) {
-      return { ownsGlobal, result: { ...result, skipped: true } };
+      return { ownsGlobal, unavailable: !ownsGlobal, result: { ...result, skipped: true } };
     }
     // Persist backoff on failures too. Do not persist credentials or raw sessions.
     const state: TraeSyncState = { identity: previous?.identity, attemptIdentity: account.identity, since: statsSince, attemptedAt: Date.now() };
@@ -95,7 +98,6 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
       await commitUsageBatch(dataDir, changes, cursors);
     }
     await saveState({ ...state, identity: account.identity });
-    ownsGlobal = true;
     result.writtenBuckets = changes;
     result.bucketsWritten = changes.length;
     result.eventsParsed = fresh.length;
@@ -103,9 +105,11 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
   } catch (error) {
     if (publishing) throw error;
     const code = error instanceof Error ? error.message : '';
-    result.error = code === 'TRAE_AUTH_EXPIRED' ? 'Trae 国际版登录已过期，请在 Trae 中重新登录。'
+    result.error = code === 'TRAE_STORAGE_UNREADABLE' ? '无法读取 Trae 登录状态，已保留官网用量。请检查客户端后重新同步。'
+      : code === 'TRAE_AUTH_EXPIRED' ? 'Trae 国际版登录已过期，请在 Trae 中重新登录。'
       : code === 'TRAE_CACHE_WRITE_UNVERIFIED' ? 'Trae 返回了尚未验证的缓存 Token 口径，已保留上次用量。'
       : '暂时无法读取 Trae 国际版官网用量，已保留上次数据。请检查网络及 Trae 登录状态。';
+    return { ownsGlobal, unavailable: true, result };
   }
-  return { ownsGlobal, result };
+  return { ownsGlobal: true, result };
 }

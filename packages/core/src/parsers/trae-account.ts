@@ -71,8 +71,15 @@ export function parseTraeAccount(value: unknown, edition: TraeAccountRegion = 'g
 export async function readTraeAccount(region: TraeAccountRegion = 'global'): Promise<TraeAccount | null> {
   for (const home of traeAccountHomes(region)) {
     let storage: Record<string, unknown>;
-    try { storage = record(JSON.parse(await readFile(join(home, 'User', 'globalStorage', 'storage.json'), 'utf8'))); }
-    catch { continue; }
+    try {
+      const value: unknown = JSON.parse(await readFile(join(home, 'User', 'globalStorage', 'storage.json'), 'utf8'));
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('TRAE_STORAGE_UNREADABLE');
+      storage = record(value);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      // A torn write or access failure is not evidence of sign-out.
+      throw new Error('TRAE_STORAGE_UNREADABLE');
+    }
     const raw = storage['iCubeAuthInfo://icube.cloudide'];
     if (raw == null) continue;
     const account = parseTraeAccount(raw, region);

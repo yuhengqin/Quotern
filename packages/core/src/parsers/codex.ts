@@ -282,6 +282,10 @@ export async function parseCodexIncremental(
     const prev = codexCursor.files[logical]
       ?? findMovedCodexCursor(codexCursor.files, logical, undefined, currentLogicalPaths)?.cursor;
     if (!prev || prev.meta?.sessionId || !prev.offset) continue;
+    if (prev.replayOnReturn) {
+      replayProjects.add(meta.sessionProject);
+      continue;
+    }
     const st = fileStats.get(path)!;
     const compressed = path.endsWith('.zst');
     const sameFile = prev.inode === st.ino && (prev.encoding ?? 'jsonl') === (compressed ? 'zst' : 'jsonl');
@@ -294,6 +298,14 @@ export async function parseCodexIncremental(
       continue;
     }
     replayProjects.add(meta.sessionProject);
+  }
+  if (replayProjects.size) {
+    // 回放会替换同一桶内的匿名用量。暂时离线的同项目文件恢复后，
+    // 即使指纹和大小未变也要与当前文件一起重读，不能只从旧偏移量续读。
+    for (const [path, cursor] of Object.entries(codexCursor.files)) {
+      if (currentLogicalPaths.has(path) || cursor.meta?.sessionId || !cursor.offset) continue;
+      if (!cursor.meta || replayProjects.has(cursor.meta.sessionProject)) cursor.replayOnReturn = true;
+    }
   }
   const anonymousFacts = new Set<string>();
   const pathsBySession = new Map([...fileMeta].map(([path, m]) => [m.sessionId, path]));

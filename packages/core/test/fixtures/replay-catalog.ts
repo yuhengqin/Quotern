@@ -24,6 +24,7 @@ export const replayCatalog = {
     ['claude-upgrade', 'Claude release recovery requires consistent session evidence to restore missing amounts'],
     ['collector-replay', 'Claude upgrade leaves buckets without matching request evidence intact']],
   codex: [historical('codex'),
+    ['zcode-codex-dedup', 'Codex 匿名日志回放期间缺席的同桶文件，恢复时重读一次，随后可继续增量采集'],
     ['zcode-codex-dedup', 'legacy anonymous Codex archive replaces an overlap once without losing another session in the bucket'],
     syncCase('codex'), ['codex', 'Codex restores service tier from an old cursor prefix and bills split reasoning once'],
     ['codex-compressed', 'Codex archived session upgrade keeps distinct calls and offline history in plain and zstd logs'],

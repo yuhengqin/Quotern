@@ -99,6 +99,8 @@ export interface ClaudeFileCursor {
 }
 
 export interface CodexFileCursor {
+  /** 同项目匿名日志重放时此文件不在线，恢复后先重新核对重叠用量。 */
+  replayOnReturn?: true;
   /** Last explicit creator at the parsed offset, never the currently logged-in account. */
   accountRef?: string;
   serviceTier?: import('./pricing/request-pricing.js').RequestPricingFact['serviceTier'];

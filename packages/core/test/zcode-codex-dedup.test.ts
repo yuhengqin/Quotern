@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { isolateAgentHome } from './platform-fixtures.js';
 
 import { createDataBackup, restoreDataBackup } from '../src/backup.js';
 import { parseCodexIncremental } from '../src/parsers/codex.js';
@@ -663,4 +664,47 @@ test('legacy anonymous Codex archive replaces an overlap once without losing ano
   assert.equal((await sync()).summary.tokens, 11);
   await clearCursors(dataDir);
   assert.equal((await sync()).summary.tokens, 11);
+});
+
+test('Codex 匿名日志回放期间缺席的同桶文件，恢复时重读一次，随后可继续增量采集', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'quotern-codex-return-'));
+  const restore = isolateAgentHome(root);
+  t.after(async () => {
+    restore();
+    await rm(root, { recursive: true, force: true });
+  });
+  const home = join(root, '.codex');
+  const sessions = join(home, 'sessions'), dataDir = join(root, 'data');
+  await mkdir(sessions, { recursive: true });
+  await mkdir(dataDir);
+  const since = '2026-10-01T00:00:00.000Z';
+  const cfg = { dataDir, deviceId: 'fixture', hostname: 'fixture', statsSince: since };
+  const first = join(sessions, 'first.jsonl'), peer = join(sessions, 'peer.jsonl'), offline = join(root, 'absent');
+  const line = (n: number) => JSON.stringify({ type: 'event_msg', timestamp: '2026-10-01T10:01:00.000Z',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n, output_tokens: 0 } } } }) + '\n';
+  const total = async (dir = dataDir) => {
+    resetCursorsCache(dir);
+    await syncCodex(dir, { ...cfg, dataDir: dir });
+    return (await loadBucketsForRange(dir, since)).reduce((sum, row) => sum + computeTokens(row), 0);
+  };
+  await writeFile(first, line(10));
+  await writeFile(peer, line(41));
+  assert.equal(await total(), 51);
+  const old = await loadCursors(dataDir);
+  delete old.codex!.files[first]!.countedHash;
+  await saveCursors(dataDir, old);
+  await rename(peer, offline);
+  await writeFile(first + '.zst', zstdFrame(line(7)));
+  await rm(first);
+  assert.equal(await total(), 7);
+  assert.equal(await total(), 7);
+  const restored = join(root, 'restored');
+  await restoreDataBackup(await createDataBackup(dataDir), restored);
+  await rename(offline, peer);
+  assert.equal(await total(restored), 48);
+  assert.equal(await total(), 48);
+  assert.equal(await total(), 48);
+  await appendFile(peer, line(3));
+  assert.equal(await total(), 51);
+  assert.equal(await total(), 51);
 });

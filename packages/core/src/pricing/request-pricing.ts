@@ -1,7 +1,7 @@
 import type { ModelPricingRates } from './matcher.js';
 
 /** Bump when built-in request rules or their calculation change, so persisted costs are rebuilt. */
-export const REQUEST_PRICING_REVISION = '2026-12-12-distinct-evidence';
+export const REQUEST_PRICING_REVISION = '2026-12-12-unrounded-subtotals';
 
 export const TOKEN_FIELDS = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_creation_input_tokens', 'reasoning_output_tokens'] as const;
 export type TokenParts = Record<typeof TOKEN_FIELDS[number], number>;

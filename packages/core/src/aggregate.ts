@@ -31,6 +31,20 @@ export function aggregateUsageSummary(
   timeZone: string = DEFAULT_STATS_TIMEZONE,
   now?: Date,
 ): UsageSummary {
+  return summarizeUsage(rows, statsSince, timeZone, now, roundCostUsd);
+}
+
+/** Internal subtotals are combined with already sealed days before rounding. */
+export function unroundedUsageSummary(rows: QueueBucket[], statsSince: string, timeZone: string): UsageSummary {
+  return summarizeUsage(rows, statsSince, timeZone, undefined, keepPrecision);
+}
+
+function keepPrecision(value: number): number { return value; }
+
+function summarizeUsage(
+  rows: QueueBucket[], statsSince: string, timeZone: string, now: Date | undefined,
+  amount: (cost: number) => number,
+): UsageSummary {
   const bySourceMap = new Map<
     string,
     {
@@ -99,14 +113,14 @@ export function aggregateUsageSummary(
     .map(([source, v]) => ({
       source,
       tokens: v.tokens,
-      costUsd: roundCostUsd(v.costUsd),
+      costUsd: amount(v.costUsd),
       localMetrics: v.localMetrics,
       pct: pct(v.tokens, totalTokens),
       models: Array.from(v.models.entries())
         .map(([model, m]) => ({
           model,
           tokens: m.tokens,
-          costUsd: roundCostUsd(m.costUsd),
+          costUsd: amount(m.costUsd),
           localMetrics: m.localMetrics,
           pct: pct(m.tokens, v.tokens),
         }))
@@ -122,9 +136,9 @@ export function aggregateUsageSummary(
       ),
     ),
     totalTokens,
-    totalCostUsd: roundCostUsd(totalCostUsd),
+    totalCostUsd: amount(totalCostUsd),
     todayTokens,
-    todayCostUsd: roundCostUsd(todayCostUsd),
+    todayCostUsd: amount(todayCostUsd),
     todayUnpricedTokens,
     statsSince,
     bySource,
@@ -427,6 +441,18 @@ export function aggregateModelBreakdown(
   timeZone: string = DEFAULT_STATS_TIMEZONE,
   bounds?: UsageBounds,
 ): ModelBreakdownResponse {
+  return modelBreakdown(rows, days, statsSince, timeZone, bounds, roundCostUsd);
+}
+
+/** A single day is an input to a later cross-day aggregation. */
+export function unroundedDayBreakdown(rows: QueueBucket[], date: string, timeZone: string): ModelBreakdownResponse {
+  return modelBreakdown(rows, 1, date, timeZone, { fromDate: date, toDate: date }, keepPrecision);
+}
+
+function modelBreakdown(
+  rows: QueueBucket[], days: number, statsSince: string, timeZone: string, bounds: UsageBounds | undefined,
+  amount: (cost: number) => number,
+): ModelBreakdownResponse {
   const { fromDate, toDate, statsSinceDate } = resolveAggregateWindow(
     days,
     statsSince,
@@ -524,7 +550,7 @@ export function aggregateModelBreakdown(
       model: v.model,
       source: v.source,
       tokens: v.tokens,
-      costUsd: roundCostUsd(v.costUsd),
+      costUsd: amount(v.costUsd),
       localMetrics: v.localMetrics,
       pct: pct(v.tokens, totalTokens),
     }))
@@ -534,7 +560,7 @@ export function aggregateModelBreakdown(
     .map((v) => ({
       project: v.project,
       tokens: v.tokens,
-      costUsd: roundCostUsd(v.costUsd),
+      costUsd: amount(v.costUsd),
       localMetrics: v.localMetrics,
       pct: pct(v.tokens, totalTokens),
       models: Array.from(v.models.values())
@@ -542,7 +568,7 @@ export function aggregateModelBreakdown(
           model: m.model,
           source: m.source,
           tokens: m.tokens,
-          costUsd: roundCostUsd(m.costUsd),
+          costUsd: amount(m.costUsd),
           localMetrics: m.localMetrics,
           pct: pct(m.tokens, v.tokens),
         }))

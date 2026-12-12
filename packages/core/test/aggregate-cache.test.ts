@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { AggregateCache, touchedLocalDates } from '../src/aggregate-cache.js';
+import { aggregateDaily, aggregateUsageSummary } from '../src/aggregate.js';
+import { usageReportTotals } from '../src/usage-report.js';
 import {
   BucketStore,
   createAggregateCache,
@@ -36,6 +38,71 @@ function makeRow(
     conversation_count: 1,
   };
 }
+
+test('priced request evidence preserves the same small amounts as an equivalent legacy bucket', t => {
+  t.after(resetPricingRuntime);
+  applyRemotePricingOverlay({ exact: { 'micro-price': { input: 0.004, output: 0.008, cache_read: 0.0004, cache_write: 0.005 } } });
+  const date = localDateNow();
+  const rows = Array.from({ length: 100 }, (_, index) => makeRow(date + 'T04:00:00Z', 1, 'claude', 'micro-price', 'p' + index));
+  const annotated = rows.map((row, i) => ({ ...row, pricing_requests: [{
+    id: 'event-' + i, timestamp: row.hour_start, requestInputTokens: 1,
+    input_tokens: 1, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0,
+  }] }));
+  for (const input of [rows, annotated]) {
+    assert.equal(usageReportTotals(input).knownCostUsd, 0.0000004);
+    assert.equal(aggregateDaily(input, 1, date).days[0]?.costUsd, 0.0000004);
+    assert.equal(aggregateUsageSummary(input, date).totalCostUsd, 0.0000004);
+  }
+});
+
+test('cold, sealed and reopened summaries round only after combining historical and live model costs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-sealed-cost-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const today = localDateNow();
+  const since = addLocalDays(today, -2);
+  const rows = [-2, -1, 0].map(days => ({
+    ...makeRow(addLocalDays(today, days) + 'T04:00:00Z', 1, 'cursor', 'small-cost'),
+    reported_cost_usd: 0.000000002,
+  }));
+  const verify = (cache: AggregateCache) => {
+    const totals = cache.getUsageSummary(rows, since);
+    assert.equal(totals.totalCostUsd, 0.00000001);
+    assert.equal(totals.bySource[0]?.costUsd, totals.totalCostUsd);
+    assert.equal(totals.bySource[0]?.models[0]?.costUsd, totals.totalCostUsd);
+    assert.equal(totals.todayCostUsd, 0);
+    const breakdown = cache.getModelBreakdown(rows, 3, since);
+    assert.equal(breakdown.models[0]?.costUsd, totals.totalCostUsd);
+    assert.equal(breakdown.projects[0]?.costUsd, totals.totalCostUsd);
+    assert.equal(breakdown.projects[0]?.models[0]?.costUsd, totals.totalCostUsd);
+    assert.deepEqual(cache.getDaily(rows, 3, since), aggregateDaily(rows, 3, since));
+  };
+  const cache = new AggregateCache(dir);
+  verify(cache);
+  await cache.rebuildFromRows(rows);
+  assert.equal(cache.sealedDayCount(), 2);
+  verify(cache);
+  const reopened = new AggregateCache(dir);
+  await reopened.ensureLoaded();
+  assert.equal(reopened.sealedDayCount(), 2);
+  verify(reopened);
+});
+
+test('a sealed source-reported charge with no measured tokens survives summary aggregation', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-sealed-charge-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const yesterday = addLocalDays(localDateNow(), -1);
+  const rows = [{
+    ...makeRow(yesterday + 'T04:00:00Z', 0, 'cursor', 'charge'),
+    reported_cost_usd: 0.25,
+  }];
+  const cache = new AggregateCache(dir);
+  const cold = cache.getUsageSummary(rows, yesterday);
+  assert.equal(cold.totalCostUsd, 0.25);
+  assert.equal(cold.totalTokens, 0);
+  await cache.rebuildFromRows(rows);
+  assert.equal(cache.sealedDayCount(), 1);
+  assert.deepEqual(cache.getUsageSummary(rows, yesterday), cold);
+});
 
 test('touchedLocalDates collects unique local dates', () => {
   const today = localDateNow();

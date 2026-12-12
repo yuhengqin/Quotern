@@ -16,6 +16,8 @@ import {
   aggregateModelBreakdown,
   aggregateUsageSummary,
   resolveAggregateWindow,
+  unroundedDayBreakdown,
+  unroundedUsageSummary,
 } from './aggregate.js';
 import { sealedDailyCachePath } from './paths.js';
 import type { UsageBounds } from './usage-window.js';
@@ -85,20 +87,6 @@ function pct(part: number, total: number): number {
   return Math.round((part / total) * 1000) / 10;
 }
 
-function emptySummary(statsSince: string): UsageSummary {
-  return {
-    localMetrics: emptyLocalMetrics(),
-    todayLocalMetrics: emptyLocalMetrics(),
-    totalTokens: 0,
-    totalCostUsd: 0,
-    todayTokens: 0,
-    todayCostUsd: 0,
-    todayUnpricedTokens: 0,
-    statsSince,
-    bySource: [],
-  };
-}
-
 /** Collect local dates touched by buckets (for targeted reseal). */
 export function touchedLocalDates(
   buckets: QueueBucket[],
@@ -120,7 +108,7 @@ function buildSealedDay(
   const bounds = { fromDate: date, toDate: date };
   const daily = aggregateDaily(rows, 1, EPOCH_SINCE, timeZone, bounds);
   const hourly = aggregateHourly(rows, 1, EPOCH_SINCE, timeZone, bounds);
-  const breakdown = aggregateModelBreakdown(rows, 1, EPOCH_SINCE, timeZone, bounds);
+  const breakdown = unroundedDayBreakdown(rows, date, timeZone);
   const dayRow = daily.days[0];
   if (!dayRow && hourly.hours.length === 0 && breakdown.models.length === 0) {
     return null;
@@ -555,13 +543,7 @@ export class AggregateCache {
       projectParts.push(...entry.projects);
     }
 
-    const todayBreakdown = aggregateModelBreakdown(
-      this.todayRows(rows, today),
-      1,
-      EPOCH_SINCE,
-      this.timeZone,
-      { fromDate: today, toDate: today },
-    );
+    const todayBreakdown = unroundedDayBreakdown(this.todayRows(rows, today), today, this.timeZone);
     if (today >= fromDate && today <= toDate && today >= statsDate) {
       for (const m of todayBreakdown.models) {
         modelParts.push({
@@ -631,8 +613,10 @@ export class AggregateCache {
     for (const [date, entry] of this.days) {
       if (date < statsDate || date >= today) continue;
       totalTokens += entry.daily.tokens;
-      totalCostUsd += entry.daily.costUsd;
+      // The public daily series is rounded per day. Sealed model subtotals retain
+      // the exact same amounts used by the cold summary and model breakdown.
       for (const m of entry.models) {
+        totalCostUsd += m.costUsd;
         const src = bySourceMap.get(m.source) ?? {
           tokens: 0,
           costUsd: 0,
@@ -664,7 +648,7 @@ export class AggregateCache {
       }
     }
 
-    const todaySummary = aggregateUsageSummary(
+    const todaySummary = unroundedUsageSummary(
       this.todayRows(rows, today),
       statsSince,
       this.timeZone,
@@ -704,10 +688,6 @@ export class AggregateCache {
       bySourceMap.set(src.source, existing);
     }
 
-    if (totalTokens === 0 && todaySummary.totalTokens === 0) {
-      return emptySummary(statsSince);
-    }
-
     const bySource = Array.from(bySourceMap.entries())
       .map(([source, v]) => ({
         source,
@@ -738,7 +718,7 @@ export class AggregateCache {
       totalTokens,
       totalCostUsd: roundCostUsd(totalCostUsd),
       todayTokens: todaySummary.todayTokens,
-      todayCostUsd: todaySummary.todayCostUsd,
+      todayCostUsd: roundCostUsd(todaySummary.todayCostUsd),
       todayUnpricedTokens: todaySummary.todayUnpricedTokens,
       statsSince,
       bySource,

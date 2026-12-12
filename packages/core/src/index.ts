@@ -11,7 +11,9 @@ export * from './signals.js';
 export * from './runtime-pid.js';
 export * from './owner-sync.js';
 export * from './runtime-supervisor.js';
-export * from './aggregate.js';
+export {
+  aggregateDaily, aggregateForIngest, aggregateHourly, aggregateModelBreakdown, aggregateUsageSummary, resolveAggregateWindow,
+} from './aggregate.js';
 export * from './usage-report.js';
 export * from './usage-event.js';
 export * from './usage-history.js';

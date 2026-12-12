@@ -748,7 +748,9 @@ function requestAwareCost(row: QueueBucket) {
     cost += legacy.costUsd ?? 0; unpricedTokens += legacy.unpricedTokens;
     items.push(...legacy.items ?? []);
   }
-  return { cost: roundCostUsd(cost), unpricedTokens, items, evidence: { requests, ruleReferences: [...references], legacyTokens, serviceTiers: [...tiers] } };
+  // Request evidence changes the applicable rates, not the bucket's precision.
+  // Round only after combining all buckets in the requested reporting range.
+  return { cost, unpricedTokens, items, evidence: { requests, ruleReferences: [...references], legacyTokens, serviceTiers: [...tiers] } };
 }
 
 /**

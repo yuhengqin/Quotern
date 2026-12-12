@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allowsLocalApiRequest } from './local-api-access';
 
+test('dataset reads stay scoped to windows permitted to read sync status', () => {
+  const path = '/functions/tud-usage-dataset';
+  for (const label of ['main', 'tray', 'reference-session-4', 'reference-pricing-1', 'pet']) {
+    assert.equal(allowsLocalApiRequest(label, path, 'GET'), ['main', 'tray'].includes(label));
+  }
+  assert.equal(allowsLocalApiRequest('tray', path, 'POST'), false);
+});
+
 const pricing = '/functions/tud-local-admin/pricing';
 
 test('a pricing reference window can read, save, and recalculate manual prices', () => {

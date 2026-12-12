@@ -1,3 +1,4 @@
+import { registerUsageDataset } from './usage-dataset.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { cors } from 'hono/cors';
@@ -117,6 +118,8 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
     }
     return c.json({ ok: true });
   });
+
+  registerUsageDataset(app, deps, demoNow);
 
   const summaryHandler = async (c: Context) => {
     const config = deps.getConfig();

@@ -2,6 +2,7 @@ const trayReads = new Set([
   '/functions/tud-quota',
   '/functions/tud-usage-summary',
   '/functions/tud-account-usage-summary',
+  '/functions/tud-usage-dataset',
   '/functions/tud-usage-daily',
   '/functions/tud-usage-hourly',
   '/functions/tud-usage-model-breakdown',
@@ -24,7 +25,8 @@ export function allowsLocalApiRequest(window: string, pathname: string, method: 
   if (window.startsWith('reference-pricing-') && pricingAdmin.has(pathname)) {
     return method === 'GET' || method === 'POST';
   }
-  const reference = window.startsWith('reference-') &&
+  // The combined response includes sync diagnostics, unlike other usage reads.
+  const reference = window.startsWith('reference-') && pathname !== '/functions/tud-usage-dataset' &&
     /^\/functions\/tud-(pricing|usage-[a-z-]+|session-(list|detail|directory|activity|actions))$/.test(pathname);
   if (reference && pathname === '/functions/tud-session-actions' && method === 'POST') return true;
   return method === 'GET' && (reference || (window === 'tray' && trayReads.has(pathname)));

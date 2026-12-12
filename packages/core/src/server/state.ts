@@ -177,14 +177,20 @@ const pollMessages = {
   'wps-comate': 'WPS Comate 读取 ~/.wpscomate/agent/task-sessions JSONL，定时轮询同步',
 } satisfies Record<PollStatusSource, string>;
 
+const sourceCounts = new WeakMap<QueueBucket[], Map<string, number>>();
+
 export function buildSyncStatus(
   config: TudConfig,
   rows: QueueBucket[],
   hooks: HookStatus,
   cursorError?: string | null,
 ): SyncStatus {
-  const counts = new Map<string, number>();
-  for (const { source } of rows) counts.set(source, (counts.get(source) ?? 0) + 1);
+  let counts = sourceCounts.get(rows);
+  if (!counts) {
+    counts = new Map<string, number>();
+    for (const { source } of rows) counts.set(source, (counts.get(source) ?? 0) + 1);
+    if (Object.isFrozen(rows)) sourceCounts.set(rows, counts);
+  }
 
   return {
     lastSyncAt: config.lastSyncAt ?? null,

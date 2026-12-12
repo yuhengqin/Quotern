@@ -43,7 +43,7 @@ function until(read, label) {
 }
 
 function run([action, pid, path, title, model, expected]) {
-  if (!$.AXIsProcessTrusted()) throw Error('The macOS test session needs Accessibility access to read the packaged window');
+  if (action !== 'quit' && !$.AXIsProcessTrusted()) throw Error('The macOS test session needs Accessibility access to read the packaged window');
   if (action === 'preflight') {
     if (Number($.NSRunningApplication.runningApplicationsWithBundleIdentifier('dev.quotern.desktop').count) > 0) {
       throw Error('A Quotern application is already running in this login session');

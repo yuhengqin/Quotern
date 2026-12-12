@@ -150,6 +150,10 @@ macOS 使用明确的 `macos_signing` 选项：默认 `adhoc`，手动选择 `si
 
 可在干净的 macOS 测试登录会话中单跑 `corepack pnpm test:macos:packaged-session "/path/to/Quotern.app"`。该会话需要图形桌面和现有的辅助功能权限。使用单独的测试账号或虚拟机，系统级 WebView 数据保存在该账号内。首次下载的 Gatekeeper 提示、旧版升级和另一种芯片的原生运行仍须分别实测。
 
+验证本机架构的 ad-hoc 测试包时，可运行 `corepack pnpm test:macos:packaged-upgrade "/path/to/previous/Quotern.app" "/path/to/candidate/Quotern.app"`。只传入可信、支持开发隔离和隐藏启动的 Quotern 包，先核验来源与附件摘要。脚本检查签名、架构和不同的内置运行时摘要，在临时目录安装旧包，正常退出后原位换成候选包。保留隔离数据和偏好，依次核对旧版 60 Token、替换后 60、补采及运行时恢复后 77、再次启动 77。每轮等待启动同步完成并核对进程归属。故障注入仅中断本轮宿主拥有的 Node 进程。失败时保留临时目录供复查。
+
+该入口用隐藏模式启动真实应用，不打开主窗口，不检查系统安装提示、自动更新或界面。单独运行 `corepack pnpm test:desktop:runtime "/path/to/candidate/Quotern.app"` 可检查该包内的运行时、重复唤醒消息和心跳，不能替代操作系统休眠唤醒测试。以上检查均不生成发布证明。
+
 ### macOS ad-hoc 模式
 
 无需 Apple Developer 会员及下表中的 Apple Secrets。脚本创建并清理自有空 keychain，隔离已有证书和签名环境变量，Tauri 显式采用 ad-hoc 签名身份 `-`。内部 `.app` 及嵌套原生代码仍需有效的 ad-hoc 签名。

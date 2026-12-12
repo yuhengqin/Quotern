@@ -88,7 +88,7 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 4. 按变更覆盖缓存失效、标题删除、价格更新、附加账号及查询期间账号切换；进程层覆盖启动共享、超时/崩溃、停止中请求、等待冷启动后才恢复的旧请求和退出回收。会话/进程相关回归分别见 [Core 查询测试](../packages/core/test/session-query-api.test.ts)、[归属测试](../packages/core/test/runtime-pid.test.ts)、[分析宿主测试](../apps/desktop/src/main/session-analysis-host.test.ts) 和 [runtime 生命周期测试](../apps/desktop/src/main/local-runtime-lifecycle.test.ts)。
 5. 交付时记录测试与实际运行证据各自覆盖的范围；构建和单测不能替代 Tauri Desktop 实测。可运行 `node apps/desktop/scripts/tauri-webview-smoke.mjs [built host]` 检查真实 WebView 和基础桥接，但不能以小夹具代替代表性数据验收。私有原始 profile、日志和合成产物留在所属隔离目录，文档只保留脱敏结论及可重定位线索；按服务归属规则退出本次实例。安装包、多屏或其他系统未实测时明确标注范围。
 
-构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。常规测试和三平台 CI 都执行此检查。它覆盖唤醒处理逻辑，操作系统真实睡眠和原生事件传递仍需实机验收。
+构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。常规测试和三平台 CI 都执行此检查。该命令也可传入已核实的 macOS `.app` 路径直接使用包内二进制。它覆盖唤醒处理逻辑，操作系统真实睡眠和原生事件传递仍需实机验收。旧包替换、历史延续与运行时恢复另见[打包升级验收](../RELEASE.md)。
 
 可重复的本地基准使用以下两个入口。
 

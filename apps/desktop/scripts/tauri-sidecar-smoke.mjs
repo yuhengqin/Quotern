@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { mkdtemp, mkdir, readFile, access, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,6 +14,8 @@ import { hostNodeTriple } from './prepare-tauri-node.mjs';
 import { prepareQuotaCliFixture } from './tauri-quota-fixture.mjs';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
+const app = process.argv[2] ? resolve(process.argv[2]) : null;
+if (app && (process.platform !== 'darwin' || !app.endsWith('.app'))) throw Error('Expected a macOS .app bundle');
 const home = await mkdtemp(join(tmpdir(),'quotern-tauri-test-'));
 const data = join(home,'data');
 const profile = join(home,'profile');
@@ -62,8 +64,8 @@ const env = {SystemRoot:process.env.SystemRoot,TEMP:home,TMP:home,TMPDIR:home,
   QUOTERN_CURSOR_TEST_LOOPBACK:'1',
   QUOTERN_CONFIG_HOME:config,QUOTERN_DATA_DIR:data,QUOTERN_DESKTOP_USER_DATA:profile,QUOTERN_DEV_ISOLATED:'1'};
 await prepareQuotaCliFixture(home, env);
-const exe=join(desktop,'src-tauri','binaries','quotern-node-'+hostNodeTriple()+(process.platform==='win32'?'.exe':''));
-const script=join(desktop,'out','sidecar','quotern-desktop-runtime.cjs');
+const exe=app ? join(app, 'Contents/MacOS/quotern-node') : join(desktop,'src-tauri','binaries','quotern-node-'+hostNodeTriple()+(process.platform==='win32'?'.exe':''));
+const script=join(app ? join(app, 'Contents/Resources/node') : join(desktop, 'out/sidecar'), 'quotern-desktop-runtime.cjs');
 const child=spawn(exe,[script],{cwd:dirname(script),env,windowsHide:true,stdio:['pipe','pipe','pipe']});
 const ended = once(child,'exit');
 const started = performance.now();

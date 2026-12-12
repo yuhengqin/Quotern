@@ -8,7 +8,10 @@ import { existsSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
 import { isIsolatedDevRuntime } from 'quotern-core';
 
 const MACOS_LABELS = ['dev.quotern.cli'] as const;
@@ -18,8 +21,12 @@ function macosPlistPath(label: string): string {
   return join(homedir(), 'Library', 'LaunchAgents', `${label}.plist`);
 }
 
-function runLaunchctl(args: string[]): void {
-  spawnSync('launchctl', args, { encoding: 'utf8', stdio: 'ignore' });
+async function runLaunchctl(args: string[]): Promise<void> {
+  try { await run('launchctl', args, { timeout: 4_000, killSignal: 'SIGKILL' }); }
+  catch (error) {
+    // A missing job is normal. Preserve timeout and spawn errors.
+    if (typeof (error as NodeJS.ErrnoException).code !== 'number') throw error;
+  }
 }
 
 async function evictMacosCliAutostart(): Promise<void> {
@@ -27,8 +34,8 @@ async function evictMacosCliAutostart(): Promise<void> {
   const domain = `gui/${uid}`;
   for (const label of MACOS_LABELS) {
     const plistPath = macosPlistPath(label);
-    runLaunchctl(['bootout', `${domain}/${label}`]);
-    runLaunchctl(['unload', plistPath]);
+    await runLaunchctl(['bootout', `${domain}/${label}`]);
+    await runLaunchctl(['unload', plistPath]);
     if (existsSync(plistPath)) {
       try {
         await unlink(plistPath);
@@ -39,11 +46,11 @@ async function evictMacosCliAutostart(): Promise<void> {
   }
 }
 
-function evictWindowsCliAutostart(): void {
+async function evictWindowsCliAutostart(): Promise<void> {
   const quoted = WINDOWS_TASK_NAMES.map((name) => `'${name.replace(/'/g, "''")}'`).join(
     ', ',
   );
-  spawnSync(
+  await run(
     'powershell.exe',
     [
       '-NoProfile',
@@ -53,7 +60,7 @@ function evictWindowsCliAutostart(): void {
       '-Command',
       `$ErrorActionPreference = 'SilentlyContinue'; foreach ($taskName in @(${quoted})) { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue }`,
     ],
-    { encoding: 'utf8', windowsHide: true, stdio: 'ignore' },
+    { windowsHide: true, timeout: 8_000, killSignal: 'SIGKILL' },
   );
 }
 
@@ -66,7 +73,7 @@ export async function evictCliAutostart(): Promise<void> {
       return;
     }
     if (process.platform === 'win32') {
-      evictWindowsCliAutostart();
+      await evictWindowsCliAutostart();
     }
   } catch (err) {
     console.warn(

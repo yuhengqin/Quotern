@@ -42,7 +42,7 @@ const cursorEndpoint = createServer((request, response) => {
 cursorEndpoint.listen(0, '127.0.0.1');
 await once(cursorEndpoint, 'listening');
 const env = {SystemRoot:process.env.SystemRoot,TEMP:home,TMP:home,TMPDIR:home,
-  HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:config,XDG_DATA_HOME:data,
+  HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:join(home,'xdg-config'),XDG_DATA_HOME:data,
   CURSOR_STATE_DB_PATH:cursorDb,CURSOR_WEB_BASE_URL:'http://127.0.0.1:'+cursorEndpoint.address().port,
   QUOTERN_CURSOR_TEST_LOOPBACK:'1',
   QUOTERN_CONFIG_HOME:config,QUOTERN_DATA_DIR:data,QUOTERN_DESKTOP_USER_DATA:profile,QUOTERN_DEV_ISOLATED:'1'};
@@ -67,12 +67,13 @@ lines.on('line',line=>{
 function send(channel,...args) {
   return new Promise((resolve,reject)=>{
     const key=++id;pending.set(key,{resolve,reject});
-    child.stdin.write(JSON.stringify({id:key,window:'main',channel,args})+'\n');
+    child.stdin.write(JSON.stringify({id:key,window:channel==='runtime:ping'?'host':'main',channel,args})+'\n');
   });
 }
 child.on('exit',()=>{for (const call of pending.values()) call.reject(Error('Sidecar exited: '+diagnostics)); pending.clear();});
 const timeout=setTimeout(()=>child.kill(),90000);
 try {
+  assert.equal(await send('runtime:ping'), 'pong');
   assert.equal((await send('locale:get')).preference,'system');
   let quota=await send('quota:get');
   assert.equal(quota.providers.length,17);

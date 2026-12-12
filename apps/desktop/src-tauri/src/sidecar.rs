@@ -50,6 +50,11 @@ impl Session {
         }
     }
 
+    fn retire(&self) {
+        self.disconnect();
+        let _ = self.stop.send(true);
+    }
+
     fn disconnect(&self) {
         self.closed.store(true, Ordering::SeqCst);
         for (_, caller) in self.pending.lock().unwrap().drain() {
@@ -62,6 +67,7 @@ pub struct Sidecar {
     current: AsyncMutex<Option<Arc<Session>>>,
     next_id: AtomicU64,
     stopping: AtomicBool,
+    supervising: AtomicBool,
 }
 
 impl Default for Sidecar {
@@ -70,6 +76,7 @@ impl Default for Sidecar {
             current: AsyncMutex::new(None),
             next_id: AtomicU64::new(1),
             stopping: AtomicBool::new(false),
+            supervising: AtomicBool::new(false),
         }
     }
 }
@@ -184,7 +191,9 @@ async fn read_frames(app: AppHandle, output: tokio::process::ChildStdout, sessio
                     };
                     if let Ok(mut frame) = serde_json::to_vec(&reply) {
                         frame.push(b'\n');
-                        let _ = session.input.lock().await.write_all(&frame).await;
+                        if session.input.lock().await.write_all(&frame).await.is_err() {
+                            session.retire();
+                        }
                     }
                 });
             }
@@ -239,8 +248,7 @@ async fn read_frames(app: AppHandle, output: tokio::process::ChildStdout, sessio
             _ => break,
         }
     }
-    session.disconnect();
-    let _ = session.stop.send(true);
+    session.retire();
 }
 
 pub fn runtime_files(app: Option<&AppHandle>) -> Result<(PathBuf, PathBuf), String> {
@@ -324,7 +332,7 @@ impl Sidecar {
     pub fn resume(&self) {
         self.stopping.store(false, Ordering::SeqCst);
     }
-    async fn session(&self, app: &AppHandle) -> Result<Arc<Session>, String> {
+    async fn session(&self, app: &AppHandle, allow_restart: bool) -> Result<Arc<Session>, String> {
         let mut current = self.current.lock().await;
         if self.stopping.load(Ordering::SeqCst) {
             return Err("Quotern is quitting".into());
@@ -333,7 +341,7 @@ impl Sidecar {
             if !session.closed.load(Ordering::SeqCst) {
                 return Ok(session.clone());
             }
-            if !*session.exit.borrow() {
+            if !allow_restart || !*session.exit.borrow() {
                 return Err("Quotern runtime is recovering".into());
             }
         }
@@ -343,7 +351,56 @@ impl Sidecar {
     }
 
     pub async fn start(&self, app: &AppHandle) -> Result<(), String> {
-        self.session(app).await.map(|_| ())
+        let result = self.session(app, true).await.map(|_| ());
+        if !self.supervising.swap(true, Ordering::SeqCst) {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                handle.state::<Sidecar>().supervise(&handle).await;
+            });
+        }
+        result
+    }
+
+    // A single supervisor owns retries, even when no WebView is making requests.
+    // Keep it paused across update installation (resume can reuse the same task).
+    async fn supervise(&self, app: &AppHandle) {
+        let mut delay = 1;
+        loop {
+            if self.stopping.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+            if let Ok(running) = self.session(app, true).await {
+                let mut exit = running.exit.clone();
+                let mut misses = 0;
+                loop {
+                    tokio::select! {
+                        _ = exit.wait_for(|exited| *exited) => break,
+                        _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+                    }
+                    if self.stopping.load(Ordering::SeqCst) || running.closed.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if running.backup.borrow().active {
+                        misses = 0;
+                        continue;
+                    }
+                    let reply = self.send(&running, "host", "runtime:ping", vec![], true).await;
+                    if matches!(reply, Ok(Value::String(ref value)) if value == "pong") {
+                        delay = 1;
+                        misses = 0;
+                    } else {
+                        misses += 1;
+                        if misses >= 2 && !self.stopping.load(Ordering::SeqCst) && !running.backup.borrow().active {
+                            running.retire();
+                            break;
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            delay = (delay * 2).min(30);
+        }
     }
 
     pub async fn request(
@@ -353,7 +410,18 @@ impl Sidecar {
         channel: &str,
         args: Vec<Value>,
     ) -> Reply {
-        let running = self.session(app).await?;
+        let running = self.session(app, false).await?;
+        self.send(&running, window, channel, args, false).await
+    }
+
+    async fn send(
+        &self,
+        running: &Session,
+        window: &str,
+        channel: &str,
+        args: Vec<Value>,
+        probe: bool,
+    ) -> Reply {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut frame =
             serde_json::to_vec(&json!({"id":id,"window":window,"channel":channel,"args":args}))
@@ -368,26 +436,35 @@ impl Sidecar {
             if running.closed.load(Ordering::SeqCst) {
                 return Err("Quotern runtime disconnected".into());
             }
-            if pending.len() >= 128 {
+            if !probe && pending.len() >= 128 {
                 return Err("Too many concurrent desktop requests".into());
             }
             pending.insert(id, send);
         }
+        let mut writing = false;
         let operation = async {
             let mut input = running.input.lock().await;
             if self.stopping.load(Ordering::SeqCst) {
                 return Err("Quotern is quitting".into());
             }
-            input
-                .write_all(&frame)
-                .await
-                .map_err(|e| e.to_string())?;
+            if running.closed.load(Ordering::SeqCst) {
+                return Err("Quotern runtime disconnected".into());
+            }
+            writing = true;
+            input.write_all(&frame).await.map_err(|e| e.to_string())?;
+            writing = false;
             drop(input);
             response
                 .await
                 .map_err(|_| "Quotern runtime disconnected".to_owned())?
         };
-        let result = timeout(Duration::from_secs(630), operation).await;
+        let seconds = if probe { 10 } else { 630 };
+        let result = timeout(Duration::from_secs(seconds), operation).await;
+        // A cancelled write may leave a partial frame. Never reuse the stream
+        // or replay a request whose side effects are unknown.
+        if writing {
+            running.retire();
+        }
         running.pending.lock().unwrap().remove(&id);
         result.map_err(|_| "Quotern runtime request timed out".to_owned())?
     }

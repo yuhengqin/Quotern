@@ -87,6 +87,10 @@ async function handle(line: string): Promise<void> {
     throw new Error('Malformed desktop request');
   }
   const id = request.id as number;
+  if (request.window === 'host' && request.channel === 'runtime:ping') {
+    await publish({ type: 'reply', id, value: 'pong' });
+    return;
+  }
   if (active.size >= 128) { await publish({type:'reply', id, error:'Too many concurrent requests'}); return; }
   active.add(id);
   try {
@@ -119,4 +123,8 @@ process.stdout.on('error', () => { void stop(); });
 process.stderr.on('error', () => {});
 process.on('SIGTERM', () => { void stop(); });
 process.on('SIGINT', () => { void stop(); });
-void service.catch(error => { console.error('Quotern initialization failed:', error instanceof Error ? error.message : error); });
+void service.catch(error => {
+  console.error('Quotern initialization failed:', error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+  void stop();
+});

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { DecoratedAppearanceStyle } from '../../../../apps/desktop/src/shared/appearance';
+import type { DecoratedAppearanceStyle } from '@quotern/ui/appearance';
 
 function Scene({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <svg className={`appearance-motif ${className}`} viewBox="0 0 280 160" fill="none" focusable="false">{children}</svg>;

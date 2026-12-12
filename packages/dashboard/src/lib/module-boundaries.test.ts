@@ -13,15 +13,14 @@ it('keeps Desktop services and renderer adapters out of the browser dashboard', 
   assert.deepEqual(errors, []);
   const program = ts.createProgram(fileNames.filter(file => !/\.test\.[cm]?[jt]sx?$/.test(file)), options);
   const desktop = resolve(root, '../../apps/desktop');
-  const sharedAppearance = join(desktop, 'src', 'shared', 'appearance.ts');
   const violations = [];
   for (const source of program.getSourceFiles()) {
     const file = resolve(source.fileName);
-    if (file.startsWith(desktop + sep) && file !== sharedAppearance) {
+    if (file.startsWith(desktop + sep)) {
       violations.push(relative(dirname(desktop), file));
     }
   }
-  assert.deepEqual(violations.sort(), [], 'Only the shared appearance definitions may enter the browser program from Desktop.');
+  assert.deepEqual(violations.sort(), [], 'Browser modules must not depend on Desktop sources.');
 });
 
 it('shares renderer implementations even when their import paths differ', () => {

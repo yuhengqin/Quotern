@@ -2,7 +2,7 @@ import { Label, Radio, RadioGroup } from '@heroui/react';
 import { Check } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { registerMessages } from 'quotern-i18n';
-import { PALETTES, resolveAppearanceTokens, validPalette } from '../../../../apps/desktop/src/shared/appearance';
+import { PALETTES, resolveAppearanceTokens, validPalette } from '@quotern/ui/appearance';
 import { useAppearance } from './AppearanceProvider';
 import './appearance-messages';
 import type { Theme } from '../lib/theme';

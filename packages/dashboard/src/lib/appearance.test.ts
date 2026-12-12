@@ -7,7 +7,7 @@ import {
   isAppearancePreferences,
   resolveAppearanceTokens,
   appearanceChrome,
-} from '../../../../apps/desktop/src/shared/appearance.ts';
+} from '@quotern/ui/appearance';
 
 test('legacy accent choices survive appearance migration and invalid styles', () => {
   assert.deepEqual(normalizeAppearancePreferences(null, 'rose'), { style: 'default', palette: 'rose' });

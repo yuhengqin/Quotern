@@ -8,6 +8,17 @@ import { buildDashboardDataFromDataset, withClippedTodayHourly } from '../lib/da
 import type { UsageDataset } from '../lib/api.ts';
 import { stabilizeDashboardData } from '../lib/stabilize-dashboard-data.ts';
 
+const shared = ts.transpileModule(readFileSync(new URL('../../../dashboard-shared/src/use-dashboard-data.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+
+function withSharedHook(context: Record<string, unknown>) {
+  const exports = {};
+  runInNewContext(shared, { ...context, exports });
+  const require = context.require as (name: string) => unknown;
+  return { ...context, require: (name: string) => name === '@quotern/dashboard-shared/use-dashboard-data' ? exports : require(name) };
+}
+
 // Execute both real hooks with controllable effects and requests. No browser or
 // real runtime/data directory is involved in these lifecycle regressions.
 for (const file of [
@@ -110,7 +121,7 @@ for (const file of [
       const exports: Record<string, (range: number) => { refreshing: boolean; loading: boolean; data: { range?: number } }> = {};
       runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-      }).outputText, {
+      }).outputText, withSharedHook({
         exports,
         require: (name: string) => {
           if (!(name in modules)) throw new Error(`Unexpected dependency ${name}`);
@@ -121,7 +132,7 @@ for (const file of [
         document: {
           visibilityState: 'visible',
         },
-      });
+      }));
       let cleanup: (() => void) | void = undefined;
       const render = (range: number, commit = true) => {
         cursor = 0;
@@ -267,7 +278,7 @@ for (const file of [
     const exports: Record<string, (range: number, selectedDate: null, dateRange: null, opts: { enabled: boolean }) => { loading: boolean; refreshing: boolean }> = {};
     runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-    }).outputText, {
+    }).outputText, withSharedHook({
       exports,
       require: (name: string) => {
         if (!(name in modules)) throw new Error(`Unexpected dependency ${name}`);
@@ -276,7 +287,7 @@ for (const file of [
       setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
       clearTimeout: () => {},
       document: { visibilityState: 'visible' },
-    });
+    }));
 
     const render = (enabled: boolean) => {
       cursor = 0;

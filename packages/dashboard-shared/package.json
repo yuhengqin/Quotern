@@ -1,0 +1,12 @@
+{
+  "name": "@quotern/dashboard-shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./usage-dataset": "./src/usage-dataset.ts",
+    "./use-dashboard-data": "./src/use-dashboard-data.ts"
+  },
+  "dependencies": { "quotern-core": "workspace:*" },
+  "peerDependencies": { "react": "^19.0.0" },
+  "devDependencies": { "@types/react": "^19.0.10" }
+}

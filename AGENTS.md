@@ -8,6 +8,8 @@
 |------|------|
 | `packages/core` | parser、queue、sync、local-api |
 | `packages/cli` | `quotern`：HTTP + 托管 dashboard dist |
+| `packages/dashboard-shared` | 两端面板共用的范围缓存、刷新与查询编排 |
+| `packages/ui` | 不依赖宿主的外观定义 |
 | `packages/dashboard` | CLI 内置面板与可独立部署的浏览器面板 |
 | `apps/desktop` | Tauri 2 原生外壳与 Node sidecar；`src/renderer` 与 dashboard **同构但独立** |
 

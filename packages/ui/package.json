@@ -1,0 +1,12 @@
+{
+  "name": "@quotern/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./appearance": {
+      "development": "./src/appearance.ts",
+      "default": "./dist/appearance.js"
+    }
+  },
+  "scripts": { "build": "tsc -p tsconfig.json" }
+}

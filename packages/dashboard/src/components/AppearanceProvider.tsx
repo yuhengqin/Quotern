@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { demoStorageKey } from '../lib/demo-runtime';
-import { isAppearancePreferences, normalizeAppearancePreferences, resolveAppearanceTokens, type AppearanceBridge, type AppearancePreferences } from '../../../../apps/desktop/src/shared/appearance';
+import { isAppearancePreferences, normalizeAppearancePreferences, resolveAppearanceTokens, type AppearanceBridge, type AppearancePreferences } from '@quotern/ui/appearance';
 import './appearance-themes.css';
 import { AppearanceDecorations } from './AppearanceDecorations';
 

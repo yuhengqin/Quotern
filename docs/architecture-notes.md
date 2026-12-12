@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | `packages/core` | 数据源发现、parser、queue、sync、定价、聚合与 local-api | 统计规则放在这里，避免各端自行解释同一字段 |
 | `packages/cli` | 命令解析、后台服务、HTTP 与 Dashboard 静态资源托管 | CLI 构建依赖 Core 和 Dashboard；服务注册与进程运行是两个状态 |
+| `packages/dashboard-shared` | 两端共用范围缓存、刷新调度与用量查询 | 通过宿主传入 HTTP 或 IPC 适配器，保留演示数据和时钟 |
+| `packages/ui` | 两端共用外观定义 | 不引用宿主窗口、存储或原生接口 |
 | `packages/dashboard` | 浏览器面板，构建后随 CLI 分发 | 开发请求代理到本机 CLI，发布构建默认使用根路径 |
 | `apps/desktop/src-tauri/src/main.rs` | Tauri 原生宿主、窗口及桥接 | 通过私有通道与 Node sidecar 通信 |
 | `apps/desktop/src/sidecar/index.ts` | Node sidecar 入口和本地 runtime | 采集与会话分析由捆绑 Node fork 子进程执行 |
@@ -52,6 +54,7 @@ Agent 日志或数据库 / 需要登录状态的数据源
 | --- | --- |
 | `GET /health` | HTTP 就绪检查，返回 `{ ok: true }` |
 | `GET /functions/tud-usage-summary` | 本机汇总，`todayUnpricedTokens` 为今日未计价的 Token 数，大于零时 `todayCostUsd` 仅为已知小计。旧版本可能不返回该字段。`tud-account-usage-summary` 是同处理函数的另一入口 |
+| `GET /functions/tud-usage-dataset` | `query` 为 JSON，必传 `dailyDays`、`hourlyDays`、`breakdownDays`，可选各自的 `*Range`。汇总、按日、按小时和分布共用同一桶版本 `revision`。滚动窗口含上一周期，同步诊断不可用时 `syncStatus` 为 null。只有旧版 404 或演示预载走分项请求 |
 | `GET /functions/tud-usage-daily` | 按日统计，默认 90 天 |
 | `GET /functions/tud-usage-hourly` | 按小时展示，默认 1 天 |
 | `GET /functions/tud-usage-model-breakdown` | 模型与项目分布，默认 30 天 |

@@ -1,3 +1,4 @@
+import { readUsageDataset } from '@quotern/dashboard-shared/usage-dataset';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -175,6 +176,26 @@ test('projectSourceFilteredTrend propagates unpricedTokens for mixed $1 priced +
   assert.equal(projected.dailyRows.find((r) => r.date === '2026-10-08')?.unpricedTokens, 12);
 });
 
+test('dataset uses one request, and only a missing endpoint authorizes legacy fallback', async () => {
+  const unexpected = async (): Promise<never> => assert.fail('unexpected legacy request');
+  const legacy = {
+    fetchSummary: unexpected, fetchSyncStatus: unexpected, fetchDaily: unexpected,
+    fetchHourly: unexpected, fetchModelBreakdown: unexpected,
+  };
+  const requests: string[] = [];
+  const dataset = { summary: { totalTokens: 17 }, revision: 3 };
+  const result = await readUsageDataset({ dailyDays: 365, breakdownDays: 7 }, {
+    ...legacy, async request<T>(path: string) { requests.push(path); return dataset as T; },
+  });
+  assert.equal(result, dataset);
+  assert.equal(requests.length, 1);
+  const url = new URL(requests[0]!, 'http://localhost');
+  assert.equal(url.pathname, '/functions/tud-usage-dataset');
+  assert.deepEqual(JSON.parse(url.searchParams.get('query')!), { dailyDays: 365, breakdownDays: 7, hourlyDays: 7 });
+  const failure = Object.assign(new Error('read failed'), { status: 500 });
+  await assert.rejects(readUsageDataset(7, { ...legacy, async request() { throw failure; } }), error => error === failure);
+});
+
 test('fetchUsageDataset rejects instead of returning empty today hours when fetchHourly fails', async () => {
   const apiSource = readFileSync(new URL('./api.ts', import.meta.url), 'utf8');
   const transpiled = ts.transpileModule(apiSource, {
@@ -182,6 +203,7 @@ test('fetchUsageDataset rejects instead of returning empty today hours when fetc
   }).outputText;
   const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   const modules: Record<string, unknown> = {
+    '@quotern/dashboard-shared/usage-dataset': { readUsageDataset },
     'quotern-core/dashboard-range': { appendDashboardRangeQuery: () => {}, previousRollingRange: () => ({}) },
     'quotern-core/leaderboard': { LEADERBOARD_DEFAULT_LIMIT: 50 },
     './pricing-data.ts': {},
@@ -196,6 +218,8 @@ test('fetchUsageDataset rejects instead of returning empty today hours when fetc
     AbortSignal,
     window: { location: { pathname: '/' } },
     fetch: async (input: string) => {
+      if (String(input).includes('missing-resource')) return Response.json({ success: false, message: 'RESOURCE_REMOVED' }, { status: 404 });
+      if (String(input).includes('usage-dataset')) return new Response('Not found', { status: 404 });
       if (String(input).includes('usage-hourly')) {
         return new Response('boom', { status: 500 });
       }
@@ -209,6 +233,7 @@ test('fetchUsageDataset rejects instead of returning empty today hours when fetc
     },
   });
   await assert.rejects(exports.fetchUsageDataset(1), /500/);
+  await assert.rejects(exports.request('/functions/tud-missing-resource'), /RESOURCE_REMOVED/);
 });
 
 test('buildDashboardDataFromDataset preserves sub-cent daily cost alongside unpricedTokens so chart tooltip formats <$0.01', () => {

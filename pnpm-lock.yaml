@@ -60,6 +60,12 @@ importers:
       '@nivo/heatmap':
         specifier: ^0.99.0
         version: 0.99.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@quotern/dashboard-shared':
+        specifier: workspace:*
+        version: link:../../packages/dashboard-shared
+      '@quotern/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@tailwindcss/vite':
         specifier: ^4.3.2
         version: 4.3.2(vite@6.4.3(patch_hash=7e483d1a66dae5c6a76ffc838c40848914aa2db3362a042dbc518b32ba7125c5)(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0))
@@ -231,6 +237,12 @@ importers:
       '@nivo/heatmap':
         specifier: ^0.99.0
         version: 0.99.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@quotern/dashboard-shared':
+        specifier: workspace:*
+        version: link:../dashboard-shared
+      '@quotern/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@tailwindcss/vite':
         specifier: ^4.3.2
         version: 4.3.2(vite@6.4.3(patch_hash=7e483d1a66dae5c6a76ffc838c40848914aa2db3362a042dbc518b32ba7125c5)(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0))
@@ -299,6 +311,19 @@ importers:
         specifier: ^6.2.2
         version: 6.4.3(patch_hash=7e483d1a66dae5c6a76ffc838c40848914aa2db3362a042dbc518b32ba7125c5)(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.32.0)
 
+  packages/dashboard-shared:
+    dependencies:
+      quotern-core:
+        specifier: workspace:*
+        version: link:../core
+      react:
+        specifier: ^19.0.0
+        version: 19.2.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.10
+        version: 19.2.17
+
   packages/i18n:
     dependencies:
       i18next:
@@ -320,6 +345,8 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  packages/ui: {}
 
 packages:
 

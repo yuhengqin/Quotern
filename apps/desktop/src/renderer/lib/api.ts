@@ -1,10 +1,9 @@
-import { appendDashboardRangeQuery, previousRollingRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { readUsageDataset, type UsageDataset, type UsageDatasetFetchDays, type ModelBreakdownResponse, type SyncStatus } from '@quotern/dashboard-shared/usage-dataset';
+export type { UsageDataset, UsageDatasetFetchDays, ProjectBreakdownRow, ProjectModelBreakdownRow, ModelBreakdownResponse, SyncStatus } from '@quotern/dashboard-shared/usage-dataset';
+import { appendDashboardRangeQuery, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import type {
   DailyUsageResponse,
-  DailyUsageRow,
   HourlyUsageResponse,
-  HourlyUsageRow,
-  ModelBreakdownRow,
   SessionMetrics,
   UsageReport,
   UsageSummary,
@@ -141,6 +140,7 @@ async function transportRequest<T>(
         body,
         headers,
       });
+      if (status === 404 && input.startsWith('/functions/tud-usage-dataset?')) throw Object.assign(new Error('HTTP 404'), { status });
       if (status === 503 || isRuntimeNotReadyBody(raw)) {
         if (Date.now() >= deadline) {
           return {
@@ -160,58 +160,12 @@ async function transportRequest<T>(
   }
 
   const res = await fetch(input, init);
+  if (res.status === 404 && input.startsWith('/functions/tud-usage-dataset?')) throw Object.assign(new Error('HTTP 404'), { status: 404 });
   try {
     return (await res.json()) as Envelope<T>;
   } catch {
     throw new Error(`${init?.method ?? 'GET'} ${input} → ${res.status}`);
   }
-}
-
-export interface ProjectModelBreakdownRow {
-  model: string;
-  source: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-}
-
-export interface ProjectBreakdownRow {
-  project: string;
-  tokens: number;
-  costUsd: number;
-  pct: number;
-  models?: ProjectModelBreakdownRow[];
-}
-
-export interface ModelBreakdownResponse {
-  models: ModelBreakdownRow[];
-  projects: ProjectBreakdownRow[];
-}
-
-export interface UsageDataset {
-  window?: { dailyRows: DailyUsageRow[]; hourlyRows: HourlyUsageRow[]; previousHourlyRows: HourlyUsageRow[] };
-  summary: UsageSummary;
-  dailyRows: DailyUsageRow[];
-  hourlyRows: HourlyUsageRow[];
-  modelRows: ModelBreakdownRow[];
-  projectRows: ProjectBreakdownRow[];
-  syncStatus: SyncStatus | null;
-}
-
-export interface SyncStatus {
-  lastSyncAt: string | null;
-  /** Server ingest floor; present on cloud sync-status. */
-  ingestMinOccurredAt?: string | null;
-  statsSince: string;
-  sources: Record<
-    string,
-    {
-      status: string;
-      hook: string;
-      syncMode: string;
-      message?: string;
-    }
-  >;
 }
 
 export interface TudConfigView {
@@ -280,70 +234,10 @@ export async function fetchSyncStatus(): Promise<SyncStatus> {
   return request<SyncStatus>(`${others}sync-status`, { headers: authHeaders() });
 }
 
-export type UsageDatasetFetchDays =
-  | number
-  | {
-      dailyDays: number;
-      breakdownDays: number;
-      hourlyDays?: number;
-      dailyRange?: DashboardDateRange;
-      hourlyRange?: DashboardDateRange;
-      breakdownRange?: DashboardDateRange;
-    };
-
-function normalizeUsageDatasetDays(days: UsageDatasetFetchDays): {
-  dailyDays: number;
-  breakdownDays: number;
-  hourlyDays: number;
-  dailyRange?: DashboardDateRange;
-  hourlyRange?: DashboardDateRange;
-  breakdownRange?: DashboardDateRange;
-} {
-  if (typeof days === 'number') {
-    return { dailyDays: days, breakdownDays: days, hourlyDays: days };
-  }
-  return {
-    ...days,
-    dailyDays: days.dailyDays,
-    breakdownDays: days.breakdownDays,
-    hourlyDays: days.hourlyDays ?? days.breakdownDays,
-  };
-}
-
-/**
- * Shared read model for both the root usage page and the visual Dashboard.
- * Keeping the parallel request and envelope normalization here prevents the
- * two routes from drifting into subtly different loading behavior.
- *
- * Pass a number to use the same window for daily + breakdown (legacy usage
- * page). Pass `{ dailyDays, breakdownDays, hourlyDays }` when the activity
- * heatmap needs a longer daily lookback than the selected tool/model range.
- */
-export async function fetchUsageDataset(
-  days: UsageDatasetFetchDays,
-): Promise<UsageDataset> {
-  const { dailyDays, breakdownDays, hourlyDays, dailyRange, hourlyRange, breakdownRange } =
-    normalizeUsageDatasetDays(days);
-  const [summary, syncStatus, daily, hourly, models, window] = await Promise.all([
-    fetchSummary(),
-    fetchSyncStatus().catch(() => null),
-    fetchDaily(dailyDays, dailyRange),
-    fetchHourly(hourlyDays, hourlyRange),
-    fetchModelBreakdown(breakdownDays, breakdownRange),
-    breakdownRange?.fromTime ? Promise.all([
-      fetchDaily(2, breakdownRange), fetchHourly(2, breakdownRange), fetchHourly(3, previousRollingRange(breakdownRange)),
-    ]).then(([current, hours, previous]) => ({ dailyRows: current.days, hourlyRows: hours.hours, previousHourlyRows: previous.hours })) : undefined,
-  ]);
-
-  return {
-    ...(window ? { window } : {}),
-    summary,
-    syncStatus,
-    dailyRows: daily.days ?? [],
-    hourlyRows: hourly.hours ?? [],
-    modelRows: (models.models ?? []).filter((row) => row.tokens > 0),
-    projectRows: (models.projects ?? []).filter((row) => row.tokens > 0),
-  };
+export function fetchUsageDataset(days: UsageDatasetFetchDays): Promise<UsageDataset> {
+  return readUsageDataset(days, {
+    request, fetchSummary, fetchSyncStatus, fetchDaily, fetchHourly, fetchModelBreakdown,
+  });
 }
 
 export interface TriggerSyncResult {

@@ -25,6 +25,11 @@ flowchart TD
     Browser --> Dashboard
     Dashboard --> Pure[Core 浏览器子入口和 i18n]
     Renderer --> Pure
+    Dashboard --> Shared[dashboard-shared 查询与刷新]
+    Renderer --> Shared
+    Shared --> Pure
+    Dashboard --> UI[ui 外观定义]
+    Renderer --> UI
 ```
 
 CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP 消费 API。Desktop renderer 直接引用部分 Dashboard 页面，两个 Vite 项目分别解析自己的 `@/`。修改共享页面前须确认注入的 API、Tailwind 扫描目录和宿主路由。Node 服务、读磁盘的命令和浏览器模块有不同的加载边界。
@@ -38,7 +43,7 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 业务概念或运行状态 | 权威入口 | 调用方与验证 |
 | --- | --- | --- |
 | 统计桶、Token 口径与来源 | Core `types.ts`、`parsers/`、`sync/index.ts` | 增量游标及快照替换由各来源决定。用合成日志、旧版游标和重复同步验证 |
-| 持久配置、文件锁与互斥运行 | Core `config.ts`、`data-transaction.ts`、`runtime-pid.ts` | CLI 与 Desktop 共用一个数据目录时必须按 owner 协议运行 |
+| 持久配置、文件锁与互斥运行 | Core `config.ts`、`data-transaction.ts`、`runtime-pid.ts`、`owner-sync.ts` | 每个数据目录只由一个常驻进程采集，其他进程将同步请求转发给它。目录锁在备份或采集前恢复未提交完的批次 |
 | 磁盘历史、内存索引与封存日 | Core `queue/`、`server/state.ts`、`aggregate-cache.ts` | 写入改变桶版本，查询缓存按实际依赖失效。备份、回放、扩大范围分别验证 |
 | 生效价格、数值归属与报表 | Core `pricing/`、`usage-report.ts`、`usage-trend.ts` | CLI 只读查询和 runtime API 共用口径。测试余额、部分计价、滚动窗口与本地自然日 |
 | 会话范围、分页与分析快照 | Core `session-query.ts`，Desktop `main/session-analysis-host.ts` | API 持有范围缓存，Desktop 另管分析子进程与快照版本 |
@@ -87,10 +92,22 @@ CLI 构建时打入 Dashboard dist，独立部署的 Dashboard 也能通过 HTTP
 | 待确认 | 旧统计记录缺乏来源身份或覆盖证据 | Trae 本地库只覆盖 API 日汇总的一部分、旧 ZCode 截断游标遇到残缺数据库，以及无指纹无会话 ID 的旧 Codex 日志被压缩或替换时，现有记录不足以区分同一事件与新事件。选择历史优先或新来源优先会影响账面总量；须先约定可见状态、来源切换与恢复规则 |
 | 待确认 | 统一全部 renderer、移除旧 preload 方法、改变持久格式 | 分别核实外部调用方、能力和回滚边界后决定；现阶段保留 |
 
+## 用量存储选型
+
+保留按月追加的 JSONL 和独立游标。采集在目录锁内先写暂存游标和包含绝对桶值的批次记录，再追加桶、替换游标、移除记录。进程中断后由 [底层存储](../packages/core/src/queue/storage.ts) 在下次事务前重放，按桶键取最后一条。封存日缓存按内容指纹核对，只是可重建的派生数据。备份和已有历史格式保持兼容。
+
+SQLite 能将桶、来源水位和去重状态放进一次事务，并用时间、来源索引缩小读取范围。当前 [SQLite 适配](../packages/core/src/parsers/sqlite.ts) 用于读取上游库，依赖可用的 `node:sqlite` 或系统命令。兼容 Node 20.10 的 CLI 不能假设存在统一的写入驱动。先将查询合并到同一内存快照，持续关注大目录冷启动耗时、追加文件与有效桶的体积比、每次同步写入量和查询尾延迟。若瓶颈仍在磁盘回放或写入放大，再以相同负载评估 SQLite。
+
+切换前须验证以下条件。
+
+- 在采集进程中独立构建候选库，验证事务中断、WAL 检查点与备份的一致性，避免在窗口或 sidecar 请求中同步扫描历史。
+- 与原队列并行核对全年、滚动 24 小时、范围扩展、迟到明细、恢复导入和价格变更后的桶、游标与报表。任何差异都保留原队列为准。
+- 切换时暂停该目录写入并核对水位，保留可还原的独立备份。先验证回导能保留切换后的增量，再允许新库接管。
+
 ## 重复实现与保留项
 
 以两个 Git 树中的相对路径和 blob ID 比对。起点 `b991fa34` 有 106 对同路径 TS、TSX 或 CSS，其中 30 对内容完全相同。`16e36e06` 有 75 对同路径源码，其中 5 对完全相同，另有 13 对相同资源。相同源码是三个 TanStack 文件路由、设置页入口和主题切换。其余同路径文件包含真实宿主实现、转导出以及格式化、数据载入和布局差异。
 
-[双端架构检查](../packages/dashboard/src/lib/module-boundaries.test.ts)同时比较同路径 TypeScript 的语法树，忽略注释和静态导入的模块路径，保留导入的符号与再导出的目标。七个路由文件分别负责两端路由发现与页面装配，设置页和主题切换分别绑定各自事件及主题偏好，守卫列明这九个例外。不同路径的副本、动态加载和仅部分相同的业务逻辑仍需沿调用方复核。先前五处从网页指向 Desktop 的值导入已减少到四处，另有一处纯类型引用，均只指向外观定义。
+[双端架构检查](../packages/dashboard/src/lib/module-boundaries.test.ts)同时比较同路径 TypeScript 的语法树，忽略注释和静态导入的模块路径，保留导入的符号与再导出的目标。七个路由文件分别负责两端路由发现与页面装配，设置页和主题切换分别绑定各自事件及主题偏好，守卫列明这九个例外。不同路径的副本、动态加载和仅部分相同的业务逻辑仍需沿调用方复核。网页端对 Desktop 源码的反向依赖已移除。外观定义归 [ui](../packages/ui/src/appearance.ts) 所有，Desktop 旧入口仅转导出。两端共用 [查询与刷新逻辑](../packages/dashboard-shared/src/use-dashboard-data.ts)，宿主提供传输、时钟、样例数据和同步探测。
 
 Web 的 `src/old` 是存档入口。小时活动矩阵在两端总览的调用都已注释，恢复展示需先明确产品需求。订阅品牌资源、会话时长显示、分享/设置窗口及数据访问受各宿主契约约束，具体保留边界见[UI 清单](ui-guidelines.md)。新增来源、跨宿主共享或存储格式变更，分别更新对应的穷举表、依赖检查或历史夹具。

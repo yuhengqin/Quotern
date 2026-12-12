@@ -2,7 +2,7 @@ import { Button, Description, Label, Radio, RadioGroup, Switch } from '@heroui/r
 import { Check } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { useId, useState, type CSSProperties } from 'react';
-import { APPEARANCE_STYLES, appearanceChrome, hasAppearanceDecoration, isAppearanceStyle, resolveAppearanceTokens, type AppearanceStyle } from '../../../../apps/desktop/src/shared/appearance';
+import { APPEARANCE_STYLES, appearanceChrome, hasAppearanceDecoration, isAppearanceStyle, resolveAppearanceTokens, type AppearanceStyle } from '@quotern/ui/appearance';
 import { useAppearance } from './AppearanceProvider';
 import './appearance-messages';
 

@@ -4,7 +4,7 @@ import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { Pause } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
-import { hasAppearanceDecoration, type AppearanceBridge, type AppearanceStyle, type DecoratedAppearanceStyle } from '../../../../apps/desktop/src/shared/appearance';
+import { hasAppearanceDecoration, type AppearanceBridge, type AppearanceStyle, type DecoratedAppearanceStyle } from '@quotern/ui/appearance';
 import { observeDecorationVisibility } from '../lib/appearance-motion';
 import './appearance-decorations.css';
 import './appearance-messages';

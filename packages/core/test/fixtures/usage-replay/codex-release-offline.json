@@ -1,0 +1,92 @@
+[
+  {
+    "name": "full",
+    "legacy": {
+      "complete": true,
+      "size": 453,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 453,
+      "guard": "d12e521d8fe665c0edf87a518a3665955c1efa432cf80e9df8c41530707d81bc",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":3,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationModel":"gpt-5"},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"409ae08488af6766aea5247f7dbfc7d14c105a3159f7970fa774ea9f2b666e93\"]":{"id":"409ae08488af6766aea5247f7dbfc7d14c105a3159f7970fa774ea9f2b666e93","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":60,"usageKnown":true,"costUsd":0.0001625,"costKind":"estimated","tokenParts":{"input_tokens":50,"output_tokens":10,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0},"pricingFact":{"input_tokens":50,"output_tokens":10,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0,"id":"409ae08488af6766aea5247f7dbfc7d14c105a3159f7970fa774ea9f2b666e93","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":50},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":60,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"67de04379b29b5312dc0487217441cafacb039cd492d0b6e0a71d1cc65591650"}},
+      "titles": {}
+    },
+    "archived": {
+      "usageRevision": 1,
+      "complete": true,
+      "size": 240,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 240,
+      "guard": "",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":3,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationTier":"unknown","observationCodexSessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805","observationModel":"gpt-5","observationCodexOrdinal":1},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61\"]":{"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":60,"usageKnown":true,"costUsd":0.0001625,"costKind":"estimated","tokenParts":{"input_tokens":50,"output_tokens":10,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0},"pricingFact":{"input_tokens":50,"output_tokens":10,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0,"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":50,"serviceTier":"unknown","sessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805"},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":60,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"33bc1ceba5f925887834ae3fdc1498df8b868c228ae8f843322b2f2e0d7c8a85"}},
+      "titles": {}
+    }
+  },
+  {
+    "name": "full-total",
+    "legacy": {
+      "complete": true,
+      "size": 953,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 953,
+      "guard": "2484a79f472e7b3885b9f7721e318d7ba3cec506624e15c2a212e8a3d9a62473",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":4,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationModel":"gpt-5","observationTotal":{"input_tokens":214,"output_tokens":26,"cached_input_tokens":200,"cache_creation_input_tokens":0,"reasoning_output_tokens":6,"total_tokens":240}},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"90d28fb397778f1fd5d80ea891070054a8ad7e2df5f7edca111e4b550fc9bc8a\"]":{"id":"90d28fb397778f1fd5d80ea891070054a8ad7e2df5f7edca111e4b550fc9bc8a","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":120,"usageKnown":true,"costUsd":0.00015125,"costKind":"estimated","tokenParts":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3},"pricingFact":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3,"id":"90d28fb397778f1fd5d80ea891070054a8ad7e2df5f7edca111e4b550fc9bc8a","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":107},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":120,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"7b0b7f2445d641e3710908ff2cfe9ace76322e3b33d65320d3935f55115e2185"},"[\"12345678-abcd-4321-abcd-123456789abc\",\"4da25f0c481fd5ca8e9a0d23aea638afa4dc43d1f37f71a9961959a8183865a1\"]":{"id":"4da25f0c481fd5ca8e9a0d23aea638afa4dc43d1f37f71a9961959a8183865a1","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":120,"usageKnown":true,"costUsd":0.00015125,"costKind":"estimated","tokenParts":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3},"pricingFact":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3,"id":"4da25f0c481fd5ca8e9a0d23aea638afa4dc43d1f37f71a9961959a8183865a1","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":107},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":120,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"c92fe3834067da9206e140cf889b20c1683bf61682acea5a7252cd6d543814ee"}},
+      "titles": {}
+    },
+    "archived": {
+      "usageRevision": 1,
+      "complete": true,
+      "size": 265,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 265,
+      "guard": "",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":4,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationTier":"unknown","observationCodexSessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805","observationModel":"gpt-5","observationCodexOrdinal":2,"observationCodexTotals":{"model:gpt-5":{"input_tokens":214,"output_tokens":26,"cached_input_tokens":200,"reasoning_output_tokens":6,"total_tokens":240}},"observationCodexSnapshot":"214|200|0|26|6|240:gpt-5"},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61\"]":{"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":120,"usageKnown":true,"costUsd":0.00015125,"costKind":"estimated","tokenParts":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3},"pricingFact":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3,"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":107,"serviceTier":"unknown","sessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805"},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":120,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"4145a6f368efbbeeae132149508821d6d4b84fcf203021cff8beaad519309f22"},"[\"12345678-abcd-4321-abcd-123456789abc\",\"3d05ae61f74292b1c8f0db62569b2fcce83af3b1667f250c9ded389873b03a27\"]":{"id":"3d05ae61f74292b1c8f0db62569b2fcce83af3b1667f250c9ded389873b03a27","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":120,"usageKnown":true,"costUsd":0.00015125,"costKind":"estimated","tokenParts":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3},"pricingFact":{"input_tokens":7,"output_tokens":10,"cached_input_tokens":100,"cache_creation_input_tokens":0,"reasoning_output_tokens":3,"id":"3d05ae61f74292b1c8f0db62569b2fcce83af3b1667f250c9ded389873b03a27","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":107,"serviceTier":"unknown","sessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805"},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":120,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"2907e072144c6b6c7217a0051dfc2822368e0c7c8258e80735c2c55f58e41000"}},
+      "titles": {}
+    }
+  },
+  {
+    "name": "sparse-total",
+    "legacy": {
+      "complete": true,
+      "size": 440,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 440,
+      "guard": "92916923452b21e3f814096808d0eee255488557cc4d1ab478e56072a923d1c2",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":3,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationModel":"gpt-5","observationTotal":{"input_tokens":10,"output_tokens":0,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0,"total_tokens":10}},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8\"]":{"id":"c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":10,"usageKnown":true,"costUsd":0.0000125,"costKind":"estimated","tokenParts":{"input_tokens":10,"output_tokens":0,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0},"pricingFact":{"input_tokens":10,"output_tokens":0,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0,"id":"c25f36d2d2a001ae38a54050fa53f5354c4153c5c831a9242efc081abad242d8","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":10},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":10,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"48df7b2f1bdaaf69c7072c1b0e2ab2d51362c2b65f1f04d1e4e1f2b36ad5fd4f"}},
+      "titles": {}
+    },
+    "archived": {
+      "usageRevision": 1,
+      "complete": true,
+      "size": 217,
+      "mtimeMs": 0,
+      "ino": 0,
+      "offset": 217,
+      "guard": "",
+      "context": {"sessionId":"12345678-abcd-4321-abcd-123456789abc","recordIndex":3,"projectId":"09511abe400e511096b5a8a6827eb8929e303432ef09ef60f9aaf154ee22bd99","projectLabel":"project","projectKind":"unconfirmed","metadataSeen":true,"observationTier":"unknown","observationCodexSessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805","observationModel":"gpt-5","observationCodexOrdinal":1,"observationCodexTotals":{"model:gpt-5":{"input_tokens":10,"total_tokens":10}},"observationCodexSnapshot":"10|0|0|0|0|10:gpt-5"},
+      "messages": {},
+      "timings": {},
+      "observations": {"[\"12345678-abcd-4321-abcd-123456789abc\",\"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61\"]":{"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","source":"codex","sessionId":"12345678-abcd-4321-abcd-123456789abc","timestamp":"2026-06-09T10:00:00.000Z","model":"gpt-5","tokens":10,"usageKnown":true,"costUsd":0.0000125,"costKind":"estimated","tokenParts":{"input_tokens":10,"output_tokens":0,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0},"pricingFact":{"input_tokens":10,"output_tokens":0,"cached_input_tokens":0,"cache_creation_input_tokens":0,"reasoning_output_tokens":0,"id":"4f1567b8944abf00169d262f7ec2ec55f6f31736c94b28feafd161b077c8cb61","timestamp":"2026-06-09T10:00:00.000Z","requestInputTokens":10,"serviceTier":"unknown","sessionRef":"a202d1e51b9ceea14fe963fadc6b4ac1721d0920eafd46641b990f34a9b08805"},"requestKnown":true,"costBasis":"request-facts","billing":{"service":"unknown","mode":"unknown","accountRef":null,"evidence":"unknown"},"context":{"usedTokens":10,"limitTokens":null,"kind":"recorded","observedAt":"2026-06-09T10:00:00.000Z"},"projectLabel":"project","replayKey":"419497eb186d76f281c29d0712f69a9133c41868b02913674a637e93115a4cd8"}},
+      "titles": {}
+    }
+  }
+]

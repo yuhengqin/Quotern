@@ -194,3 +194,33 @@ test('Codex reconciles v1.1.3 archives and already duplicated 7b41e96 snapshots 
   }
   assert.deepEqual(problems, []);
 });
+
+test('Offline Codex archives require both replay hashes for explicit zeroes and totals', async t => {
+  const root = await codexHome(t);
+  // The release collected JSONL. 7b41e96 then read its archived zstd copy.
+  // Neither original is accessible, so no raw counters can be recovered from disk.
+  const fixtures = JSON.parse(await readFile(new URL('../../test/fixtures/usage-replay/codex-release-offline.json', import.meta.url), 'utf8'));
+  const name = 'rollout-test-session.jsonl';
+  const failures: string[] = [];
+  for (const sample of fixtures) {
+    for (const corrupt of ['none', 'legacy', 'archived']) {
+      const { legacy, archived } = structuredClone(sample);
+      const dir = join(root, sample.name + '-' + corrupt);
+      if (corrupt !== 'none') {
+        const file = corrupt === 'legacy' ? legacy : archived;
+        for (const key of Object.keys(file.observations)) file.observations[key].replayKey = '0'.repeat(64);
+      }
+      const files = {
+        [join(root, '.codex/sessions', name)]: legacy,
+        [join(root, '.codex/archived_sessions', name + '.zst')]: archived,
+      };
+      await mkdir(join(dir, 'sessions'), { recursive: true });
+      await writeFile(join(dir, 'sessions/codex.json'), JSON.stringify({ version: 13, source: 'codex', complete: true, files }));
+      await syncSessionSource(dir, 'codex');
+      const { observations } = await readSessionHistory(dir, ['codex']);
+      const expected = Object.keys(archived.observations).length + (corrupt === 'none' ? 0 : Object.keys(legacy.observations).length);
+      if (observations.length !== expected) failures.push(sample.name + '-' + corrupt);
+    }
+  }
+  assert.deepEqual(failures, []);
+});

@@ -19,6 +19,7 @@ import { extractSessionEvidence, type SessionEvidence } from './session-insights
 import { extractSessionObservations } from './session-observation.js';
 import { createCodexLineReader, logicalCodexPath } from './parsers/codex-log-reader.js';
 import { releaseReplayKey, replayKey } from './parsers/codex-replay.js';
+import type { TokenUsage } from './parsers/codex-usage.js';
 import { localDateAndHour } from './timezone.js';
 import { inTimeBounds } from './usage-window.js';
 
@@ -338,20 +339,47 @@ function legacyRollouts(files: Record<string, FileSnapshot>) {
   return names;
 }
 
-// An already-upgraded archive may itself be offline. Its original replay hash
-// proves whether the saved components reconstruct the exact usage payload.
-// Never match on the quantities alone, or assume unrecorded fields were zero.
-function offlineReleaseKey(event: SessionObservation, context: SessionFileContext): string | undefined {
+// v1.1.3 hashed JSON in original field order. Codex writes cached input
+// before output, while a saved observation lists output first.
+function codexFieldOrder({ input_tokens, cached_input_tokens, ...rest }: TokenUsage) {
+  return { input_tokens, cached_input_tokens, ...rest };
+}
+
+// Offline archives have no raw records. Only accept a candidate after the
+// archived hash confirms every field (including explicit zeroes) and the
+// original snapshot independently confirms the release hash.
+function* offlineReleaseKeys(event: SessionObservation, context: SessionFileContext, running: Map<string, TokenUsage>) {
   const parts = event.tokenParts;
   if (!parts || !event.requestKnown) return;
-  const last = Object.fromEntries(Object.entries({
-    ...parts, input_tokens: parts.input_tokens + parts.cached_input_tokens,
+  const full = {
+    input_tokens: parts.input_tokens + parts.cached_input_tokens,
     output_tokens: parts.output_tokens + parts.reasoning_output_tokens,
-  }).filter(([, n]) => n > 0));
-  const total = context.observationCodexTotals?.['model:' + event.model];
-  for (const totals of total ? [undefined, total] : [undefined]) {
-    const info = { total_token_usage: totals, last_token_usage: last };
-    if (replayKey(info, event.timestamp) === event.replayKey) return releaseReplayKey(info);
+    cached_input_tokens: parts.cached_input_tokens,
+    ...(parts.cache_creation_input_tokens ? { cache_creation_input_tokens: parts.cache_creation_input_tokens } : {}),
+    reasoning_output_tokens: parts.reasoning_output_tokens,
+    total_tokens: event.tokens,
+  };
+  const sparse = Object.fromEntries(Object.entries(full).filter(([key, n]) => key !== 'total_tokens' && n > 0));
+  const saved = context.observationCodexTotals?.['model:' + event.model];
+  const totals: (TokenUsage | undefined)[] = [undefined];
+  if (saved) {
+    // Only the final cumulative snapshot was persisted. Earlier snapshots
+    // can sometimes be verified from the ordered calls in the same file.
+    const sum = running.get(event.model) ?? {};
+    for (const key of Object.keys(full) as (keyof typeof full)[]) {
+      if (Object.hasOwn(saved, key)) sum[key] = (sum[key] ?? 0) + (full[key] ?? 0);
+    }
+    running.set(event.model, sum);
+    totals.push(sum, saved);
+  }
+  for (const total of totals) {
+    for (const last of [full, sparse, { ...sparse, total_tokens: event.tokens }]) {
+      const info = { total_token_usage: total, last_token_usage: last };
+      if (replayKey(info, event.timestamp) !== event.replayKey) continue;
+      yield releaseReplayKey(info);
+      yield releaseReplayKey({ total_token_usage: total && codexFieldOrder(total), last_token_usage: codexFieldOrder(last) });
+      return;
+    }
   }
 }
 
@@ -367,12 +395,15 @@ function upgradedCodexReplays(files: Record<string, FileSnapshot>): Set<SessionO
     if (!file.usageRevision) continue;
     const name = rolloutName(path);
     if (!legacy.has(name)) continue;
+    const running = new Map<string, TokenUsage>();
     for (const event of Object.values(file.observations ?? {})) {
       if (!event.replayKey || event.codexCompactionId) continue;
       if (file.complete && file.guard) current.add(identity(name, event, 'file:' + file.guard));
       current.add(identity(name, event, event.replayKey));
-      const release = event.codexReleaseReplayKey ?? (file.usageRevision === 1 ? offlineReleaseKey(event, file.context) : undefined);
-      if (release) current.add(identity(name, event, release));
+      if (event.codexReleaseReplayKey) current.add(identity(name, event, event.codexReleaseReplayKey));
+      else if (file.usageRevision === 1) {
+        for (const key of offlineReleaseKeys(event, file.context, running)) current.add(identity(name, event, key));
+      }
     }
   }
   if (!current.size) return;

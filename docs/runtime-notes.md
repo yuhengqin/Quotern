@@ -22,7 +22,7 @@ Desktop 已运行时，另开 `quotern start` 会作为 observer 提供浏览器
 
 清理进程使用 [runtime-pid.ts](../packages/core/src/runtime-pid.ts) 与 [runtime-supervisor.ts](../packages/core/src/runtime-supervisor.ts) 的真实命令识别和会话保护。路径含仓库名的 VS Code / Cursor helper 并不等于本项目服务。Windows owner 探测优先使用 PowerShell CIM，不依赖 `wmic`。
 
-常驻进程的认领和单次采集用数据目录锁仲裁，PID 文件的比较和原子替换另用短锁。Desktop 只接管同数据目录中已确认的 CLI owner。手动同步和 observer 补采通过私有 Unix socket 或 Windows 命名管道交给 owner，按连接返回本次结果。未就绪时有限等待，旧版 owner 不支持该协议时需升级或重启。发出后断线不会自动重放。没有 owner 时独立的 `quotern sync` 保留单次采集能力。
+常驻进程的认领和单次采集用数据目录锁仲裁，PID 文件的比较和原子替换另用短锁。Desktop 只接管同数据目录中已确认的 CLI owner。手动同步和 observer 补采通过私有 Unix socket 或 Windows 命名管道交给 owner，按连接返回本次结果。通信地址绑定数据目录、PID 和本次实例。接管时只清理可核实属于该目录且进程已退出的地址记录与私有套接字。未就绪时有限等待，旧版 owner 不支持该协议时需升级或重启。发出后断线不会自动重放。没有 owner 时独立的 `quotern sync` 保留单次采集能力。
 
 Rust 宿主在后台监督 sidecar。进程退出后按 1 至 30 秒退避重新启动，协议探测每 10 秒一次，超时 10 秒，连续两次失败后回收旧进程。备份和退出期间暂停探测。同步 worker 和监听器接好后才发布本地 API，初始化失败会清理已拿到的资源。
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { claimRuntimeOwner, releaseRuntimeOwner, getRunningOwner } from '../src/runtime-pid.js';
@@ -26,6 +26,42 @@ test('two competing live processes cannot both claim a directory', async t => {
     await releaseRuntimeOwner(dir, children[roles.indexOf('observer')]!.pid!);
     assert.equal((await getRunningOwner(dir))?.pid, children[roles.indexOf('owner')]!.pid);
   } finally { for (const child of children) child.kill(); }
+});
+
+test('restarting removes only dead endpoints bound to the same data directory', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-endpoints-'));
+  const other = await mkdtemp(join(tmpdir(), 'quotern-other-'));
+  t.after(async () => {
+    for (const root of [dir, other]) await rm(root, { recursive: true, force: true });
+  });
+  const entry = new URL('../src/owner-sync.js', import.meta.url).href;
+  const child = spawn(process.execPath, ['--input-type=module', '-e',
+    'import {serveOwnerSync} from ' + JSON.stringify(entry) + '; await serveOwnerSync(process.argv[1], {}); console.log("ready");', dir]);
+  t.after(() => { if (child.exitCode === null && !child.signalCode) child.kill(); });
+  await once(child.stdout, 'data', { signal: AbortSignal.timeout(15_000) });
+  const file = '.sync-owner-' + child.pid + '.json';
+  const { path } = JSON.parse(await readFile(join(dir, file), 'utf8'));
+  const app = createLocalApiApp({ dataDir: dir, bucketStore: new BucketStore(), getConfig: () => ({} as TudConfig) });
+  const closeLive = await serveOwnerSync(dir, app);
+  try {
+    await access(join(dir, file));
+    await copyFile(join(dir, file), join(other, file));
+    await assert.rejects(requestOwnerSync(other, {}, { pid: child.pid!, kind: 'cli' }), /Invalid owner endpoint/);
+  } finally { closeLive(); }
+
+  const exit = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exit;
+  const closeOther = await serveOwnerSync(other, app);
+  try {
+    await access(join(other, file));
+    if (process.platform !== 'win32') await access(path);
+  } finally { closeOther(); }
+  const close = await serveOwnerSync(dir, app);
+  try {
+    await assert.rejects(access(join(dir, file)), { code: 'ENOENT' });
+    if (process.platform !== 'win32') await assert.rejects(access(dirname(path)), { code: 'ENOENT' });
+  } finally { close(); }
 });
 
 for (const kind of ['cli', 'desktop'] as const) test(kind + ' owner receives targeted sync and range, with no standalone retry', async t => {

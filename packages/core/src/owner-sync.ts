@@ -1,13 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rmdir, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Socket } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Hono } from 'hono';
 import { writeFileAtomicReplacing } from './atomic-file.js';
 import { withDataTransaction } from './data-transaction.js';
-import { getRunningOwner, type RuntimeOwner } from './runtime-pid.js';
+import { getRunningOwner, isPidAlive, type RuntimeOwner } from './runtime-pid.js';
 import type { SyncResult } from './sync/index.js';
 import { normalizeSyncSource } from './sync/sources.js';
 
@@ -34,12 +34,57 @@ function endpointFile(dir: string, pid: number): string {
   return join(dir, '.sync-owner-' + pid + '.json');
 }
 
+// Keep Unix socket paths short (103 bytes on macOS). The path is locally
+// derived, never a deletion target supplied by a copied endpoint descriptor.
+function endpointPath(dir: string, pid: number, instance: string): string {
+  const id = createHash('sha256').update(JSON.stringify([dir, pid, instance])).digest('hex').slice(0, 32);
+  return process.platform === 'win32' ? '\\\\.\\pipe\\quotern-' + id : '/tmp/quotern-' + id + '/sync';
+}
+
+async function removeStoppedEndpoints(dir: string): Promise<void> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const match = /^\.sync-owner-([1-9]\d{0,9})\.json$/.exec(entry.name);
+    if (!match || !entry.isFile()) continue;
+    const pid = Number(match[1]);
+    if (pid > 0x7fffffff || isPidAlive(pid)) continue;
+    const file = endpointFile(dir, pid);
+    try {
+      const old: Endpoint = JSON.parse(await readFile(file, 'utf8'));
+      if (old?.version !== 1 || old.pid !== pid || typeof old.instance !== 'string') continue;
+      const path = endpointPath(dir, pid, old.instance);
+      if (old.path !== path) continue;
+      if (process.platform !== 'win32') {
+        const folder = dirname(path);
+        const info = await lstat(folder).catch(missing);
+        if (info) {
+          if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077)) continue;
+          const socket = await lstat(path).catch(missing);
+          if (socket && !socket.isSocket()) continue;
+          if (socket) await unlink(path);
+          await rmdir(folder);
+        }
+      }
+      await unlink(file);
+    } catch (error) {
+      // Unreadable or incomplete stale entries cannot block a new collector.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Cannot clean up inactive sync endpoint for PID', pid);
+    }
+  }
+}
+
+function missing(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error;
+  return undefined;
+}
+
 /** Private one-request connections. No listener on the network or replay of submitted writes. */
 export async function serveOwnerSync(dir: string, app: Hono): Promise<() => void> {
   const instance = randomUUID();
-  // macOS limits a Unix socket path to 103 bytes. mkdtemp creates a private directory.
-  const folder = process.platform === 'win32' ? '' : await mkdtemp('/tmp/quotern-');
-  const path = folder ? join(folder, 'sync') : '\\\\.\\pipe\\quotern-' + instance;
+  dir = await realpath(dir);
+  await removeStoppedEndpoints(dir);
+  const path = endpointPath(dir, process.pid, instance);
+  const folder = process.platform === 'win32' ? '' : dirname(path);
+  if (folder) await mkdir(folder, { mode: 0o700 });
   const file = endpointFile(dir, process.pid);
   const clients = new Set<Socket>();
   let closing = false;
@@ -94,7 +139,10 @@ export async function requestOwnerSync(dir: string, req: Request, owner?: Runtim
     });
     if (!raw) { await sleep(100); continue; }
     const endpoint = JSON.parse(raw) as Endpoint;
-    if (endpoint.version !== 1 || endpoint.pid !== owner.pid || !endpoint.instance) throw new Error('Invalid owner endpoint');
+    if (endpoint.version !== 1 || endpoint.pid !== owner.pid || typeof endpoint.instance !== 'string' ||
+        endpoint.path !== endpointPath(await realpath(dir), owner.pid, endpoint.instance)) {
+      throw new Error('Invalid owner endpoint. Update or restart the running collector.');
+    }
     const current = await getRunningOwner(dir);
     if (current?.pid !== owner.pid || current.startedAt !== owner.startedAt) throw new Error('Collector changed. Retry sync.');
     const socket = createConnection(endpoint.path);

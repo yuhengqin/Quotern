@@ -85,6 +85,8 @@ async function windows(work, oldSetup) {
 
   async function readUsage(executable, stage, expected) {
     const webview = join(work, stage, 'webview');
+    const temporary = join(work, stage, 'tmp');
+    await mkdir(temporary, { recursive: true });
     const launcher = join(process.env.RUNNER_TEMP, 'windows-upgrade-launch.exe');
     const probe = await launchProbe(launcher, join(work, stage), {
       webview2: true, args: [executable],
@@ -94,6 +96,7 @@ async function windows(work, oldSetup) {
         // WebView2 runtime normally, while keeping application state in the fixture.
         for (const key of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) env[key] = process.env[key];
         Object.assign(env, {
+          TMP: temporary, TEMP: temporary,
           QUOTERN_CONFIG_HOME: join(work, 'config'), QUOTERN_DESKTOP_USER_DATA: profile,
           QUOTERN_DATA_DIR: data, AI_USAGE_CODEX_HOME: join(home, '.codex'),
         });
@@ -122,17 +125,23 @@ async function windows(work, oldSetup) {
     } catch (error) {
       console.error(JSON.stringify({ stage, webviewStarted: existsSync(join(webview, 'EBWebView')),
         portFile: existsSync(join(webview, 'EBWebView', 'DevToolsActivePort')),
+        configured: existsSync(join(data, 'config.json')), synced: existsSync(join(data, 'sync.done')),
         owner: existsSync(dataFiles[0]), heartbeat: existsSync(dataFiles[1]) }));
       // Report only the fixture's process counts, never the browser command lines.
       const details = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+        $root = [int]$env:QUOTERN_TEST_LAUNCHER
+        $apps = @(Get-CimInstance Win32_Process -Filter "Name='Quotern.exe' OR Name='quotern-node.exe' OR ParentProcessId=$root")
+        $hostIds = @($root) + @($apps.ProcessId)
         $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-          Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:QUOTERN_TEST_WEBVIEW) })
+          Where-Object { $_.ParentProcessId -in $hostIds -or $_.CommandLine -like "*$env:QUOTERN_TEST_WEBVIEW*" })
         [PSCustomObject]@{
+          Host = @($apps | Where-Object { $_.Name -eq 'Quotern.exe' -and $_.ParentProcessId -in $hostIds }).Count
+          Runtimes = @($apps | Where-Object { $_.Name -eq 'quotern-node.exe' -and $_.ParentProcessId -in $hostIds }).Count
           WebViews = $views.Count
           Renderers = @($views | Where-Object { $_.CommandLine -match '--type=renderer' }).Count
           WithPort = @($views | Where-Object { $_.CommandLine -match '--remote-debugging-port=' }).Count
         } | ConvertTo-Json -Compress
-      `], { env: { ...process.env, QUOTERN_TEST_WEBVIEW: webview }, timeout: 15_000 })
+      `], { env: { ...process.env, QUOTERN_TEST_WEBVIEW: webview, QUOTERN_TEST_LAUNCHER: String(probe.child.pid) }, timeout: 15_000 })
         .catch(e => ({ stdout: 'WebView2 diagnostics unavailable: ' + e.code }));
       console.error(details.stdout.trim());
       throw error;

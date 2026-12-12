@@ -26,7 +26,7 @@ import { inTimeBounds } from './usage-window.js';
 const VERSION = 13;
 // A file may be offline when its source is upgraded. Only advance its accounting
 // revision after reading the original log, without invalidating other agents.
-const USAGE_REVISION = new Map([['codex', 1], ['claude', 2]]);
+const USAGE_REVISION = new Map([['codex', 1], ['claude', 2], ['pi', 1], ['omp', 1]]);
 interface FileSnapshot {
   usageRevision?: number;
   evidence?: Record<string, SessionEvidence>;

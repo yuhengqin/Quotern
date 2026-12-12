@@ -5,7 +5,7 @@
       "id": "codex",
       "package": "@openai/codex",
       "repository": "https://github.com/openai/codex",
-      "verifiedVersion": null,
+      "verifiedVersion": "0.177.3",
       "contracts": [
         "event_msg.payload.info.total_token_usage",
         "rate_limit.primary_window.used_percent",
@@ -19,7 +19,7 @@
       "id": "claude",
       "package": "@anthropic-ai/claude-code",
       "repository": "https://github.com/anthropics/claude-code",
-      "verifiedVersion": null,
+      "verifiedVersion": "2.1.346",
       "contracts": [
         "assistant.message.usage",
         "compactMetadata.postTokens",
@@ -35,30 +35,31 @@
       "id": "opencode",
       "package": "opencode-ai",
       "repository": "https://github.com/anomalyco/opencode",
-      "verifiedVersion": null,
+      "verifiedVersion": "1.19.6",
       "contracts": [
         "message.data.tokens.cache",
         "message.data.providerID",
-        "go/v1/usage"
+        "auth.json[opencode-go].key",
+        "inference/go/v1/usage: usage.rolling / weekly / monthly"
       ]
     },
     {
       "id": "grok",
       "package": "@xai-official/grok",
       "repository": "https://github.com/xai-org/grok-build",
-      "verifiedVersion": null,
+      "verifiedVersion": "1.0.106",
       "contracts": [
-        "oauth account identity",
-        "quota windows"
+        "auth.json[issuer::client].user_id / principal_id / team_id",
+        "_x.ai/billing: config.creditUsagePercent / currentPeriod / used.val / monthlyLimit.val"
       ]
     },
     {
       "id": "omp",
       "package": "@oh-my-pi/pi-coding-agent",
       "repository": "https://github.com/can1357/oh-my-pi",
-      "verifiedVersion": null,
+      "verifiedVersion": "19.5.1",
       "contracts": [
-        "message.usage",
+        "message.usage.output / reasoningTokens",
         "usage_history.account_id/account_key",
         "usage_history.limit_id/used_fraction/recorded_at/resets_at"
       ]
@@ -67,10 +68,10 @@
       "id": "pi",
       "package": "@earendil-works/pi-coding-agent",
       "repository": "https://github.com/earendil-works/pi",
-      "verifiedVersion": null,
+      "verifiedVersion": "1.10.0",
       "contracts": [
         "message.usage.input",
-        "message.usage.output",
+        "message.usage.output / reasoning",
         "message.provider"
       ]
     }

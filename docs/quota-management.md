@@ -22,7 +22,7 @@ CLI 浏览器面板也提供同一套卡片、详情、趋势和手动刷新。C
 
 OMP 的 `~/.omp/agent/agent.db` 中 `usage_history` 可自动发现多个订阅账号并列显示（可用 `QUOTERN_OMP_AGENT_DB` 指定数据库，或 `OMP_AGENT_DIR` 指定 agent 目录）。只读取窗口投影，不读取 `auth_credentials.data`。OMP 卡片标注本地记录与实际观察时间，缺少账号证据时注明未核实，过 30 分钟标记陈旧；独立观察卡不发额度通知或写账号分析历史。
 
-官方读数与 OMP 记录只有在账号精确匹配、窗口词汇已知且本地观察更晚并仍在 30 分钟内时才替补。Claude 同时核对邮箱与组织，不做子串匹配；Codex primary/secondary 是序号，必须有明确 window_label 才确定时长。不同刷新批次的窗口不拼成同一个新快照。未登录或账号冲突不借用；旧的 OMP 不能覆盖较新的官方陈旧快照；原请求的 Retry-After 继续约束轮询。来源本身的时间与完成本机查询的时间分别保留。
+官方读数与 OMP 记录只有在账号精确匹配、窗口词汇已知且本地观察更晚并仍在 30 分钟内时才替补。Claude 同时核对邮箱与组织，只从 `account_key` 中无冲突的 `org:` 或 `selected-org:` 段取组织，不能拿用户 ID 当组织 ID。Codex primary/secondary 是序号，必须有明确的 `window_label` 才确定时长。模型额度和账号额度分开，只有模型读数时不替补官方账号。只合并 `recorded_at` 完全相同的窗口。未登录或账号冲突不借用；旧的 OMP 不能覆盖较新的官方陈旧快照；原请求的 Retry-After 继续约束轮询。来源本身的时间与完成本机查询的时间分别保留。
 
 ## 提醒与分析口径
 
@@ -74,4 +74,19 @@ Claude 缺少五小时或共享周窗口时，推荐保守返回未知，原有�
 
 ## 上游协议复核
 
-`scripts/upstream-contracts.json` 记录依赖字段、公开 npm 版本源与官方额度语义探针。`pnpm test:upstream-contracts` 只运行离线检查器测试；`pnpm check:upstream-contracts` 执行公开网络检查，输出位于 `.quotern-dev/upstream-contracts/`。版本变化、公开文案缺失及未建立验证基线都标为待复核，不等于协议损坏。网络失败单独失败，不关闭已有复核 Issue；定时 workflow 每周检查，只维护带机器标识的 Issue，相同正文不重复更新。当前验证版本保持未建立，需结合脱敏解析样例与实际来源版本人工复核后更新，自动任务不会推进基线。公开语义探针于 2026-10-16 核对，文案改写也可能触发复核。
+[协议清单](../scripts/upstream-contracts.json)记录人工复核过的 npm 版本、字段和官方文档关键表述。每周检查会对比最新版本和文档。文档只允许在原 HTTPS 站点内跳转，最多三次，共用 15 秒超时。版本变化、未建基线或文案缺失都会触发复核。检查失败时保留原 Issue，全部一致才会自动关闭。工作流不会自行更新 `verifiedVersion`。
+
+复核新版本时，先对照对应版本的发布物、源码或脱敏实测记录，核实字段及单位，更新[契约用例](../packages/core/test/upstream-contracts.test.ts)。运行 `corepack pnpm --filter quotern-core test` 和 `corepack pnpm test:replay`，确认通过后再更新对应版本。用 `corepack pnpm test:upstream-contracts` 验证检查器，`corepack pnpm check:upstream-contracts` 生成在线报告到 `.quotern-dev/upstream-contracts/`。
+
+### 2026-12-12 复核依据
+
+基线覆盖下表的字段、命令和合成样本。线上订阅权益、所有账号类型及未来版本仍须另外验证。
+
+| 来源 | 核实方式与边界 |
+| --- | --- |
+| Codex 0.177.3 | [发布版协议](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/protocol/src/protocol.rs#L2626-L2736)与[额度结构](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/codex-backend-openapi-models/src/models/rate_limit_window_snapshot.rs)。回放累计与单次用量，核对已用百分比和以秒计的窗口时长。 |
+| Claude Code 2.1.346 | [官方 CLI](https://github.com/anthropics/claude-code/releases/tag/v2.1.346) 连接回环模拟服务，实际生成 assistant 与手动压缩日志。核对 `message.usage` 和 `compactMetadata.postTokens`。另实测 `auth status --json` 和 `-p /usage --output-format json`，本机只返回费用摘要，未给出订阅窗口。此时额度保持未知，带窗口的响应由合成用例覆盖。 |
+| OpenCode 1.19.6 | [消息计量](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/session/session.ts#L338-L377)、[凭据结构](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/auth/index.ts)与[Go 用量接口](https://opencode.ai/docs/console/go/#usage)。回放独立缓存与推理计数、渠道、三个百分比窗口和切换账号期间的响应。 |
+| Grok 1.0.106 | [官方 macOS arm64 发布物](https://registry.npmjs.org/@xai-official%2fgrok-darwin-arm64/1.0.106)，构建号 `f5c6f2a85b5a`。以本地测试身份和回环服务运行 ACP 初始化、`cached_token` 和 `_x.ai/billing`，核对周窗口、旧版 `used.val / monthlyLimit.val` 与自定义认证文件。[公开结构](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/billing.rs#L19-L109)另用于核对套餐字段。 |
+| OMP 19.5.1 | [输出分项](https://github.com/can1357/oh-my-pi/blob/1260b67459232c47a4bfacc979d95c929f6e3525/packages/catalog/src/types.ts#L229-L262)、[额度写入](https://github.com/can1357/oh-my-pi/blob/1260b67459232c47a4bfacc979d95c929f6e3525/packages/ai/src/auth/usage.ts#L623-L645)、[身份键](https://github.com/can1357/oh-my-pi/blob/1260b67459232c47a4bfacc979d95c929f6e3525/packages/ai/src/auth/usage-cache.ts#L131-L160)。以 JSONL 和临时 SQLite 核对推理分项、账号、额度比例、毫秒时间戳及账号与模型窗口的隔离。 |
+| Pi 1.10.0 | [用量结构](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/ai/src/types.ts#L485-L504)与[会话写入](https://github.com/earendil-works/pi/blob/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/coding-agent/src/core/session-manager.ts#L1243-L1252)。回放输入、输出、推理、缓存与 provider，复读同一条消息不重复计量。 |

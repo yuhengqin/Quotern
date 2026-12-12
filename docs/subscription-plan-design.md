@@ -77,7 +77,7 @@ GUI 进程的 PATH 可能与终端不同。需要 CLI 的读取器应使用已�
 
 各 mapper 按自身协议识别秒、毫秒或 ISO 时间；不要把某个订阅来源的转换规则推广为所有入口都接受同样格式。套餐名使用上游名称与有限归一化映射，不能据名称推断限额或刷新周期。
 
-Tauri Desktop 通过卡片接收本次会话授权的 OpenCode Go API 密钥，调用 [OpenCode Go 官方用量 API](https://opencode.ai/docs/console/go/#usage) 查询五小时、周、月额度。官方响应给出 0–100 的已用百分比和重置时间，`1` 表示已用 1%。月周期时长与套餐档位在响应缺失时保留未知。CLI 仍兼容 [v1.19.0 usage 路由](https://github.com/anomalyco/opencode/blob/v1.19.0/packages/console/app/src/routes/zen/go/v1/usage.ts)和[早期响应结构](https://github.com/anomalyco/opencode/blob/2b8a596/packages/console/app/src/routes/zen/go/v1/usage.ts)。
+Tauri Desktop 通过卡片接收本次会话授权的 OpenCode Go API 密钥，调用 [OpenCode Go 官方用量 API](https://opencode.ai/docs/console/go/#usage) 查询五小时、周、月额度。官方响应给出 0–100 的已用百分比和重置时间，`1` 表示已用 1%。月周期时长与套餐档位在响应缺失时保留未知。CLI 使用同一官方用量接口，从 OpenCode 数据目录的 `auth.json` 读取 `opencode-go` 的 API 登录项，保留旧 `go` 项兼容，忽略其他渠道的密钥。按 `OPENCODE_HOME`、`XDG_DATA_HOME/opencode`、`~/.local/share/opencode` 确定目录，无显式路径且缺少默认认证文件时兼容原有 macOS 和 Windows 目录。请求期间切换账号或退出登录会废弃旧响应。解析仍兼容 [v1.19.0 usage 路由](https://github.com/anomalyco/opencode/blob/v1.19.0/packages/console/app/src/routes/zen/go/v1/usage.ts)和[早期响应结构](https://github.com/anomalyco/opencode/blob/2b8a596/packages/console/app/src/routes/zen/go/v1/usage.ts)。
 
 Kimi 桌面版与 Code 是独立来源，卡片选择有效读数，不拼接不同来源的套餐和额度、不把共享池相加。Code 只登录时无需启动桌面版。路径与账号要求见 [Desktop README](../apps/desktop/README.md#kimi-桌面版与-kimi-code)。
 

@@ -4,16 +4,16 @@
 import { existsSync, realpathSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { normalizePiUsage } from './pi-usage.js';
 import { createJsonlLineReader } from './jsonl-tail.js';
 import { stat } from 'node:fs/promises';
 
-import type { CursorsFile, QueueBucket, TokenTotals } from '../types.js';
+import type { CursorsFile, QueueBucket } from '../types.js';
 import { resolveProjectName } from '../project-name.js';
 import { toUtcHalfHourStart } from '../queue/keys.js';
 import {
   accumulateBucket,
   bucketsFromState,
-  computeTotalTokens,
   type BucketAccumulator,
 } from './shared.js';
 import { piSessionsDir } from './pi.js';
@@ -28,34 +28,6 @@ interface OmpFileCursor {
 interface OmpCursors {
   files: Record<string, OmpFileCursor>;
   seenIds: string[];
-}
-
-function toNonNeg(n: unknown): number {
-  const v = typeof n === 'number' ? n : Number(n);
-  if (!Number.isFinite(v) || v < 0) return 0;
-  return Math.floor(v);
-}
-
-function normalizeOmpUsage(
-  usage: Record<string, unknown>,
-): Omit<TokenTotals, 'conversation_count'> | null {
-  const input = toNonNeg(usage.input);
-  const output = toNonNeg(usage.output);
-  const cacheRead = toNonNeg(usage.cacheRead);
-  const cacheWrite = toNonNeg(usage.cacheWrite);
-  const reasoning = toNonNeg(usage.reasoningTokens);
-  const reportedTotal = toNonNeg(usage.totalTokens);
-  const delta = {
-    input_tokens: input,
-    output_tokens: output,
-    cached_input_tokens: cacheRead,
-    cache_creation_input_tokens: cacheWrite,
-    reasoning_output_tokens: reasoning,
-  };
-  const computedTotal = computeTotalTokens(delta);
-  const total = Math.max(reportedTotal, computedTotal);
-  if (total === 0) return null;
-  return { ...delta, total_tokens: total };
 }
 
 function coerceTimestampMs(value: unknown): number | null {
@@ -219,8 +191,8 @@ export async function parseOmpIncremental(
       if (!entryId) continue;
       if (seenIds.has(entryId)) continue;
 
-      const delta = normalizeOmpUsage(msg.usage);
-      if (!delta) {
+      const delta = normalizePiUsage(msg.usage);
+      if (!delta.total_tokens) {
         seenIds.add(entryId);
         continue;
       }

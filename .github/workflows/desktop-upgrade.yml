@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - run: rustup update stable --no-self-update
       - run: corepack pnpm install --frozen-lockfile --prefer-offline
-      - name: 准备普通用户权限的 Windows 验收进程
+      - name: 准备中等完整性级别的 Windows 验收进程
         if: runner.os == 'Windows'
         run: |
           rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
@@ -33,7 +33,7 @@ jobs:
           $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'amd64_arm64' } else { 'amd64' }
           Copy-Item scripts/windows-upgrade-launch.c $env:RUNNER_TEMP
           Set-Location $env:RUNNER_TEMP
-          cmd.exe /d /c "call `"$vcvars`" $arch && cl /nologo /W4 windows-upgrade-launch.c advapi32.lib user32.lib"
+          cmd.exe /d /c "call `"$vcvars`" $arch && cl /nologo /W4 windows-upgrade-launch.c advapi32.lib"
       - if: runner.os == 'macOS'
         run: corepack pnpm --filter "quotern-desktop^..." build
       - name: 验证历史版本、构建候选包并检查升级与退出

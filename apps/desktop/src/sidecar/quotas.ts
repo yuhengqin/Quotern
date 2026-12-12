@@ -69,7 +69,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
     if(!next)return;
     const current=project(next);next=undefined;
     emit(QUOTA_CHANGED,current);
-    if(current.providers.some(p=>p.queriedAt!==null)||current.providers.length) publication=snapshot.publish(projectQuotaReport(current,'desktop')).catch(()=>{console.warn('Quota snapshot unavailable');});
+    if(current.providers.length===0||current.providers.some(p=>p.queriedAt!==null)) publication=snapshot.publish(projectQuotaReport(current,'desktop')).catch(()=>{console.warn('Quota snapshot unavailable');});
     if (manager.canRunAutomation()) {
       void autoSwitch().catch(() => console.warn('Desktop account rotation unavailable'));
       void startWindow(current).catch(() => console.warn('Desktop quota window startup unavailable'));

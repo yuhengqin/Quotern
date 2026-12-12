@@ -268,3 +268,23 @@ test('disabled CLI channels and profiles are skipped after restart', async () =>
     assert.ok(restarted.getState().providers.every(row => row.id !== 'codex' && row.id !== 'claude@disabled'));
   });
 });
+
+test('disabling every channel publishes an empty snapshot', async () => {
+  await fixture(async ({ root, create }) => {
+    const manager = await create(async () => ready());
+    await manager.refresh('codex');
+    const channels = Object.fromEntries(manager.getState().providers.map(provider => [provider.providerId ?? provider.id, false]));
+    const reportPath = join(root, 'data', 'quota-snapshots', 'desktop.json');
+    let report = '';
+    for (let attempt = 0; attempt < 200; attempt++) {
+      try { report = await readFile(reportPath, 'utf8'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      if (report && JSON.parse(report).providers.some((row: { id: string }) => row.id === 'codex')) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(report && JSON.parse(report).providers.some((row: { id: string }) => row.id === 'codex'));
+    await manager.set({ channels });
+    await manager.close();
+    assert.deepEqual(JSON.parse(await readFile(reportPath, 'utf8')).providers, []);
+  });
+});

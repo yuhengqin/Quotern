@@ -97,7 +97,7 @@ export async function openQuotaStore(directory: string): Promise<QuotaStore> {
   try {
     const decoded: unknown = JSON.parse(await readFile(path.join(directory, 'history.json'), 'utf8'));
     if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('invalid history');
-    for (const [key, rows] of Object.entries(decoded).slice(0, 512)) {
+    for (const [key, rows] of Object.entries(decoded)) {
       if (key.length > 512 || !Array.isArray(rows)) continue;
       history[key] = rows.filter((sample): sample is QuotaSample => sample && typeof sample === 'object'
         && typeof sample.at === 'number' && Number.isFinite(sample.at) && typeof sample.usedPercent === 'number'

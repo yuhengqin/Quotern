@@ -19,15 +19,26 @@ export const NEXT_CURSORS = '.next-cursors.json';
 export async function visitJsonlFile(
   filePath: string,
   visitor: (row: QueueBucket, line: number) => void,
-  malformed?: (code: 'invalid_bucket' | 'invalid_json', line: number) => void,
+  malformed?: (code: 'invalid_bucket' | 'invalid_json' | 'invalid_encoding', line: number) => void,
 ): Promise<void> {
   if (!existsSync(filePath)) return;
-  const input = createReadStream(filePath, { encoding: 'utf8' });
+  // Split on ASCII CR/LF without replacing damaged UTF-8 with a different project or model.
+  const input = createReadStream(filePath, { encoding: 'latin1' });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   const lines = createInterface({ input, crlfDelay: Infinity });
   let lineNumber = 0;
   try {
-    for await (const line of lines) {
+    for await (const raw of lines) {
       lineNumber++;
+      let line = raw;
+      if (/[^\x00-\x7f]/.test(raw)) {
+        try { line = decoder.decode(Buffer.from(raw, 'latin1')); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error;
+          malformed?.('invalid_encoding', lineNumber);
+          continue;
+        }
+      }
       if (!line.trim()) continue;
       let row: QueueBucket;
       try { row = JSON.parse(line); }
@@ -219,13 +230,22 @@ export function encodeUsageBatch(rows: QueueBucket[], cursorJson: string): strin
   return `{"version":1,"cursorSha256":"${digest(cursorJson)}","rowsSha256":"${digest(body)}","rows":${body}}`;
 }
 
+export class PendingUsageError extends Error {
+  constructor(readonly part: 'batch' | 'cursors', cause?: unknown) {
+    super('Invalid pending usage ' + part, { cause });
+  }
+}
+
 export async function readPendingBatch(marker: string): Promise<{ rows: QueueBucket[]; cursorSha256?: string }> {
-  const batch = JSON.parse(await readFile(marker, 'utf8'));
+  const encoded = await readFile(marker);
+  let batch;
+  try { batch = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(encoded)); }
+  catch (cause) { throw new PendingUsageError('batch', cause); }
   if (batch?.version !== 1 || !Array.isArray(batch.rows) || !batch.rows.every(validStoredBucket)
     || ((batch.rowsSha256 !== undefined || batch.cursorSha256 !== undefined)
       && (typeof batch.cursorSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(batch.cursorSha256)
         || digest(JSON.stringify(batch.rows)) !== batch.rowsSha256))) {
-    throw new Error('Invalid pending usage batch');
+    throw new PendingUsageError('batch');
   }
   return batch;
 }
@@ -243,11 +263,11 @@ export async function pendingCursorStaged(dir: string, batch: { cursorSha256?: s
       const cursors = JSON.parse(cursorJson);
       if (!cursors || typeof cursors !== 'object' || Array.isArray(cursors)) throw new Error('Invalid cursor object');
       validateBackupCursors(cursors);
-    } catch (cause) { throw new Error('Invalid pending usage cursors', { cause }); }
+    } catch (cause) { throw new PendingUsageError('cursors', cause); }
     return true;
   } else if (batch.cursorSha256 && digest(await readFile(current, 'utf8')) !== batch.cursorSha256) {
     // 写入新格式后，仅正式游标吻合时才能把暂存文件缺失解释为已完成替换。
-    throw new Error('Invalid pending usage cursors');
+    throw new PendingUsageError('cursors');
   }
   return false;
 }

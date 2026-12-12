@@ -1,4 +1,6 @@
 import { TOKEN_FIELDS, validRequestFact } from '../pricing/request-pricing.js';
+import { validLocalEvidence } from '../local-metrics.js';
+import { validTokenQuality } from '../token-quality.js';
 import type { QueueBucket } from '../types.js';
 
 const amount = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -16,5 +18,7 @@ export function validBucketCounts(value: unknown): value is QueueBucket {
 
 export function validStoredBucket(value: unknown): boolean {
   return validBucketCounts(value)
+    && (value.token_quality === undefined || validTokenQuality(value.token_quality))
+    && (value.local_metrics === undefined || validLocalEvidence(value.local_metrics))
     && (value.pricing_requests === undefined || Array.isArray(value.pricing_requests) && value.pricing_requests.every(validRequestFact));
 }

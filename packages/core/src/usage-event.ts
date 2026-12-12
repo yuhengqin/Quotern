@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { bucketKey, toUtcHalfHourStart } from './queue/keys.js';
 import { isUsageRef, partitionRequestEvidence, TOKEN_FIELDS, type RequestEvidenceIssue, type RequestPricingFact, type TokenParts } from './pricing/request-pricing.js';
 import type { QueueBucket } from './types.js';
-import type { TokenQuality } from './token-quality.js';
+import { validLocalEvidence } from './local-metrics.js';
+import { validTokenQuality, type TokenQuality } from './token-quality.js';
 
 export { usageSessionReference } from './account-reference.js';
 
@@ -30,6 +31,7 @@ export interface UsageEvent {
 }
 
 export type UsageEventIssue = RequestEvidenceIssue
+  | { code: 'invalid_metrics' | 'invalid_quality' }
   | { code: 'total_mismatch'; stored: number; calculated: number }
   | { code: 'session_conflict' | 'timestamp_mismatch'; evidenceRef: string };
 
@@ -41,8 +43,11 @@ const amount = (row: TokenParts) => TOKEN_FIELDS.reduce((sum, key) => sum + (row
 
 export function usageEventsForBucket(row: QueueBucket): { events: UsageEvent[]; issues: UsageEventIssue[] } {
   const events: UsageEvent[] = [], issues: UsageEventIssue[] = [];
+  const quality = validTokenQuality(row.token_quality) ? row.token_quality : null;
+  if (row.token_quality !== undefined && !quality) issues.push({ code: 'invalid_quality' });
+  if (row.local_metrics !== undefined && !validLocalEvidence(row.local_metrics)) issues.push({ code: 'invalid_metrics' });
   const common = { source: row.source, model: row.model, project: row.project, collector: row.collector ?? null,
-    bucketKey: bucketKey(row), hourStart: row.hour_start, quality: row.token_quality ?? null };
+    bucketKey: bucketKey(row), hourStart: row.hour_start, quality };
   const total = amount(row);
   if (row.total_tokens !== undefined && row.total_tokens !== total) issues.push({ code: 'total_mismatch', stored: row.total_tokens, calculated: total });
   const split = partitionRequestEvidence(row);

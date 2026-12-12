@@ -1,11 +1,7 @@
 import type { QueueBucket } from './types.js';
 
-export type LocalMetricMissingReason =
-  | 'legacy_data'
-  | 'unsupported_source'
-  | 'missing_fields'
-  | 'ambiguous_request'
-  | 'invalid_usage';
+const MISSING_REASONS = ['legacy_data', 'unsupported_source', 'missing_fields', 'ambiguous_request', 'invalid_usage'] as const;
+export type LocalMetricMissingReason = typeof MISSING_REASONS[number];
 
 /** Local-only evidence. Never included in the upload contract. */
 export interface LocalMetricEvidence {
@@ -15,6 +11,14 @@ export interface LocalMetricEvidence {
   cacheReadComplete: boolean;
   cacheWriteComplete: boolean;
   missingReasons: LocalMetricMissingReason[];
+}
+
+export function validLocalEvidence(value: unknown): value is LocalMetricEvidence {
+  const row = value as LocalMetricEvidence;
+  return row?.version === 1 && Number.isSafeInteger(row.requestCount) && row.requestCount >= 0
+    && typeof row.requestCountComplete === 'boolean' && typeof row.cacheReadComplete === 'boolean'
+    && typeof row.cacheWriteComplete === 'boolean' && Array.isArray(row.missingReasons)
+    && row.missingReasons.every(reason => MISSING_REASONS.includes(reason));
 }
 
 export interface LocalUsageMetrics {
@@ -68,6 +72,8 @@ export function mergeLocalEvidence(
   a: LocalMetricEvidence | undefined,
   b: LocalMetricEvidence | undefined,
 ): LocalMetricEvidence {
+  if (a !== undefined && !validLocalEvidence(a)) a = undefined;
+  if (b !== undefined && !validLocalEvidence(b)) b = undefined;
   return {
     version: 1,
     requestCount: (a?.requestCount ?? 0) + (b?.requestCount ?? 0),
@@ -110,12 +116,8 @@ export function metricsFromBucket(row: QueueBucket): LocalUsageMetrics {
   ) {
     return emptyLocalMetrics();
   }
-  const evidence =
-    row.local_metrics?.version === 1 ? row.local_metrics : undefined;
-  const countValid =
-    evidence &&
-    Number.isSafeInteger(evidence.requestCount) &&
-    evidence.requestCount >= 0;
+  const evidence = validLocalEvidence(row.local_metrics) ? row.local_metrics : undefined;
+  const countValid = evidence !== undefined;
   const safeToken = (n: number) => (Number.isFinite(n) && n >= 0 ? n : 0);
   const valid = [
     row.input_tokens,
@@ -155,7 +157,7 @@ export function metricsFromBucket(row: QueueBucket): LocalUsageMetrics {
         ...(evidence?.missingReasons ?? [
           legacyCache ? 'legacy_data' : 'unsupported_source',
         ]),
-        ...(!valid || (evidence && !countValid)
+        ...(!valid || (row.local_metrics !== undefined && !countValid)
           ? ['invalid_usage' as const]
           : []),
       ]),

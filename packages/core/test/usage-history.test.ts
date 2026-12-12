@@ -172,3 +172,98 @@ test('reverse diff preserves negative signed changes and page totals', async t =
   assert.equal(diff.changes.length, 1);
   assert.equal(diff.changes[0]!.deltaTokens, -250);
 });
+
+test('invalid UTF-8 is reported at the original line and cannot create a replacement project', async t => {
+  const dir = await fixture(t, [row(10, { project: '项目�' })]);
+  const corrupted = Buffer.from(encode([row(100, { project: 'corrupt-byte' })]));
+  corrupted[corrupted.indexOf('corrupt-byte')] = 0xff;
+  await appendFile(file(dir), corrupted);
+  await appendFile(file(dir), encode([row(20, { project: '项目乙' })]));
+  const trace = await readUsageTrace(dir, query, { now });
+  assert.equal(trace.complete, false);
+  assert.equal(trace.issues.examples[0]?.code, 'invalid_encoding');
+  assert.equal(trace.issues.examples[0]?.line, 2);
+  assert.equal(trace.summary.tokens, 30);
+  assert.deepEqual(trace.records.map(record => record.revisions[0]!.line), [1, 3]);
+  assert.deepEqual((await readUsageReport(dir, query, { now })).summary, trace.summary);
+});
+
+test('a broken pending journal is reported without trusting its rows or changing the source', async t => {
+  const dir = await fixture(t, [row(50)]);
+  for (const bad of ['{"rows":[', encodeUsageBatch([row(100)], '{}').replace('"input_tokens":100', '"input_tokens":700')]) {
+    await writeFile(join(dir, PENDING_BATCH), bad);
+    const before = await state(dir);
+    const trace = await readUsageTrace(dir, query, { now });
+    assert.equal(trace.complete, false);
+    assert.equal(trace.issues.examples[0]?.code, 'invalid_pending_batch');
+    assert.equal(trace.summary.tokens, 50);
+    assert.equal(trace.records[0]?.revisions.length, 1);
+    assert.deepEqual(await state(dir), before);
+  }
+});
+
+test('manual recovery and damaged base evidence remain auditable without inventing full request counts', async t => {
+  const { selectRecoveryRows } = await import('../src/usage-recovery.js');
+  const imported = row(15, { source: 'claude', collector: 'claude-code-cli', pricing_requests: [fact('manual', 15)], token_quality: 'recorded' });
+  const dir = await fixture(t, []);
+  await writeFile(join(dir, 'usage-recovery.json'), JSON.stringify({ version: 1, rows: [imported] }));
+  for (const damaged of [{ unexpected: 'private-text' }, [null], [{ id: hash('manual'), input_tokens: -1 }]]) {
+    const older = { ...imported, input_tokens: 20, pricing_requests: damaged, total_tokens: undefined, conversation_count: undefined, reasoning_output_tokens: undefined } as unknown as QueueBucket;
+    await writeFile(file(dir), encode([older]));
+    const trace = await readUsageTrace(dir, query, { now });
+    assert.equal(trace.summary.tokens, 35);
+    assert.equal(trace.issues.counts.invalid_fact, 1);
+    assert.equal(trace.issues.counts.total_mismatch, undefined);
+    assert.equal(trace.summary.localMetrics.requestCount, null);
+    assert.equal(trace.summary.localMetrics.knownRequestCount, 1);
+    assert.equal(trace.records[0]?.revisions.at(-1)?.deltaTokens, 15);
+    assert.doesNotMatch(JSON.stringify(trace), /private-text/);
+    assert.deepEqual(trace.summary, (await readUsageReport(dir, query, { now })).summary);
+    assert.deepEqual(selectRecoveryRows([older], [imported]), { rows: [], duplicate: 0, uncertain: 1 });
+  }
+});
+
+test('many recovery requests in one bucket preserve every input and scan prior facts only once', async t => {
+  const { mergeRecoveryRows } = await import('../src/usage-recovery.js');
+  const item = (i: number) => row(1, { source: 'claude', collector: 'claude-code-cli', pricing_requests: [fact('entry-' + i, 1)], token_quality: 'recorded' });
+  const original = { ...item(0), token_quality: 'estimated' as const };
+  const entries = Array.from({ length: 300 }, (_, i) => item(i + 1));
+  const dir = await fixture(t, [original]);
+  await writeFile(join(dir, 'usage-recovery.json'), JSON.stringify({ version: 1, rows: entries }));
+  const saved = JSON.stringify([original, entries]);
+  let reads = 0;
+  const first = original.pricing_requests![0]!, id = first.id;
+  Object.defineProperty(first, 'id', { enumerable: true, get() { reads++; return id; } });
+  const [merged] = mergeRecoveryRows([original], entries);
+  assert.ok(reads < 10, 'base evidence was re-read ' + reads + ' times');
+  assert.equal(merged!.token_quality, 'mixed');
+  assert.equal(merged!.total_tokens, 301);
+  assert.equal(merged!.pricing_requests?.length, 301);
+  assert.equal(JSON.stringify([original, entries]), saved);
+  const trace = await readUsageTrace(dir, query, { now });
+  assert.equal(trace.summary.tokens, 301);
+  assert.equal(trace.records[0]?.events.length, 301);
+  assert.equal(trace.records[0]?.revisions.length, 301);
+  assert.deepEqual(trace.records[0]?.revisions[1]?.changes, ['tokens', 'quality', 'metrics', 'evidence']);
+  assert.deepEqual(trace.records[0]?.revisions.at(-1)?.changes, ['tokens', 'metrics', 'evidence']);
+  assert.equal(trace.records[0]?.revisions.at(-1)?.tokens, 301);
+});
+
+test('untrusted metric labels and malformed optional evidence cannot leak into trace or suppress the quantities', async t => {
+  const { validStoredBucket } = await import('../src/queue/validation.js');
+  for (const missingReasons of [123, ['private-reason']]) {
+    const broken = row(20, { token_quality: 'private-quality', local_metrics: {
+      version: 1, requestCount: 10, requestCountComplete: true, cacheReadComplete: true, cacheWriteComplete: true, missingReasons,
+    } } as unknown as QueueBucket);
+    const dir = await fixture(t, [broken]);
+    const trace = await readUsageTrace(dir, query, { now });
+    assert.equal(trace.summary.tokens, 20);
+    assert.equal(trace.issues.examples.some(issue => issue.code === 'invalid_metrics'), true);
+    assert.equal(trace.issues.examples.some(issue => issue.code === 'invalid_quality'), true);
+    assert.equal(trace.records[0]!.events[0]!.quality, null);
+    assert.equal(trace.summary.localMetrics.requestCount, null);
+    assert.doesNotMatch(JSON.stringify(trace), /private-reason|private-quality/);
+    assert.deepEqual(trace.summary, (await readUsageReport(dir, query, { now })).summary);
+    assert.equal(validStoredBucket(broken), false);
+  }
+});

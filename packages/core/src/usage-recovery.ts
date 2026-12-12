@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { QueueBucket } from './types.js';
 import { parseClaudeIncremental } from './parsers/claude.js';
-import { TOKEN_FIELDS, type RequestPricingFact } from './pricing/request-pricing.js';
+import { partitionRequestEvidence, TOKEN_FIELDS, type RequestPricingFact } from './pricing/request-pricing.js';
 import { bucketKey, toUtcHalfHourStart } from './queue/keys.js';
 import { localDateAndHour } from './timezone.js';
+import { mergeTokenQuality } from './token-quality.js';
 import { localEvidence, mergeLocalEvidence } from './local-metrics.js';
 
 export const RECOVERY_FILE = 'usage-recovery.json';
@@ -30,7 +31,7 @@ export interface RecoveryPreview {
 
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const safeCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const sumTokens = (value: Pick<QueueBucket, typeof TOKEN_FIELDS[number]>) => TOKEN_FIELDS.reduce((sum, key) => sum + value[key], 0);
+const sumTokens = (value: Pick<QueueBucket, typeof TOKEN_FIELDS[number]>) => TOKEN_FIELDS.reduce((sum, key) => sum + (value[key] ?? 0), 0);
 const identity = (row: QueueBucket, fact: RequestPricingFact) => `${row.source}:${fact.id}`;
 const dayKey = (row: QueueBucket) => `${row.source}:${row.hour_start.slice(0, 10)}`;
 const goodLabel = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f|]/.test(value);
@@ -157,15 +158,11 @@ export function selectRecoveryRows(base: Iterable<QueueBucket>, candidates: read
   const uncertainDays = new Set<string>();
   for (const row of base) {
     if (row.source !== 'claude') continue;
-    const byId = new Map<string, RequestPricingFact>();
-    for (const fact of row.pricing_requests ?? []) {
-      // The recovery document keeps its original strict numerical schema.
-      const { sessionRef: _session, ...numeric } = fact;
-      if (goodFact(numeric)) byId.set(fact.id, fact);
-    }
-    for (const fact of byId.values()) known.add(identity(row, fact));
-    const facts = [...byId.values()];
-    if (TOKEN_FIELDS.some(key => facts.reduce((sum, fact) => sum + fact[key], 0) !== (row[key] ?? 0)) || facts.length < row.conversation_count) {
+    const { accepted, issues } = partitionRequestEvidence(row);
+    // The recovery document keeps its original strict numerical schema.
+    const facts = accepted.filter(({ sessionRef: _session, ...numeric }) => goodFact(numeric));
+    for (const fact of facts) known.add(identity(row, fact));
+    if (issues.length || TOKEN_FIELDS.some(key => facts.reduce((sum, fact) => sum + fact[key], 0) !== (row[key] ?? 0)) || facts.length < row.conversation_count) {
       uncertainDays.add(dayKey(row));
     }
   }
@@ -190,7 +187,7 @@ export function activeRecoveryRows(base: Iterable<QueueBucket>, recovered: reado
   const pending = new Map(recovered.map(row => [identity(row, row.pricing_requests![0]!), row]));
   for (const row of base) {
     if (row.source !== 'claude') continue;
-    for (const fact of row.pricing_requests ?? []) pending.delete(identity(row, fact));
+    for (const fact of partitionRequestEvidence(row).accepted) pending.delete(identity(row, fact));
     if (!pending.size) break;
   }
   return [...pending.values()];
@@ -199,15 +196,31 @@ export function activeRecoveryRows(base: Iterable<QueueBucket>, recovered: reado
 export function mergeRecoveryRows(base: readonly QueueBucket[], active: readonly QueueBucket[]): QueueBucket[] {
   if (!active.length) return [...base];
   const rows = new Map(base.map(row => [bucketKey(row), row]));
+  const owned = new Set<string>();
+  const evidence = localEvidence(1, true, false, false);
   for (const entry of active) {
-    const key = bucketKey(entry), previous = rows.get(key);
-    const evidence = localEvidence(1, true, false, false);
-    if (!previous) { rows.set(key, { ...entry, local_metrics: evidence }); continue; }
-    const row = { ...previous, total_tokens: previous.total_tokens + entry.total_tokens, conversation_count: previous.conversation_count + 1,
-      pricing_requests: [...(previous.pricing_requests ?? []), ...entry.pricing_requests!],
-      local_metrics: mergeLocalEvidence(previous.local_metrics ?? localEvidence(previous.conversation_count, false, false, false), evidence) };
-    for (const field of TOKEN_FIELDS) row[field] = (previous[field] ?? 0) + entry[field];
-    rows.set(key, row);
+    const key = bucketKey(entry);
+    let row = rows.get(key);
+    if (!row) {
+      owned.add(key);
+      rows.set(key, { ...entry, pricing_requests: [...entry.pricing_requests!], local_metrics: localEvidence(1, true, false, false) });
+      continue;
+    }
+    if (!owned.has(key)) {
+      // Clone once per touched bucket. Validate base evidence before it can consume recovered quantities.
+      owned.add(key);
+      const count = row.conversation_count ?? 0;
+      row = { ...row, total_tokens: row.total_tokens ?? sumTokens(row), conversation_count: count,
+        pricing_requests: partitionRequestEvidence(row).accepted,
+        local_metrics: row.local_metrics ?? localEvidence(count, false, false, false) };
+      rows.set(key, row);
+    }
+    row.total_tokens += entry.total_tokens;
+    row.conversation_count++;
+    row.token_quality = mergeTokenQuality(row.token_quality, entry.token_quality);
+    row.pricing_requests!.push(entry.pricing_requests![0]!);
+    row.local_metrics = mergeLocalEvidence(row.local_metrics, evidence);
+    for (const field of TOKEN_FIELDS) row[field] = (row[field] ?? 0) + entry[field];
   }
   return [...rows.values()];
 }

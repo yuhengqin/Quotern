@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { bucketKey, monthFromHourStart } from './queue/keys.js';
-import { cursorStamp, listQueueMonths, NEXT_CURSORS, PENDING_BATCH, pendingCursorStaged, readPendingBatch, visitJsonlFile } from './queue/storage.js';
+import { cursorStamp, listQueueMonths, NEXT_CURSORS, PENDING_BATCH, PendingUsageError, pendingCursorStaged, readPendingBatch, visitJsonlFile } from './queue/storage.js';
 import { validBucketCounts } from './queue/validation.js';
 import { activeRecoveryRows, mergeRecoveryRows, readRecoveryRows, RECOVERY_FILE, recoveryFloor } from './usage-recovery.js';
 import { computeTokens, explainRowCost, getPricingFingerprint, getPricingSnapshot, projectPricingSnapshot, roundCostUsd, TOKEN_FIELDS, withPersistedPricing, type RowCostExplanation } from './pricing/index.js';
+import { mergeTokenQuality } from './token-quality.js';
 import { readUsageConfig, usageReportTotals } from './usage-report.js';
 import { usageEventsForBucket, type UsageEvent, type UsageEventIssue } from './usage-event.js';
 import { selectUsageBuckets, type UsageSelectionQuery } from './usage-selection.js';
@@ -14,7 +15,7 @@ import type { QueueBucket } from './types.js';
 export interface UsageHistoryQuery extends UsageSelectionQuery { all?: boolean }
 export interface UsageHistoryPage { now?: Date; limit?: number; offset?: number }
 interface Location { file: string; line: number }
-type IssueCode = UsageEventIssue['code'] | 'invalid_bucket' | 'invalid_json' | 'misfiled_month' | 'invalid_pending_cursors'
+type IssueCode = UsageEventIssue['code'] | 'invalid_bucket' | 'invalid_json' | 'invalid_encoding' | 'misfiled_month' | 'invalid_pending_cursors' | 'invalid_pending_batch'
   | 'duplicate_across_buckets' | 'invalid_manual_pricing' | 'invalid_overlay';
 export interface UsageHistoryIssue extends Partial<Location> {
   code: IssueCode; bucketKey?: string; otherBucketKey?: string; evidenceRef?: string; index?: number; stored?: number; calculated?: number;
@@ -122,13 +123,17 @@ async function collect(dir: string, query: UsageHistoryQuery, now: Date, snapsho
   }, true);
   let pending: QueueBucket[] = [];
   if (snapshot.pending) {
-    const batch = await readPendingBatch(join(dir, PENDING_BATCH));
-    try { await pendingCursorStaged(dir, batch); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as Error).message !== 'Invalid pending usage cursors') throw error;
-      issues.add({ code: 'invalid_pending_cursors', file: PENDING_BATCH });
+    try {
+      const batch = await readPendingBatch(join(dir, PENDING_BATCH));
+      pending = batch.rows;
+      await pendingCursorStaged(dir, batch);
+    } catch (error) {
+      if (error instanceof PendingUsageError) {
+        issues.add({ code: error.part === 'batch' ? 'invalid_pending_batch' : 'invalid_pending_cursors', file: PENDING_BATCH });
+      } else if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        issues.add({ code: 'invalid_pending_cursors', file: PENDING_BATCH });
+      } else throw error;
     }
-    pending = batch.rows;
     for (const row of pending) base.set(bucketKey(row), row);
   }
   const active = activeRecoveryRows(base.values(), recovered);
@@ -142,6 +147,18 @@ async function collect(dir: string, query: UsageHistoryQuery, now: Date, snapsho
   const selection = query.all ? { ...query, fromDate: localDateAndHour(since).date, toDate: localDateNow(undefined, now) } : query;
   const { selected, scope } = selectUsageBuckets(merged.filter(row => Date.parse(row.hour_start) >= floor), selection,
     { collectSince: since, snapshot: 'persisted', lastSyncAt: config.lastSyncAt, now });
+  // Recovery merges only accepted facts. Retain diagnostics for discarded base evidence.
+  if (active.length) {
+    const keys = new Set(active.map(bucketKey));
+    for (const row of selected) {
+      const key = bucketKey(row), original = keys.has(key) && base.get(key);
+      if (original) {
+        for (const issue of usageEventsForBucket(original).issues) {
+          if (issue.code === 'invalid_metrics' || issue.code === 'invalid_quality' || 'index' in issue) issues.add({ ...issue, bucketKey: key });
+        }
+      }
+    }
+  }
   // Re-read only when tracing. Keep revision history for the requested page, not every bucket.
   async function revisions(page: QueueBucket[]) {
     const result = new Map(page.map(row => [bucketKey(row), [] as UsageRevision[]]));
@@ -150,11 +167,19 @@ async function collect(dir: string, query: UsageHistoryQuery, now: Date, snapsho
       const key = bucketKey(row), list = result.get(key);
       if (!list) return;
       const previous = last.get(key);
-      const current = origin === 'recovery' ? mergeRecoveryRows(previous ? [previous] : [], [row])[0]! : row;
-      const tokens = computeTokens(current), deltaTokens = tokens - (previous ? computeTokens(previous) : 0);
-      const changes = previous ? changedFields(previous, current) : ['added'];
+      if (origin === 'recovery') {
+        // Each verified recovery entry is one positive request, after all absolute revisions.
+        const prior = list.at(-1);
+        const deltaTokens = computeTokens(row);
+        const mixed = prior?.kind !== 'recovery' && previous && previous.token_quality !== mergeTokenQuality(previous.token_quality, row.token_quality);
+        const changes = prior ? ['tokens', ...(mixed ? ['quality'] : []), 'metrics', 'evidence'] : ['added'];
+        list.push({ ...location, kind: origin, tokens: (prior?.tokens ?? 0) + deltaTokens, deltaTokens, changes });
+        return;
+      }
+      const tokens = computeTokens(row), deltaTokens = tokens - (previous ? computeTokens(previous) : 0);
+      const changes = previous ? changedFields(previous, row) : ['added'];
       list.push({ ...location, kind: origin ?? (!previous ? 'initial' : changes.length ? 'replacement' : 'repeated'), tokens, deltaTokens, changes });
-      last.set(key, current);
+      last.set(key, row);
     };
     if (page.length) {
       await readMonths(record, false);
@@ -185,7 +210,8 @@ async function readStable<T>(dir: string, query: UsageHistoryQuery, now: Date, p
         for (const code of warnings) issues.add({ code });
         const audit = summarize(selected, issues);
         const report = issues.report();
-        const complete = !report.counts.invalid_bucket && !report.counts.invalid_json && !report.counts.invalid_pending_cursors
+        const complete = !report.counts.invalid_bucket && !report.counts.invalid_json && !report.counts.invalid_encoding
+          && !report.counts.invalid_pending_batch && !report.counts.invalid_pending_cursors
           && !report.counts.invalid_manual_pricing && !report.counts.invalid_overlay && !report.counts.misfiled_month;
         return project({ schemaVersion: 1, ...scope, ...audit, storage, complete, issues: report }, selected, revisions);
       });

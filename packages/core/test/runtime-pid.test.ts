@@ -12,16 +12,20 @@ import {
   clearPid,
   getRunningOwner,
   getRunningPid,
+  isStillSameRuntimeProcess,
   parseRuntimeOwner,
   pidFilePath,
   readProcessArgs,
   readProcessStart,
+  readRuntimeOwner,
   resetProcessFieldCache,
   releaseRuntimeOwner,
   stopPid,
+  stopRuntimeOwner,
   writePid,
   writeRuntimeOwner,
 } from '../src/runtime-pid.js';
+import { sameProcessStart } from '../src/runtime-process-async.js';
 import {
   HEARTBEAT_STALE_MS,
   isHeartbeatFresh,
@@ -45,6 +49,19 @@ test('Windows owner validation keeps timers responsive while inspecting a live p
   assert.equal((await getRunningOwner(dir))?.pid, child.pid);
   await new Promise(resolve => setTimeout(resolve, 15));
   assert.ok(longest < 200, `owner validation blocked timers for ${Math.round(longest)}ms`);
+});
+
+test('Windows process start comparison uses exact instants across signed minute offsets', { skip: process.platform !== 'win32' }, () => {
+  const iso = '2026-12-31T20:00:00.1234560Z';
+  const east = '20270101013000.123456+330';
+  const west = '20261231163000.123456-210';
+  assert.equal(sameProcessStart(iso, east), true);
+  assert.equal(sameProcessStart(west, iso), true);
+  assert.equal(sameProcessStart(east, west), true);
+  assert.equal(sameProcessStart(iso, '20270101013000.123455+330'), false);
+  assert.equal(sameProcessStart(iso, '20270101013000.123456+331'), false);
+  assert.equal(sameProcessStart(iso, '20270101013000.123456+***'), false);
+  assert.equal(sameProcessStart('2027-03-01T20:00:00.1234560Z', '20270229200000.123456+000'), false);
 });
 
 test('parseRuntimeOwner accepts JSON and legacy plain pid', () => {
@@ -328,6 +345,57 @@ test('desktop takes over the same directory but cannot signal an owner copied fr
   assert.equal(local.role, 'owner');
   await exit;
   assert.equal((await getRunningOwner(dir))?.kind, 'desktop');
+});
+
+test('Windows verifies a WMIC owner stamp against a CIM probe without losing microseconds', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'quotern-pid-wmic-'));
+  const other = await mkdtemp(join(tmpdir(), 'quotern-pid-wmic-mismatch-'));
+  const entry = new URL('../src/runtime-pid.js', import.meta.url).href;
+  const identity = new URL('../src/runtime-process-async.js', import.meta.url).href;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { writeRuntimeOwner } from ${JSON.stringify(entry)};
+    import { isCurrentProcessStart, readCurrentProcessStart } from ${JSON.stringify(identity)};
+    const start = await readCurrentProcessStart();
+    const wholeSecond = Date.parse(start.slice(0, 19) + 'Z');
+    const offsetMinutes = 480;
+    const wallTime = new Date(wholeSecond + offsetMinutes * 60000).toISOString().slice(0, 19).replace(/[^0-9]/g, '');
+    const micros = Number(start.slice(20, 26));
+    const stampWithMicros = value => wallTime + '.' + String(value).padStart(6, '0') + '+480';
+    const same = stampWithMicros(micros);
+    const different = stampWithMicros(micros % 2 === 0 ? micros + 1 : micros - 1);
+    await writeRuntimeOwner({ pid: process.pid, kind: 'cli', startedAt: same }, process.argv[1]);
+    await writeRuntimeOwner({ pid: process.pid, kind: 'cli', startedAt: different }, process.argv[2]);
+    process.send({ start, cachedMatch: isCurrentProcessStart(same), cachedMismatch: isCurrentProcessStart(different) });
+    setTimeout(() => {}, 60000);
+  `, dir, other], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    if (child.signalCode === null && child.exitCode === null) child.kill();
+    await exited;
+    await Promise.all([dir, other].map(path => rm(path, { recursive: true, force: true })));
+  });
+  const [{ start, cachedMatch, cachedMismatch }] = await once(child, 'message', { signal: AbortSignal.timeout(30_000) });
+  assert.match(start, /\.\d{6}0Z$/);
+  assert.equal(readProcessStart(child.pid!), start);
+  const mismatched = await readRuntimeOwner(other);
+  assert.ok(mismatched?.instance);
+  assert.equal(isStillSameRuntimeProcess(mismatched), false);
+  assert.equal(await stopRuntimeOwner(other, mismatched), false);
+  assert.equal(await getRunningOwner(other), null);
+  assert.equal(child.exitCode, null);
+  assert.equal(child.signalCode, null);
+
+  const owner = await readRuntimeOwner(dir);
+  assert.ok(owner?.instance);
+  assert.match(owner.startedAt!, /^\d{14}\.\d{6}\+480$/);
+  assert.equal(isStillSameRuntimeProcess(owner), true);
+  assert.deepEqual(await getRunningOwner(dir), owner);
+  assert.equal(cachedMatch, true);
+  assert.equal(cachedMismatch, false);
+  await copyFile(pidFilePath(dir), pidFilePath(other));
+  assert.equal(await stopRuntimeOwner(other, owner), false);
+  assert.equal(await stopRuntimeOwner(dir, owner), true);
+  await exited;
 });
 
 test('heartbeat freshness expires after stale window or dead pid', async () => {

@@ -8,7 +8,7 @@ import { mkdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { resolveDataDir } from './paths.js';
-import { isCurrentProcessStart, readCurrentProcessStart, readProcessIdentity, resetAsyncProcessIdentityCache } from './runtime-process-async.js';
+import { isCurrentProcessStart, readCurrentProcessStart, readProcessIdentity, resetAsyncProcessIdentityCache, sameProcessStart } from './runtime-process-async.js';
 
 /** Who holds exclusive sync/upload ownership in `tud.pid`. */
 export type RuntimeKind = 'cli' | 'desktop';
@@ -312,14 +312,12 @@ export function isStillSameRuntimeProcess(owner: RuntimeOwner): boolean {
 function matchesRuntimeOwner(owner: RuntimeOwner, args: string | null, start: string | null): boolean {
   const looksLikeRuntime = Boolean(args && argsMatchRuntimeKind(args, owner.kind));
 
-  if (owner.startedAt) {
-    if (start && start === owner.startedAt) return true;
+  if (owner.startedAt && start) {
+    if (sameProcessStart(owner.startedAt, start)) return true;
     // Locale/format noise can make `ps -o lstart=` differ across processes.
     // Only treat a mismatch as PID reuse when the command line is missing or
     // does not look like CLI/desktop.
-    if (start && start !== owner.startedAt) return looksLikeRuntime;
-    // Could not re-read start time; keep the owner only if the command still
-    // looks like the claimed runtime.
+    return looksLikeRuntime;
   }
 
   if (!args) {
@@ -519,7 +517,7 @@ export async function stopRuntimeOwner(dir: string, expected: RuntimeOwner): Pro
   if (!expected.instance || !expected.startedAt) return false;
   return stopPid(expected.pid, 5000, async () => {
     const identity = await readProcessIdentity(expected.pid, true);
-    if (identity.startedAt !== expected.startedAt) return false;
+    if (!sameProcessStart(identity.startedAt, expected.startedAt)) return false;
     const current = await readRuntimeOwner(dir);
     return current?.instance === expected.instance && current?.pid === expected.pid && current.kind === expected.kind;
   });

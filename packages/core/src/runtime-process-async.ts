@@ -7,6 +7,40 @@ const cache = new Map<number, { at: number; value: ProcessIdentity }>();
 const pending = new Map<number, Promise<ProcessIdentity>>();
 let selfStartedAt: string | null = null;
 const clean = (value: unknown): string | null => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() || null : null;
+const windowsUtcStart = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\.(\d{6})0Z$/;
+const windowsWmicStart = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d{6})([+-]\d{3})$/;
+
+function windowsStartMicros(stamp: string): bigint | null {
+  const iso = windowsUtcStart.exec(stamp);
+  const wmic = windowsWmicStart.exec(stamp);
+  let wholeSecond: string;
+  let micros: string;
+  let offsetMinutes = 0;
+  if (iso) {
+    [, wholeSecond, micros] = iso;
+  } else if (wmic) {
+    const [, year, month, day, hour, minute, second, fraction, offset] = wmic;
+    wholeSecond = `${year}-${month}-${day}T${hour}:${minute}:${second}`;
+    micros = fraction;
+    offsetMinutes = Number(offset);
+  } else {
+    return null;
+  }
+  // Date handles the calendar and offset at whole-second precision. Keep the
+  // fraction separately so JavaScript's millisecond precision cannot alias PIDs.
+  const wallTime = `${wholeSecond}.000Z`;
+  const millis = Date.parse(wallTime);
+  if (!Number.isFinite(millis) || new Date(millis).toISOString() !== wallTime) return null;
+  return BigInt(millis - offsetMinutes * 60_000) * 1000n + BigInt(micros);
+}
+
+/** Compare probe values without changing the stamp stored in the owner fingerprint. */
+export function sameProcessStart(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (process.platform !== 'win32') return a === b;
+  const micros = windowsStartMicros(a);
+  return micros !== null && (a === b || micros === windowsStartMicros(b));
+}
 
 async function output(command: string, args: string[], timeout: number): Promise<string | null> {
   try {
@@ -60,7 +94,7 @@ export async function readCurrentProcessStart(): Promise<string | null> {
     // stamp so old CLI/Desktop versions can still verify and transfer ownership.
     const script = `$start = [Diagnostics.Process]::GetProcessById(${process.pid}).StartTime.ToUniversalTime(); $start.AddTicks(-($start.Ticks % 10)).ToString('o')`;
     const stamp = clean(await output('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 5000));
-    if (stamp && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}0Z$/.test(stamp)) {
+    if (stamp && windowsUtcStart.test(stamp)) {
       selfStartedAt = stamp;
       return stamp;
     }
@@ -70,7 +104,7 @@ export async function readCurrentProcessStart(): Promise<string | null> {
 
 /** The running process cannot reuse its own PID during its lifetime. */
 export function isCurrentProcessStart(startedAt: string | undefined): boolean {
-  return Boolean(startedAt && selfStartedAt && startedAt === selfStartedAt);
+  return sameProcessStart(startedAt, selfStartedAt);
 }
 
 export function resetAsyncProcessIdentityCache(): void { cache.clear(); selfStartedAt = null; }

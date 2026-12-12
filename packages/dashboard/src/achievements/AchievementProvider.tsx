@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AchievementSnapshot, AchievementOperation, AchievementNotice, AchievementPreferences, AchievementFamily } from 'quotern-core/achievements';
+import type { AchievementSnapshot, AchievementOperation, AchievementUpdateResult, AchievementPreferences, AchievementFamily } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import { useAppToastQueue } from '../components/AppToastContext';
@@ -10,10 +10,11 @@ import type { AchievementShareSelection } from './share-model';
 import { createAchievementRequestQueue } from './request-queue';
 import { achievementDisplayName } from './view-model';
 
-type AchievementRequest = (operation: AchievementOperation) => Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }>;
+type AchievementRequest = (operation: AchievementOperation) => Promise<AchievementUpdateResult>;
+type RefreshStatus = 'loading' | 'pending' | 'ready' | 'error';
 interface AchievementContextValue {
   readOnly: boolean;
-  snapshot: AchievementSnapshot | null; loading: boolean; busy: boolean; error: string | null;
+  snapshot: AchievementSnapshot | null; status: RefreshStatus; busy: boolean;
   refresh: () => Promise<void>; openDetails: (id: string) => void; openCelebration: (ids: string[]) => void;
   updatePreferences: (preferences: Partial<AchievementPreferences>) => Promise<void>;
   updateProject: (operation: Omit<Extract<AchievementOperation, { operation: 'project' }>, 'operation'>) => Promise<void>;
@@ -32,7 +33,7 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
   const locale = normalizeLocale(i18n.language);
   const queue = useAppToastQueue();
   const [snapshot, setSnapshot] = useState<AchievementSnapshot | null>(null);
-  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<RefreshStatus>('loading'), [busy, setBusy] = useState(false);
   const [detailIds, setDetailIds] = useState<string[]>([]);
   const [familyDetail, setFamilyDetail] = useState<AchievementFamily | null>(null);
   const [shareSelection, setShareSelection] = useState<AchievementShareSelection | null>(null);
@@ -60,7 +61,9 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
   const apply = useCallback(async (operation: AchievementOperation) => {
     if (readOnly && !['claim-notice', 'seen'].includes(operation.operation)) throw new Error('DEMO_READ_ONLY');
     const result = await requestInOrder(operation);
-    if (alive.current) setSnapshot(result.snapshot);
+    if ('pending' in result) {
+      if (operation.operation !== 'claim-notice') throw new Error('ACHIEVEMENTS_BUSY');
+    } else if (alive.current) setSnapshot(result.snapshot);
     return result;
   }, [requestInOrder, readOnly]);
   const openCelebration = useCallback((ids: string[], keepFamily = false) => {
@@ -77,7 +80,8 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
       try {
         const result = await apply({ operation: 'claim-notice' });
         if (!alive.current) return;
-        setError(null);
+        if ('pending' in result) { setStatus('pending'); return; }
+        setStatus('ready');
         if (result.notice?.ids.length) {
           const ids = result.notice.ids;
           queue.add({
@@ -86,8 +90,7 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
             actionProps: { children: t('achievement.notice.view'), onPress: () => openCelebration(ids) },
           }, { timeout: 8000 });
         }
-      } catch { if (alive.current) setError(t('achievement.notice.unavailable')); }
-      finally { if (alive.current) setLoading(false); }
+      } catch { if (alive.current) setStatus('error'); }
     })();
     inFlight.current = pending;
     void pending.finally(() => { if (inFlight.current === pending) inFlight.current = null; });
@@ -98,11 +101,13 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
     void refresh();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onSync = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 400); };
-    const onFocus = () => { if (document.visibilityState === 'visible') void refresh(); };
-    const stopAutomatic = subscribeAutomaticRefresh(onFocus, { readOnly, intervalMs: 60000 });
     window.addEventListener(DATA_SYNCED_EVENT, onSync);
-    return () => { alive.current = false; clearTimeout(timer); stopAutomatic(); window.removeEventListener(DATA_SYNCED_EVENT, onSync); };
-  }, [refresh, readOnly]);
+    return () => { alive.current = false; clearTimeout(timer); window.removeEventListener(DATA_SYNCED_EVENT, onSync); };
+  }, [refresh]);
+  const waiting = status === 'pending';
+  useEffect(() => subscribeAutomaticRefresh(() => {
+    if (document.visibilityState === 'visible') void refresh();
+  }, { readOnly, intervalMs: waiting ? 5000 : 60000 }), [refresh, readOnly, waiting]);
   const updatePreferences = useCallback(async (preferences: Partial<AchievementPreferences>) => {
     setBusy(true);
     try { await apply({ operation: 'preferences', ...preferences }); }
@@ -116,10 +121,10 @@ export function AchievementProvider({ request, children, readOnly = false }: { r
     finally { if (alive.current) setBusy(false); }
   }, [apply, queue, t]);
   const value = useMemo<AchievementContextValue>(() => ({
-    snapshot, loading, busy, error, refresh, updatePreferences, updateProject, detailIds, openCelebration, familyDetail, readOnly,
+    snapshot, status, busy: busy || waiting, refresh, updatePreferences, updateProject, detailIds, openCelebration, familyDetail, readOnly,
     openFamily: family => { rememberOpener(); setShareSelection(null); setDetailIds([]); setFamilyDetail(family); }, closeFamily: () => setFamilyDetail(null),
     openDetails: id => openCelebration([id], true), closeDetails: () => setDetailIds([]), shareSelection,
     share: selection => { rememberOpener(); setFamilyDetail(null); setDetailIds([]); setShareSelection(selection); }, closeShare: () => setShareSelection(null),
-  }), [snapshot, loading, busy, error, refresh, updatePreferences, updateProject, detailIds, openCelebration, shareSelection, familyDetail, readOnly, rememberOpener]);
+  }), [snapshot, status, busy, waiting, refresh, updatePreferences, updateProject, detailIds, openCelebration, shareSelection, familyDetail, readOnly, rememberOpener]);
   return <AchievementContext.Provider value={value}>{children}</AchievementContext.Provider>;
 }

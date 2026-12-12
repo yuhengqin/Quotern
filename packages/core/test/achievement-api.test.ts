@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLocalApiApp } from '../src/server/local-api.js';
@@ -8,7 +8,66 @@ import { BucketStore } from '../src/server/state.js';
 import { applyRemotePricingOverlay, resetPricingRuntime } from '../src/pricing/index.js';
 import { encodeUsageBatch, NEXT_CURSORS, PENDING_BATCH } from '../src/queue/storage.js';
 import { syncSessionSource } from '../src/session-collector.js';
+import { withDataTransaction } from '../src/data-transaction.js';
 import type { TudConfig } from '../src/types.js';
+
+test('achievements defer during collection without evaluating partial history, claiming notices or accepting writes', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'quotern-awards-sync-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const app = createLocalApiApp({ dataDir, bucketStore: new BucketStore(), getConfig: () => ({} as TudConfig) });
+  const path = '/functions/tud-achievements';
+  const post = (input: unknown) => app.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+  const claim = () => post({ operation: 'claim-notice' });
+  const state = join(dataDir, 'achievements', 'state.json');
+  const queue = join(dataDir, 'queue');
+  const row = { hour_start: '2024-01-01T00:00:00Z', source: 'codex', model: 'gpt-5', project: 'app', input_tokens: 1_000_000,
+    output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 1_000_000, conversation_count: 1 };
+  let release!: () => void, started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const writing = withDataTransaction(dataDir, async () => {
+    await mkdir(queue);
+    await writeFile(join(queue, '2024-01.jsonl'), JSON.stringify({ ...row, input_tokens: 1_000_000_000, total_tokens: 1_000_000_000 }) + '\n');
+    started();
+    await gate;
+    await writeFile(join(queue, '2024-01.jsonl'), JSON.stringify(row) + '\n');
+  });
+  await Promise.race([ready, writing]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const [read, notice] = await Promise.race([
+      Promise.all([app.request(path), claim()]),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('blocked on collection')), 1500); }),
+    ]);
+    for (const response of [read, notice]) {
+      assert.equal(response.status, 202);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert.deepEqual((await response.json()).data, { pending: true });
+    }
+    clearTimeout(timer);
+    const write = await Promise.race([
+      post({ operation: 'preferences', celebrationsEnabled: false }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('edit blocked on collection')), 4000); }),
+    ]);
+    assert.equal(write.status, 409);
+    assert.equal((await write.json()).success, false);
+    assert.equal((await post({ operation: 'invalid' })).status, 400);
+    await assert.rejects(readFile(state), { code: 'ENOENT' });
+  } finally {
+    clearTimeout(timer);
+    release();
+    await writing;
+  }
+  const { snapshot, notice } = (await (await claim()).json()).data;
+  assert.equal(snapshot.summary.totalTokens, 1_000_000);
+  assert.equal(snapshot.preferences.celebrationsEnabled, true);
+  assert.equal(notice.historical, true);
+  assert.ok(notice.ids.includes('tokens-1000000'));
+  assert.ok(!notice.ids.includes('tokens-1000000000'));
+  assert.deepEqual((await (await claim()).json()).data.notice.ids, []);
+  await writeFile(state, '{broken');
+  assert.equal((await app.request(path)).status, 500, 'real storage failures remain visible');
+});
 
 test('focus reuses unchanged achievement days but rechecks sessions, pricing and committed or pending queue changes', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'quotern-awards-focus-'));

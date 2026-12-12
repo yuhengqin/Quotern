@@ -139,8 +139,8 @@ export class AchievementStore {
       coverage: { fromDate: facts.coverageFromDate, asOfDate: facts.today, timeZone: facts.timeZone, missingSessionSources: facts.missingSessionSources, projectSources: ['claude', 'codex'] },
     };
   }
-  private async transaction(operation?: AchievementOperation): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
-    return withDataTransaction(this.dataDir, () => this.transactionUnlocked(operation));
+  private async transaction(operation?: AchievementOperation, maxWaitMs?: number): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
+    return withDataTransaction(this.dataDir, () => this.transactionUnlocked(operation), maxWaitMs);
   }
   private async transactionUnlocked(operation?: AchievementOperation): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
     await mkdir(this.directory, { recursive: true });
@@ -203,7 +203,7 @@ export class AchievementStore {
       return { snapshot: this.snapshot(state, facts, evaluation, projects), ...(notice ? { notice } : {}) };
     } finally { await release(); }
   }
-  async read(): Promise<AchievementSnapshot> { return (await this.transaction()).snapshot; }
+  async read(maxWaitMs?: number): Promise<AchievementSnapshot> { return (await this.transaction(undefined, maxWaitMs)).snapshot; }
   /** Export projection only: no directory creation, lock, notice claim or persistence. */
   async readOnly(): Promise<AchievementSnapshot> {
     const state = await this.readStored(), facts = await this.loadFacts();
@@ -218,8 +218,8 @@ export class AchievementStore {
     this.merge(state, facts, evaluation, projects);
     return this.snapshot(state, facts, evaluation, projects);
   }
-  async update(operation: AchievementOperation): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
+  async update(operation: AchievementOperation, maxWaitMs?: number): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
     validateAchievementOperation(operation);
-    return this.transaction(operation);
+    return this.transaction(operation, maxWaitMs);
   }
 }

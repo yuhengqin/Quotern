@@ -17,7 +17,7 @@ const SHELF_CAPACITY = 3;
 export function AchievementsPage() {
   const { t, i18n } = useTranslation();
   const locale = normalizeLocale(i18n.language);
-  const { snapshot, loading, busy, error, refresh, updatePreferences, openDetails, openFamily, share, readOnly } = useAchievements();
+  const { snapshot, status: refreshStatus, busy, refresh, updatePreferences, openDetails, openFamily, share, readOnly } = useAchievements();
   const shelfHeadingId = useId();
   const collectionHeading = useRef<HTMLHeadingElement>(null);
   const [category, setCategory] = useState<AchievementCategory | 'all'>('all');
@@ -71,8 +71,10 @@ export function AchievementsPage() {
       </div>
     </header>
 
-    {error && <div role="alert" className="panel-arrival mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm"><p>{error}</p><Button size="sm" variant="secondary" className="pressable-control" aria-busy={refreshPending} isDisabled={refreshPending} onPress={() => void refreshManually()}>{refreshPending && <Spinner size="sm"/>}{t('achievement.page.retry')}</Button></div>}
-    {loading && !snapshot && <div className="flex min-h-80 items-center justify-center gap-3 text-sm text-muted" role="status"><Spinner size="sm"/>{t('achievement.page.loading')}</div>}
+    {refreshStatus === 'error' && <div role="alert" className="panel-arrival mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm"><p>{t('achievement.notice.unavailable')}</p><Button size="sm" variant="secondary" className="pressable-control" aria-busy={refreshPending} isDisabled={refreshPending} onPress={() => void refreshManually()}>{refreshPending && <Spinner size="sm"/>}{t('achievement.page.retry')}</Button></div>}
+    {(refreshStatus === 'pending' || refreshStatus === 'loading' && !snapshot) && <div className={`flex items-center justify-center gap-3 text-sm text-muted ${snapshot ? 'mb-5' : 'min-h-80'}`} role="status">
+      <Spinner size="sm"/>{t(refreshStatus === 'pending' ? 'achievement.page.pending' : 'achievement.page.loading')}
+    </div>}
     {snapshot && <>
       <section aria-labelledby={shelfHeadingId} className="achievement-shelf relative overflow-hidden rounded-3xl p-5 text-white sm:p-8">
         <div aria-hidden="true" className="achievement-orbit"/>

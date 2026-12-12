@@ -32,5 +32,7 @@ export interface AchievementSnapshot extends AchievementEvaluation {
   coverage: { fromDate: string | null; asOfDate: string; timeZone: string; missingSessionSources: string[]; projectSources: string[] };
 }
 export interface AchievementNotice { ids: string[]; historical: boolean }
+export interface AchievementPending { pending: true }
+export type AchievementUpdateResult = { snapshot: AchievementSnapshot; notice?: AchievementNotice } | AchievementPending;
 export type AchievementOperation = { operation: 'claim-notice' } | { operation: 'seen'; ids: string[] } | { operation: 'preferences'; showcaseIds?: string[]; celebrationsEnabled?: boolean }
   | { operation: 'project'; id: string; name?: string | null; confirmed?: boolean; ignored?: boolean; mergeInto?: string | null };

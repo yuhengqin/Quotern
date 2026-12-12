@@ -170,6 +170,8 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 固定演示关闭统计、成就及图库的定时和 focus/visibility 自动刷新；初次加载、筛选变化、重试和显式同步事件继续读取。两端共用 `packages/dashboard/src/lib/dashboard-refresh.ts` 的 `subscribeAutomaticRefresh` 只管理自动订阅，初载与 `DATA_SYNCED_EVENT` 由调用方保留。Desktop 正常模式保持轮询与原有 IPC 新鲜度探测。
 
+两端共享 [AchievementProvider](../packages/dashboard/src/achievements/AchievementProvider.tsx) 和 [AchievementsPage](../packages/dashboard/src/achievements/AchievementsPage.tsx)。收到[成就暂缓响应](achievements.md#存储与客户端)时，首次打开显示正在更新用量和自动刷新提示，已有快照继续显示，暂缓编辑。可见窗口自动重试，真正的读取错误保留手动重试入口。
+
 两端从 `components/interaction-motion.css` 读取交互时长。按压反馈 90ms（`.pressable-control` 统一缩放与色变），读数更新 140ms（`.metric-reading`、`--motion-feedback`），浮层进入、展开收起及卡片重排 180ms（`--motion-panel` / `--motion-settle`），退出 90ms（`--motion-exit`）。可用统一原语类：`.chevron-indicator`（旋转方向）、`.disclosure-panel`（`grid-template-rows` 展开）、`.icon-swap-slot`/`.icon-swap-item`（图标形态切换）、`.panel-arrival` / `.chip-arrival`（视图与标签出现）、`.frame-push` / `.frame-pop`（查看栈前进/返回）、`.badge-unlock-arrival`（成就展示）、`.floating-tooltip-surface`（`@starting-style` 提示入场）。读数在加载/切换期间保留上一次有效值并叠加轻微降透明度与 `.range-refresh` 进度条，不闪白或坍塌；分享轮播支持方向滑入，时间范围胶囊与额度重排使用可打断 WAAPI 滑移/FLIP。跟手拖动不加过渡，`prefers-reduced-motion: reduce` 禁用非必要动画和位移。
 
 演示会话页固定展示筛选后第一页的 12 条主会话；请求前将页码/容量归一化，并 replace 直达或历史恢复的其他页码。分页仅保留第一页及上一/下一页，隐藏容量和跳页控件；下一页通过应用 Toast 说明演示限制，保持列表、URL 和操作焦点。完整匹配计数、筛选、详情与完整 CSV 导出保留；正常浏览器与 Desktop 的完整分页保持原行为。

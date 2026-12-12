@@ -8,7 +8,7 @@ import type {
   UsageReport,
   UsageSummary,
 } from 'quotern-core';
-import type { AchievementSnapshot, AchievementOperation, AchievementNotice } from 'quotern-core/achievements';
+import type { AchievementSnapshot, AchievementOperation, AchievementPending, AchievementUpdateResult } from 'quotern-core/achievements';
 import type { PricingData, PricingStatus } from 'quotern-core';
 import type { PricingCatalogResponse } from '../../../../../packages/dashboard/src/lib/pricing-data';
 
@@ -52,12 +52,12 @@ export async function fetchUsageReport(days: number, range?: DashboardDateRange,
   return request<UsageReport>(`${others}usage-report?${query.toString()}`, { headers: authHeaders() });
 }
 
-export async function fetchAchievements(): Promise<AchievementSnapshot> {
-  return request<AchievementSnapshot>(`${apiPrefixes().others}achievements`, { headers: authHeaders() });
+export async function fetchAchievements(): Promise<AchievementSnapshot | AchievementPending> {
+  return request<AchievementSnapshot | AchievementPending>(`${apiPrefixes().others}achievements`, { headers: authHeaders() });
 }
 
-export async function updateAchievements(operation: AchievementOperation): Promise<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }> {
-  return request<{ snapshot: AchievementSnapshot; notice?: AchievementNotice }>(`${apiPrefixes().others}achievements`, {
+export async function updateAchievements(operation: AchievementOperation): Promise<AchievementUpdateResult> {
+  return request<AchievementUpdateResult>(`${apiPrefixes().others}achievements`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(operation),

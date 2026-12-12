@@ -58,6 +58,24 @@ try {
   assert.equal(calls, 2);
   await page.getByText('60', { exact: true }).first().waitFor();
   console.log('Dashboard 7D → 30D → retry restored 60 tokens after a single injected failure.');
+
+  const { withDataTransaction } = await import('../../../packages/core/dist/data-transaction.js');
+  const shelf = page.getByRole('heading', { name: '我的成就展示架' });
+  const pending = page.getByRole('status').filter({ hasText: '完成后成就会自动刷新' });
+  await page.getByRole('link', { name: /^成就/ }).first().click();
+  await shelf.waitFor();
+  await withDataTransaction(dataDir, async () => {
+    await page.getByRole('button', { name: '刷新成就' }).click();
+    await pending.waitFor();
+    assert.ok(await shelf.isVisible(), 'refresh keeps the last complete snapshot');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await pending.waitFor();
+    assert.equal(await shelf.count(), 0, 'cold start must not show a partial collection');
+    assert.equal(await page.getByText('成就收藏暂时不可用').count(), 0);
+  });
+  await shelf.waitFor({ timeout: 10000 });
+  await pending.waitFor({ state: 'hidden' });
+  console.log('Achievements recovered automatically after the collector released its transaction.');
 } catch (error) {
   console.error({ calls, replies, page: (await page?.locator('body').innerText())?.slice(0, 600) });
   throw error;

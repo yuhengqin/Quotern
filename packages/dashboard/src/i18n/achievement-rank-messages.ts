@@ -125,6 +125,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'achievement.page.refresh': ['刷新成就', 'Refresh achievements', '実績を更新', '업적 새로고침'],
   'achievement.page.retry': ['重试', 'Retry', '再試行', '다시 시도'],
   'achievement.page.loading': ['正在整理你的足迹…', 'Gathering your journey…', '足跡を整理しています…', '발자취를 정리하는 중…'],
+  'achievement.page.pending': ['用量更新中，完成后成就会自动刷新。', 'Updating usage records. Achievements will refresh automatically.', '利用記録を更新中です。完了後に実績が自動で更新されます。', '사용 기록을 업데이트하고 있습니다. 완료되면 업적이 자동으로 새로고침됩니다.'],
   'achievement.page.shelfAria': ['我的成就展示架', 'My achievement shelf', '私の実績棚', '내 업적 진열대'],
   'achievement.page.shelfProgress': ['已获得 {{earned}} 枚 · 已展示 {{displayed}}/{{total}}', '{{earned}} earned · {{displayed}}/{{total}} displayed', '{{earned}} 個獲得 · {{displayed}}/{{total}} 個展示', '{{earned}}개 획득 · {{displayed}}/{{total}}개 전시'],
   'achievement.page.badgeCount': ['{{count}} 枚徽章', '{{count}} badges', '{{count}} 個のバッジ', '배지 {{count}}개'],

@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import yaml from 'js-yaml';
-import { refreshMetadata, releaseLayout, verifyPlatform, assembleRelease, assertReleaseRequest, requireReleaseNotes } from './release-artifacts.mjs';
+import { refreshMetadata, releaseLayout, verifyPlatform, verifyRecordedPlatform, assembleRelease, assertReleaseRequest, requireReleaseNotes } from './release-artifacts.mjs';
+import { publicKey, signature, writeMacUpdater } from './release-test-vector.mjs';
 
-const version = '0.1.13';
+const version = '2.0.0';
 const commit = 'a'.repeat(40);
-const winFiles = ['Quotern-0.1.13-win-x64-setup.exe', 'Quotern-0.1.13-win-arm64-setup.exe', 'Quotern-0.1.13-win-x64-portable.exe', 'Quotern-0.1.13-win-arm64-portable.exe'];
-const macFiles = ['Quotern-0.1.13-mac-x64.zip', 'Quotern-0.1.13-mac-arm64.zip', 'Quotern-0.1.13-mac-x64.dmg', 'Quotern-0.1.13-mac-arm64.dmg'];
+const winFiles = ['Quotern-2.0.0-win-x64-setup.exe', 'Quotern-2.0.0-win-arm64-setup.exe', 'Quotern-2.0.0-win-x64-portable.exe', 'Quotern-2.0.0-win-arm64-portable.exe'];
+const macFiles = ['Quotern-2.0.0-mac-x64.zip', 'Quotern-2.0.0-mac-arm64.zip', 'Quotern-2.0.0-mac-x64.dmg', 'Quotern-2.0.0-mac-arm64.dmg'];
 
 async function fixture(t, platform) {
   const dir = await mkdtemp(join(tmpdir(), 'quotern release fixtures '));
@@ -55,17 +56,6 @@ test('Windows publication verifies the signed version and final installer bytes 
   const dir = await mkdtemp(join(tmpdir(), 'quotern signed release '));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const version = '2.0.0';
-  // Public Tauri updater 2.14.1 offline test vector, for the literal payload "test".
-  const publicKey = Buffer.from([
-    'untrusted comment: minisign public key: A49EF4746FA6E6D7',
-    'RWTX5qZvdPSepDGWg2bz8n6ArQnBMwgQK1geVosorcbLzcunD+KJ+cYe',
-  ].join('\n')).toString('base64');
-  const signature = Buffer.from([
-    'untrusted comment: signature from tauri secret key',
-    'RUTX5qZvdPSepPF2zsjvP/L/TQtBLRnWRvaq+4omK1UEugtQp/USrGiI1v762sDy3id3aor7bRC9ETyeot6lMHHrWoZ5hjUM1Qc=',
-    'trusted comment: timestamp:1791649051\tfile:payload\tversion:2.0.0',
-    'DDq2CLOEl5cQmC2eJRHlnZPVViOZsu1CjpPKQoei4A/XBfkDqGO0B+QMrcrHgEQ5qV3mne75tdFWhJpqUXh9AA==',
-  ].join('\n')).toString('base64');
   const { downloads, updates } = releaseLayout(version, 'win');
   for (const file of downloads) await writeFile(join(dir, file), 'test');
   for (const file of updates) await writeFile(join(dir, file + '.sig'), signature);
@@ -81,7 +71,7 @@ test('Windows publication verifies the signed version and final installer bytes 
 test('ad-hoc releases retain both DMG/ZIP pairs but never offer an automatic update feed', async t => {
   const dir = await fixture(t, 'mac');
   await macProof(dir, 'adhoc');
-  const options = { dir, platform: 'mac', version, commit, macosMode: 'adhoc' };
+  const options = { dir, platform: 'mac', version, commit, macosMode: 'adhoc', macosPublicKey: publicKey };
   const manifest = await verifyPlatform({ ...options, writeManifest: true });
   assert.equal(manifest.macosMode, 'adhoc');
   assert.equal(manifest.updatePolicy, 'manual');
@@ -146,14 +136,15 @@ for (const invalid of [Buffer.from('not gzip'), gzipSync(Buffer.from('{invalid J
 
 test('macOS metadata describes final bytes and requires matching Apple verification evidence', async t => {
   const dir = await fixture(t, 'mac');
-  await refreshMetadata({ dir, platform: 'mac', version });
-  await assert.rejects(verifyPlatform({ dir, platform: 'mac', version, commit }), /macos-verification|Apple/i);
+  await writeMacUpdater(dir, version);
+  await refreshMetadata({ dir, platform: 'mac', version, macosPublicKey: publicKey });
+  await assert.rejects(verifyPlatform({ dir, platform: 'mac', version, commit, macosPublicKey: publicKey }), /macos-verification|Apple/i);
   await macProof(dir);
-  const manifest = await verifyPlatform({ dir, platform: 'mac', version, commit, writeManifest: true });
-  assert.equal(manifest.files.length, 10);
+  const manifest = await verifyPlatform({ dir, platform: 'mac', version, commit, writeManifest: true, macosPublicKey: publicKey });
+  assert.equal(manifest.files.length, 16);
   await writeFile(join(dir, macFiles[2]), 'DMG stapled after verification');
-  await refreshMetadata({ dir, platform: 'mac', version });
-  await assert.rejects(verifyPlatform({ dir, platform: 'mac', version, commit }), /evidence|proof|verified/i);
+  await refreshMetadata({ dir, platform: 'mac', version, macosPublicKey: publicKey });
+  await assert.rejects(verifyPlatform({ dir, platform: 'mac', version, commit, macosPublicKey: publicKey }), /evidence|proof|verified/i);
 });
 
 test('refuses path traversal in update metadata and uses the prerelease channel', async t => {
@@ -165,7 +156,7 @@ test('refuses path traversal in update metadata and uses the prerelease channel'
   await assert.rejects(verifyPlatform({ dir, platform: 'win', version, commit }), /metadata|URL|unexpected/i);
   const beta = await fixture(t, 'win');
   for (const name of winFiles) {
-    await copyFile(join(beta, name), join(beta, name.replace('0.1.13', '0.1.14-beta.1')));
+    await copyFile(join(beta, name), join(beta, name.replace('2.0.0', '0.1.14-beta.1')));
     await rm(join(beta, name));
   }
   await refreshMetadata({ dir: beta, platform: 'win', version: '0.1.14-beta.1' });
@@ -183,10 +174,11 @@ for (const macosMode of ['signed', 'adhoc']) test(`${macosMode} assembly require
   const win = await fixture(t, 'win');
   const mac = await fixture(t, 'mac');
   await refreshMetadata({ dir: win, platform: 'win', version });
-  await refreshMetadata({ dir: mac, platform: 'mac', version, macosMode });
+  if (macosMode === 'signed') await writeMacUpdater(mac, version);
+  await refreshMetadata({ dir: mac, platform: 'mac', version, macosMode, macosPublicKey: publicKey });
   await macProof(mac, macosMode);
   const w = await verifyPlatform({ dir: win, platform: 'win', version, commit, writeManifest: true });
-  const m = await verifyPlatform({ dir: mac, platform: 'mac', version, commit, macosMode, writeManifest: true });
+  const m = await verifyPlatform({ dir: mac, platform: 'mac', version, commit, macosMode, writeManifest: true, macosPublicKey: publicKey });
   for (const [source, manifest] of [[win, w], [mac, m]]) {
     const target = join(input, manifest.platform);
     await mkdir(target);
@@ -194,30 +186,31 @@ for (const macosMode of ['signed', 'adhoc']) test(`${macosMode} assembly require
     await copyFile(join(source, `${manifest.platform}-artifacts.json`), join(target, `${manifest.platform}-artifacts.json`));
   }
   const output = join(input, 'assembled');
-  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode }), /source/i);
+  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode, macosPublicKey: publicKey }), /source/i);
   await writeFile(join(input, 'source-archive.json'), JSON.stringify({ status: 'passed', mode: 'ref', version, commit: 'b'.repeat(40), archiveSha256: 'c'.repeat(64) }));
-  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode }), /commit/i);
+  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode, macosPublicKey: publicKey }), /commit/i);
   await writeFile(join(input, 'source-archive.json'), JSON.stringify({ status: 'passed', mode: 'ref', version, commit, archiveSha256: 'c'.repeat(64) }));
-  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode: macosMode === 'signed' ? 'adhoc' : 'signed' }), /mode/i);
-  const result = await assembleRelease({ input, output, version, commit, macosMode });
+  await assert.rejects(assembleRelease({ input, output, version, commit, macosMode: macosMode === 'signed' ? 'adhoc' : 'signed', macosPublicKey: publicKey }), /mode/i);
+  const result = await assembleRelease({ input, output, version, commit, macosMode, macosPublicKey: publicKey });
   assert.equal(result.assets.filter(name => /\.(exe|dmg|zip)$/.test(name)).length, 8);
+  assert.equal(result.assets.filter(name => /(?:\.app\.tar\.gz(?:\.sig)?|tauri-darwin-[\w]+\.json)$/.test(name)).length, macosMode === 'signed' ? 6 : 0);
   assert.ok(result.assets.includes('checksums-sha256.txt'));
   const blockmapFile = join(input, 'win', `${winFiles[0]}.blockmap`);
   const originalBlockmap = await readFile(blockmapFile);
   await writeFile(blockmapFile, gzipSync(gunzipSync(originalBlockmap), { level: 0 }));
   // Semantic verification must not weaken the manifest's exact final-byte hash binding.
-  await assert.rejects(assembleRelease({ input, output: join(input, 'changed-map'), version, commit, macosMode }), /manifest.*hash/i);
+  await assert.rejects(assembleRelease({ input, output: join(input, 'changed-map'), version, commit, macosMode, macosPublicKey: publicKey }), /manifest.*hash/i);
   await writeFile(blockmapFile, originalBlockmap);
   await writeFile(join(input, 'win', winFiles[0]), 'changed after platform verification');
-  await assert.rejects(assembleRelease({ input, output: join(input, 'another'), version, commit, macosMode }), /hash|size/i);
+  await assert.rejects(assembleRelease({ input, output: join(input, 'another'), version, commit, macosMode, macosPublicKey: publicKey }), /hash|size/i);
 });
 
 test('publishing is explicit, requires a matching version tag, and rejects a dirty checkout', () => {
   assert.doesNotThrow(() => assertReleaseRequest({ version, commit, ref: 'refs/heads/main', publish: false, dirty: true }));
   assert.throws(() => assertReleaseRequest({ version, commit, ref: 'refs/heads/main', publish: true, dirty: false }), /tag/i);
   assert.throws(() => assertReleaseRequest({ version, commit, ref: 'refs/tags/v0.1.12', publish: true, dirty: false }), /version|tag/i);
-  assert.throws(() => assertReleaseRequest({ version, commit, ref: 'refs/tags/v0.1.13', publish: true, dirty: true }), /clean|dirty/i);
-  assert.doesNotThrow(() => assertReleaseRequest({ version, commit, ref: 'refs/tags/v0.1.13', publish: true, dirty: false }));
+  assert.throws(() => assertReleaseRequest({ version, commit, ref: 'refs/tags/v2.0.0', publish: true, dirty: true }), /clean|dirty/i);
+  assert.doesNotThrow(() => assertReleaseRequest({ version, commit, ref: 'refs/tags/v2.0.0', publish: true, dirty: false }));
 });
 
 test('draft publication requires nonempty release notes for the exact version', async t => {
@@ -226,11 +219,51 @@ test('draft publication requires nonempty release notes for the exact version', 
   const directory = join(root, 'docs', 'release-notes');
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, 'v0.1.12.md'), '# Quotern v0.1.12\n\nPrevious release.\n');
-  await assert.rejects(requireReleaseNotes({ root, version }), /Missing.*v0\.1\.13\.md/i);
+  await assert.rejects(requireReleaseNotes({ root, version }), /Missing.*v2\.0\.0\.md/i);
   const file = join(directory, `v${version}.md`);
   await writeFile(file, '\n  \n');
   await assert.rejects(requireReleaseNotes({ root, version }), /empty/i);
   await writeFile(file, `# Quotern v${version}\n\n- 修复便携版更新行为。\n`);
   assert.equal(await requireReleaseNotes({ root, version }), file);
   await assert.rejects(requireReleaseNotes({ root, version: '../outside' }), /version/i);
+});
+
+test('signed macOS updater requires both archives, matching signatures, version and feeds', async t => {
+  const dir = await fixture(t, 'mac');
+  const options = { dir, platform: 'mac', version, commit, macosPublicKey: publicKey };
+  await macProof(dir);
+  await assert.rejects(refreshMetadata(options), /Signed macOS update artifacts/);
+  await writeMacUpdater(dir, version);
+  await refreshMetadata(options);
+  await assert.rejects(verifyPlatform({ ...options, macosPublicKey: '' }), /Missing macOS/);
+  await assert.rejects(verifyPlatform({ ...options, macosPublicKey: 'invalid' }), /public key/);
+  const file = join(dir, 'Quotern-' + version + '-mac-arm64.app.tar.gz');
+  await writeFile(file, 'changed');
+  await assert.rejects(verifyPlatform(options), /Invalid Tauri/);
+  await writeMacUpdater(dir, version);
+  await writeFile(join(dir, 'tauri-darwin-x86_64.json'), '{}');
+  await assert.rejects(verifyPlatform(options), /feed/);
+  await refreshMetadata(options);
+  await rm(file + '.sig');
+  await assert.rejects(verifyPlatform(options), /ENOENT|missing/);
+  const other = '2.0.1';
+  await writeMacUpdater(dir, other);
+  for (const name of releaseLayout(other, 'mac').downloads) await writeFile(join(dir, name), 'test');
+  await assert.rejects(refreshMetadata({ ...options, version: other }), /signature or version/);
+});
+
+test('verification never creates or rebinds provenance to another commit', async t => {
+  const dir = await fixture(t, 'win');
+  const options = { dir, platform: 'win', version, commit };
+  await refreshMetadata(options);
+  await assert.rejects(verifyRecordedPlatform(options), /ENOENT|missing/);
+  await verifyPlatform({ ...options, writeManifest: true });
+  const evidence = join(dir, 'win-artifacts.json');
+  const before = await readFile(evidence);
+  await verifyRecordedPlatform(options);
+  await assert.rejects(verifyRecordedPlatform({ ...options, commit: 'b'.repeat(40) }), /commit mismatch/);
+  const map = join(dir, winFiles[0] + '.blockmap');
+  await writeFile(map, gzipSync(gunzipSync(await readFile(map)), { level: 0 }));
+  await assert.rejects(verifyRecordedPlatform(options), /manifest.*hash/i);
+  assert.deepEqual(await readFile(evidence), before);
 });

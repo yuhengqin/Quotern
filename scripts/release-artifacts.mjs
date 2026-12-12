@@ -64,7 +64,7 @@ function isMacUpdaterFile(name) {
   return /-mac\.yml$/.test(name) || /^Quotern-.*-mac-.*(?:\.(zip|dmg)\.blockmap|\.app\.tar\.gz(?:\.sig)?)$/.test(name) || /^tauri-darwin-.*\.json$/.test(name);
 }
 
-async function verifyWindowsSignature(file, version, publicKey, encoded) {
+async function verifyUpdaterSignature(file, version, publicKey, encoded) {
   const [, keyLine] = Buffer.from(publicKey, 'base64').toString('utf8').split(/\r?\n/);
   const [, signatureLine, comment, globalLine] = Buffer.from(encoded, 'base64').toString('utf8').split(/\r?\n/);
   const key = Buffer.from(keyLine ?? '', 'base64');
@@ -92,7 +92,7 @@ async function verifyWindowsSignature(file, version, publicKey, encoded) {
 
 // A stock Tauri updater verifies this signature before exposing downloaded bytes.
 // Only include feeds for builds that carry the matching public key.
-async function nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,windowsPublicKey}, write) {
+async function nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,windowsPublicKey,macosPublicKey}, write) {
   const mac = platform === 'mac';
   if (mac && macosMode === 'adhoc') return [];
   const archs = [['x64','x86_64'],['arm64','aarch64']];
@@ -102,16 +102,19 @@ async function nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,
   });
   const existing = new Set(await readdir(dir));
   if (!records.some(r=>existing.has(r.signature)||existing.has(r.feed)||mac&&existing.has(r.asset))) {
-    if (!mac && requireSignedWindows) throw new Error('Signed Windows update artifacts are required for publication');
+    if (mac) throw new Error('Signed macOS update artifacts are required');
+    if (requireSignedWindows) throw new Error('Signed Windows update artifacts are required for publication');
     return [];
   }
   if (!mac && requireSignedWindows && !windowsPublicKey) throw new Error('Missing Windows updater public key');
+  if (mac && !macosPublicKey) throw new Error('Missing macOS updater public key');
+  const publicKey = mac ? macosPublicKey : windowsPublicKey;
   const result=[];
   for(const {asset,signature,feed} of records){
     await requiredFile(dir,asset);
     const encoded=(await readFile(join(dir,signature),'utf8')).trim();
     if(!/^[a-zA-Z0-9+/]+=*$/.test(encoded) || !Buffer.from(encoded,'base64').toString('utf8').startsWith('untrusted comment:')) throw Error('Invalid Tauri update signature: '+asset);
-    if (!mac && windowsPublicKey) await verifyWindowsSignature(join(dir, asset), version, windowsPublicKey, encoded);
+    if (publicKey) await verifyUpdaterSignature(join(dir, asset), version, publicKey, encoded);
     const expected={version,url:`https://github.com/yuhengqin/Quotern/releases/download/v${version}/${asset}`,signature:encoded};
     if(write) await writeFile(join(dir,feed),JSON.stringify(expected,null,2)+'\n');
     else if(!isDeepStrictEqual(await readJson(join(dir,feed)),expected)) throw Error('Signed updater feed does not match its archive: '+asset);
@@ -120,7 +123,7 @@ async function nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,
   return result;
 }
 
-export async function refreshMetadata({ dir, platform, version, macosMode = 'signed' }) {
+export async function refreshMetadata({ dir, platform, version, macosMode = 'signed', macosPublicKey = process.env.QUOTERN_UPDATER_PUBLIC_KEY?.trim() }) {
   const layout = releaseLayout(version, platform, macosMode);
   if (platform === 'mac' && macosMode === 'adhoc') {
     // Builder may emit automatic-update files even with publishing disabled. Never ship these.
@@ -136,7 +139,7 @@ export async function refreshMetadata({ dir, platform, version, macosMode = 'sig
   }
   const metadata = yaml.dump({ version, files, path: files[0].url, sha512: files[0].sha512, releaseDate: new Date().toISOString() });
   for (const name of layout.metadataFiles) await writeFile(join(dir, name), metadata);
-  await nativeFeeds({dir,platform,version,macosMode}, true);
+  await nativeFeeds({dir,platform,version,macosMode,macosPublicKey}, true);
 }
 
 async function checkMacProof(dir, version, commit, downloads, mode) {
@@ -150,7 +153,7 @@ async function checkMacProof(dir, version, commit, downloads, mode) {
   }
 }
 
-export async function verifyPlatform({ dir, platform, version, commit, macosMode = 'signed', writeManifest = false, requireSignedWindows = false, windowsPublicKey }) {
+export async function verifyPlatform({ dir, platform, version, commit, macosMode = 'signed', writeManifest = false, requireSignedWindows = false, windowsPublicKey, macosPublicKey = process.env.QUOTERN_UPDATER_PUBLIC_KEY?.trim() }) {
   if (!/^[0-9a-f]{40}$/i.test(commit ?? '')) throw new Error('Release commit must be a full Git commit ID');
   const layout = releaseLayout(version, platform, macosMode);
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -194,7 +197,7 @@ export async function verifyPlatform({ dir, platform, version, commit, macosMode
   }
   if (platform === 'mac') await checkMacProof(dir, version, commit, layout.downloads, macosMode);
   const names = [...layout.downloads, ...layout.updates.map(name => `${name}.blockmap`), ...layout.metadataFiles, ...(platform === 'mac' ? ['macos-verification.json'] : [])];
-  const updaterFiles = await nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,windowsPublicKey},false);
+  const updaterFiles = await nativeFeeds({dir,platform,version,macosMode,requireSignedWindows,windowsPublicKey,macosPublicKey},false);
   names.push(...updaterFiles);
   const manifest = { schemaVersion: 1, platform, version, commit, ...(platform === 'mac' ? { macosMode, updatePolicy: macosReleasePolicy(macosMode).updatePolicy } : {}), files: await Promise.all(names.map(name => requiredFile(dir, name))) };
   if (writeManifest) await writeFile(join(dir, `${platform}-artifacts.json`), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -211,16 +214,23 @@ async function findInput(input, filename, folders) {
   return found[0];
 }
 
-export async function assembleRelease({ input, output, version, commit, macosMode = 'signed', requireSignedWindows = false, windowsPublicKey }) {
+export async function verifyRecordedPlatform(options) {
+  const { dir, platform, version, commit, macosMode = 'signed' } = options;
   const policy = macosReleasePolicy(macosMode);
+  const manifest = await readJson(join(dir, platform + '-artifacts.json'));
+  if (manifest.schemaVersion !== 1 || manifest.platform !== platform || manifest.version !== version || manifest.commit !== commit) throw new Error(`${platform} version/commit mismatch`);
+  if (platform === 'mac' && (manifest.macosMode !== macosMode || manifest.updatePolicy !== policy.updatePolicy)) throw new Error('macOS manifest release mode/policy mismatch');
+  const current = await verifyPlatform({ ...options, writeManifest: false });
+  if (!Array.isArray(manifest.files) || JSON.stringify(manifest.files) !== JSON.stringify(current.files)) throw new Error(`${platform} manifest file size/hash mismatch`);
+  return manifest;
+}
+
+export async function assembleRelease({ input, output, version, commit, macosMode = 'signed', requireSignedWindows = false, windowsPublicKey, macosPublicKey = process.env.QUOTERN_UPDATER_PUBLIC_KEY?.trim() }) {
+  macosReleasePolicy(macosMode);
   const verified = [];
   for (const platform of ['win', 'mac']) {
     const manifestPath = await findInput(input, `${platform}-artifacts.json`, [platform, `desktop-${platform}`]);
-    const manifest = await readJson(manifestPath);
-    if (manifest.schemaVersion !== 1 || manifest.platform !== platform || manifest.version !== version || manifest.commit !== commit) throw new Error(`${platform} version/commit mismatch`);
-    if (platform === 'mac' && (manifest.macosMode !== macosMode || manifest.updatePolicy !== policy.updatePolicy)) throw new Error('macOS manifest release mode/policy mismatch');
-    const current = await verifyPlatform({ dir: dirname(manifestPath), platform, version, commit, macosMode, requireSignedWindows, windowsPublicKey });
-    if (!Array.isArray(manifest.files) || JSON.stringify(manifest.files) !== JSON.stringify(current.files)) throw new Error(`${platform} manifest file size/hash mismatch`);
+    const manifest = await verifyRecordedPlatform({ dir: dirname(manifestPath), platform, version, commit, macosMode, requireSignedWindows, windowsPublicKey, macosPublicKey });
     verified.push({ dir: dirname(manifestPath), manifest });
   }
   const sourcePath = await findInput(input, 'source-archive.json', ['source-archive']);
@@ -292,7 +302,7 @@ async function main() {
     await refreshMetadata({ dir: resolve(values.dir ?? join(ROOT, 'apps/desktop/release', version)), platform: values.platform, version, macosMode });
   } else if (positionals[0] === 'verify') {
     const dir = resolve(values.dir ?? join(ROOT, 'apps/desktop/release', version));
-    const result = await verifyPlatform({ dir, platform: values.platform, version, commit, macosMode, writeManifest: true, requireSignedWindows, windowsPublicKey });
+    const result = await verifyRecordedPlatform({ dir, platform: values.platform, version, commit, macosMode, requireSignedWindows, windowsPublicKey });
     console.log(`Verified ${result.files.length} ${values.platform} release files at ${commit}`);
   } else if (positionals[0] === 'assemble') {
     console.log(JSON.stringify(await assembleRelease({ input: resolve(values.input), output: resolve(values.output), version, commit, macosMode, requireSignedWindows, windowsPublicKey }), null, 2));

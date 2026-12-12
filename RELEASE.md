@@ -158,7 +158,7 @@ macOS 使用明确的 `macos_signing` 选项：默认 `adhoc`，手动选择 `si
 
 此模式保留四份 DMG/ZIP 和最终文件哈希，但清理并拒绝 macOS 自动更新清单和 blockmap。发布说明应明确该版本未公证、需要手动更新及首次启动限制；可引用 [Apple 的打开应用说明](https://support.apple.com/en-us/102445)。
 
-本机复核已有完整目录使用 `corepack pnpm verify:desktop:mac --dir <目录>`。汇总 ad-hoc 产物时使用 `corepack pnpm assemble:desktop --macos-mode adhoc --input <输入目录> --output <新输出目录>`；传错模式会失败。
+两端复验和汇总都要读取完整构建时生成的原始清单，逐项核对提交、版本、发布模式和文件哈希。缺失清单或只构建单架构时需重新完整构建，复验不会重写来源。\n\n本机复核已有完整目录使用 `corepack pnpm verify:desktop:mac --dir <目录>`。汇总 ad-hoc 产物时使用 `corepack pnpm assemble:desktop --macos-mode adhoc --input <输入目录> --output <新输出目录>`；传错模式会失败。
 
 ### macOS 正式签名和公证
 
@@ -178,7 +178,7 @@ workflow 将证书导入临时 keychain，将公证凭据存入该 keychain 的 
 
 `release:desktop:mac:signed` 一次打包 ARM64 和 x64，保持独立 `.dmg` / `.zip`。应用要求 Developer ID 签名、hardened runtime 和公证；DMG 也单独签名、公证与装订。验收覆盖原应用、ZIP 解压后的应用和只读挂载 DMG 内的应用，执行 `codesign`、`spctl`、`stapler`，检查 bundle 版本、Tauri 程序、内置 Node 与原生解码库的架构，并校验包内 `release-mode.json` 与自动更新策略。失败即停止。Apple 返回已知 submission ID 后，临时等待错误只对该 ID 重试，拒绝结果不重试。
 
-DMG 装订会修改文件；脚本在全部验收后重建四份 blockmap 和 `latest-mac.yml`，预发布同时生成内容一致的 `beta-mac.yml` 与 `latest-mac.yml`，供旧客户端使用。Windows 预发布同样保留 `beta.yml` / `latest.yml`。Tauri 更新另使用签名归档与各架构 JSON。随后校验最终大小、SHA-512，生成绑定文件哈希和 `mode=signed` 的 `macos-verification.json` 与 `mac-artifacts.json`。禁止验收后重新签名、装订或改包而沿用旧清单。已有完整打包目录可用 `corepack pnpm verify:desktop:mac:signed --dir <目录>` 重新执行 Apple 验收；此命令仍需要 macOS 和凭据。汇总 signed 产物时显式传 `--macos-mode signed`。
+DMG 装订会修改文件；脚本在全部验收后重建四份 blockmap 和 `latest-mac.yml`，预发布同时生成内容一致的 `beta-mac.yml` 与 `latest-mac.yml`，供旧客户端使用。Windows 预发布同样保留 `beta.yml` / `latest.yml`。Tauri 更新另使用签名归档与各架构 JSON。随后校验最终大小、SHA-512，生成绑定文件哈希和 `mode=signed` 的 `macos-verification.json` 与 `mac-artifacts.json`。禁止验收后重新签名、装订或改包而沿用旧清单。已有完整打包目录可用 `corepack pnpm verify:desktop:mac:signed --dir <目录>` 重新执行 Apple 验收；复验需要 macOS、APPLE_TEAM_ID 和 QUOTERN_UPDATER_PUBLIC_KEY，只验证已有公证票据。签名模式要求两个架构各自提供 Tauri 更新归档、签名及 JSON，同时验证归档字节、签名版本和渠道地址。汇总 signed 产物时显式传 `--macos-mode signed`。
 
 ### Windows 与源码归档
 

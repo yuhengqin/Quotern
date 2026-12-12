@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { appleCredentials, assertAppIdentity, assertAdhocIdentity, assertArchitecture, notarizeDmg, signNativeDecoder, verifyNativeArchitecture, verifyMacosArtifacts } from './release-macos.mjs';
+import { publicKey, writeMacUpdater } from './release-test-vector.mjs';
 
 const team = 'ABCDE12345';
 test('ad-hoc acceptance rejects unsigned or certificate-signed code', () => {
@@ -14,7 +15,7 @@ test('ad-hoc acceptance rejects unsigned or certificate-signed code', () => {
 for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DMG mode and only notarizes signed packages`, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'quotern adhoc verification '));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const version = '0.1.13';
+  const version = '2.0.0';
   const commit = 'a'.repeat(40);
   for (const arch of ['x64', 'arm64']) {
     const app = join(directory, arch === 'x64' ? 'mac/Quotern.app' : 'mac-arm64/Quotern.app');
@@ -32,6 +33,7 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
     for (const entry of ['quotern-desktop-runtime.cjs', 'sync-worker.cjs', 'session-analysis-worker.cjs']) await writeFile(join(node, entry), 'fixture');
     for (const extension of ['zip', 'dmg']) await writeFile(join(directory, `Quotern-${version}-mac-${arch}.${extension}`), `fixture ${arch} ${extension}`);
   }
+  if (mode === 'signed') await writeMacUpdater(directory, version);
   const calls = [];
   let runtimeError;
   let replaceNativeZip = false;
@@ -63,7 +65,7 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
     return { stdout: '', stderr: '' };
   };
   const credentials = mode === 'signed' ? { teamId: team, args: ['--keychain-profile', 'fixture'] } : undefined;
-  await verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials });
+  await verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey });
   if (mode === 'adhoc') assert(!calls.some(call => ['xcrun', 'spctl', 'security'].includes(call[0])));
   else assert.equal(calls.filter(call => call.includes('submit')).length, 2);
   assert.equal(calls.filter(call => call.includes('attach')).length, 2);
@@ -75,24 +77,30 @@ for (const mode of ['adhoc', 'signed']) test(`${mode} verification checks ZIP/DM
   assert.equal(proof.updatePolicy, mode === 'signed' ? 'automatic' : 'manual');
   assert.equal(proof.checks.includes('stapler'), mode === 'signed');
   const manifest = JSON.parse(await readFile(join(directory, 'mac-artifacts.json'), 'utf8'));
-  assert.equal(manifest.files.length, mode === 'signed' ? 10 : 5);
+  assert.equal(manifest.files.length, mode === 'signed' ? 16 : 5);
+  const before = await readFile(join(directory, 'mac-artifacts.json'));
+  const review = { dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey, reverify: true };
+  await assert.rejects(verifyMacosArtifacts({ ...review, commit: 'b'.repeat(40) }), /commit mismatch/);
+  await verifyMacosArtifacts(review);
+  assert.deepEqual(await readFile(join(directory, 'mac-artifacts.json')), before);
+  assert.equal(calls.filter(call => call.includes('submit')).length, mode === 'signed' ? 2 : 0);
   const staleZip = join(directory, 'Quotern-0.0.0-mac-arm64.zip');
   await writeFile(staleZip, 'previous release');
-  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /unexpected release artifact/i);
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey }), /unexpected release artifact/i);
   await assert.rejects(readFile(join(directory, 'macos-verification.json')), { code: 'ENOENT' });
   await rm(staleZip);
   replaceNativeZip = true;
-  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /native session proof/i);
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey }), /native session proof/i);
   await assert.rejects(readFile(join(directory, 'macos-verification.json')), { code: 'ENOENT' });
   replaceNativeZip = false;
   runtimeError = new Error('Packaged session failed to quit');
-  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /failed to quit/);
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey }), /failed to quit/);
   for (const name of ['macos-verification.json', 'mac-artifacts.json']) {
     await assert.rejects(readFile(join(directory, name)), { code: 'ENOENT' });
   }
   // A valid signature must not make a mismatched app package mode acceptable.
   await writeFile(join(directory, 'mac/Quotern.app/Contents/Resources/node/release-mode.json'), JSON.stringify({ version, mode: mode === 'signed' ? 'adhoc' : 'signed' }));
-  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials }), /mode|marker/i);
+  await assert.rejects(verifyMacosArtifacts({ dir: directory, mode, version, commit, command, credentials, macosPublicKey: publicKey }), /mode|marker/i);
 });
 test('release signing requires an expected team and one complete notarization identity', () => {
   assert.throws(() => appleCredentials({}), /TEAM/);

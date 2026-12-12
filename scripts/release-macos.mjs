@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
-import { hashFile, refreshMetadata, releaseLayout, verifyPlatform } from './release-artifacts.mjs';
+import { hashFile, refreshMetadata, releaseLayout, verifyPlatform, verifyRecordedPlatform } from './release-artifacts.mjs';
 import { assertMacosProof, macosTauriArgs, macosBuildEnvironment, macosReleasePolicy } from './macos-release-policy.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,10 +167,10 @@ export async function releaseMacos({ dir, skipBuild = false, mode = 'adhoc', arc
   if (arch && (!['arm64', 'x64'].includes(arch) || !buildOnly)) throw new Error('Single-architecture builds require --build-only and --arch arm64|x64');
   if (skipBuild && buildOnly) throw new Error('--skip-build and --build-only cannot be combined');
   if (process.platform !== 'darwin') throw new Error('macOS release acceptance must run on macOS with Apple command-line tools');
-  const credentials = mode === 'signed' ? appleCredentials(process.env) : undefined;
-  if (mode === 'signed' && (process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false' || process.env.CSC_NAME === '-')) throw new Error('Release signing identity may not be disabled or ad hoc');
+  const credentials = mode === 'signed' ? (skipBuild ? { teamId: process.env.APPLE_TEAM_ID } : appleCredentials(process.env)) : undefined;
+  if (!skipBuild && mode === 'signed' && (process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false' || process.env.CSC_NAME === '-')) throw new Error('Release signing identity may not be disabled or ad hoc');
   let identity;
-  if (mode === 'signed') {
+  if (!skipBuild && mode === 'signed') {
     const identities = (await run('security', ['find-identity', '-v', '-p', 'codesigning', ...(process.env.CSC_KEYCHAIN ? [process.env.CSC_KEYCHAIN] : [])])).stdout;
     const matching = identities.split('\n').map(line => line.match(/"(Developer ID Application: [^"]+)"/)?.[1]).filter(name => name?.endsWith(`(${credentials.teamId})`) && (!process.env.CSC_NAME || name === process.env.CSC_NAME));
     if (matching.length !== 1) throw new Error('Expected exactly one valid Developer ID Application certificate for APPLE_TEAM_ID and CSC_NAME');
@@ -179,6 +179,7 @@ export async function releaseMacos({ dir, skipBuild = false, mode = 'adhoc', arc
   const version = JSON.parse(await readFile(join(DESKTOP, 'package.json'), 'utf8')).version;
   const commit = buildOnly ? undefined : (await run('git', ['rev-parse', 'HEAD'], { cwd: ROOT })).stdout.trim();
   dir = resolve(dir ?? join(DESKTOP, 'release', version, `mac-${mode}${arch ? `-${arch}` : ''}`));
+  if (skipBuild) return verifyMacosArtifacts({ dir, version, commit, mode, credentials, reverify: true });
   await mkdir(dir, { recursive: true });
   // A failed rerun must not leave an earlier success report behind.
   await rm(join(dir, 'macos-verification.json'), { force: true });
@@ -234,11 +235,15 @@ async function withAdhocKeychain(build) {
   }
 }
 
-export async function verifyMacosArtifacts({ dir, version, commit, mode, credentials, command = run }) {
+export async function verifyMacosArtifacts({ dir, version, commit, mode, credentials, command = run, reverify = false, macosPublicKey = process.env.QUOTERN_UPDATER_PUBLIC_KEY?.trim() }) {
   const policy = macosReleasePolicy(mode);
   if (mode === 'signed' && !credentials?.teamId) throw new Error('Signed verification requires Apple signing credentials');
-  await rm(join(dir, 'macos-verification.json'), { force: true });
-  await rm(join(dir, 'mac-artifacts.json'), { force: true });
+  const options = { dir, platform: 'mac', version, commit, macosMode: mode, macosPublicKey };
+  if (reverify) await verifyRecordedPlatform(options);
+  else {
+    await rm(join(dir, 'macos-verification.json'), { force: true });
+    await rm(join(dir, 'mac-artifacts.json'), { force: true });
+  }
   for (const architecture of ['x64', 'arm64']) {
     await verifyApp(join(dir, architecture === 'x64' ? 'mac/Quotern.app' : 'mac-arm64/Quotern.app'), architecture, version, mode, credentials, command);
   }
@@ -264,7 +269,8 @@ export async function verifyMacosArtifacts({ dir, version, commit, mode, credent
       if (mode === 'signed') {
         await command('codesign', ['--verify', '--strict', '--verbose=2', dmg]);
         assertAppIdentity((await command('codesign', ['--display', '--verbose=4', dmg])).stderr, credentials.teamId, false);
-        submissions[architecture] = await notarizeDmg({ file: dmg, credentials, run: command });
+        if (reverify) await command('xcrun', ['stapler', 'validate', dmg]);
+        else submissions[architecture] = await notarizeDmg({ file: dmg, credentials, run: command });
         await command('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmg]);
       }
       await command('hdiutil', ['verify', dmg]);
@@ -282,14 +288,15 @@ export async function verifyMacosArtifacts({ dir, version, commit, mode, credent
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+  if (reverify) return verifyRecordedPlatform(options);
   const files = await Promise.all(releaseLayout(version, 'mac', mode).downloads.map(async name => ({ name, sha512: await hashFile(join(dir, name)) })));
   const proof = { schemaVersion: 3, platform: 'darwin', passed: true, version, commit, mode, updatePolicy: policy.updatePolicy, notarized: policy.notarized, teamId: credentials?.teamId ?? null, checks: policy.checks, submissions, files, nativeSession };
   assertMacosProof(proof, { mode, version, commit });
   // Stapling changes DMG bytes. Generate metadata and blockmaps only after final acceptance.
-  await refreshMetadata({ dir, platform: 'mac', version, macosMode: mode });
+  await refreshMetadata(options);
   try {
     await writeFile(join(dir, 'macos-verification.json'), `${JSON.stringify(proof, null, 2)}\n`);
-    await verifyPlatform({ dir, platform: 'mac', version, commit, macosMode: mode, writeManifest: true });
+    await verifyPlatform({ ...options, writeManifest: true });
   } catch (error) {
     await rm(join(dir, 'macos-verification.json'), { force: true });
     await rm(join(dir, 'mac-artifacts.json'), { force: true });

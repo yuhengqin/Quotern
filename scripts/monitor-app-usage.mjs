@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * 持续监控 Quotern 桌面应用（Electron 全部进程）的 CPU / 内存占用，
+ * 持续监控 Quotern 桌面宿主、Node sidecar 和子进程的 CPU / 内存占用，
  * 并提供一个实时 HTML 页面查看变化曲线。
  *
  * 用法:
- *   node scripts/monitor-app-usage.mjs                # 默认监控 dev Electron + 打包版 Quotern
+ *   node scripts/monitor-app-usage.mjs                # 默认监控本工作区开发版和打包版 Quotern
  *   node scripts/monitor-app-usage.mjs --port 4650
  *   node scripts/monitor-app-usage.mjs --interval 300   # 默认已是 300ms
  *   node scripts/monitor-app-usage.mjs --pattern "Quotern"   # 自定义进程匹配正则
@@ -35,18 +35,25 @@ const MAX_POINTS = Number(argValue('max-points', '14400')); // 默认保留 4 �
 const LOG_FILE = argValue('log', '');
 const workspacePattern = fileURLToPath(new URL('../', import.meta.url))
   .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const DEFAULT_PATTERN =
-  `Quotern\\.app|tud-sync-worker|${workspacePattern}.*electron/dist/Electron\\.app`;
+const DEFAULT_PATTERN = [
+  'Quotern\\.app/Contents/',
+  '^tud-(sync-worker|session-analysis)\\s*$',
+  `${workspacePattern}apps/desktop/(src-tauri/target/\\S+/Quotern|out/sidecar/\\S+\\.cjs)(\\s|$)`,
+  `${workspacePattern}.*electron/dist/Electron\\.app`,
+].join('|');
 const PATTERN = new RegExp(argValue('pattern', DEFAULT_PATTERN));
-const DATA_DIR = process.env.TUD_DATA_DIR || join(homedir(), '.quotern');
+const DATA_DIR = process.env.QUOTERN_DATA_DIR || process.env.TUD_DATA_DIR || join(homedir(), '.quotern');
 const SYNC_DONE_PATH = join(DATA_DIR, 'sync.done');
 const SYNC_LOG_PATH = join(DATA_DIR, 'logs', 'sync.log');
 
 // ---------- process classification ----------
 function classify(command) {
   if (command.includes('chrome_crashpad_handler')) return 'crashpad';
+  // macOS 保留原始命令行，三个 Node 进程共用同一可执行文件。
+  if (/\/quotern-desktop-runtime\.cjs(?:\s|$)/.test(command)) return 'sidecar';
+  if (/^tud-session-analysis\s*$|\/session-analysis-worker\.cjs(?:\s|$)/.test(command)) return 'analysis';
   if (
-    command.includes('tud-sync-worker') ||
+    /^tud-sync-worker\s*$|\/sync-worker\.cjs(?:\s|$)/.test(command) ||
     command.includes('Quotern Sync') ||
     command.includes('node.mojom.NodeService')
   ) {
@@ -64,7 +71,7 @@ function runPs() {
   return new Promise((resolve, reject) => {
     execFile(
       'ps',
-      ['-axo', 'pid=,pcpu=,rss=,command='],
+      ['-axww', '-o', 'pid=,pcpu=,rss=,command='],
       { maxBuffer: 16 * 1024 * 1024 },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     );
@@ -314,7 +321,7 @@ const PAGE_HTML = /* html */ `<!doctype html>
   .tag.renderer { background: #18a05830; color: #4fd48b; }
   .tag.gpu { background: #b3831230; color: #e8b64c; }
   .tag.sync { background: #e85c7b30; color: #ff8aa5; }
-  .tag.utility, .tag.plugin, .tag.other { background: #6b729030; color: #9aa2b8; }
+  .tag.sidecar, .tag.analysis, .tag.utility, .tag.plugin, .tag.other { background: #6b729030; color: #9aa2b8; }
   .cmd { font-size: 10px; color: #6b7290; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: #7c8494; padding: 30px; text-align: center; }
 </style>
@@ -482,7 +489,7 @@ function drawChart(canvas, rows, seriesDefs, unit) {
   }
 }
 
-const TYPE_NAMES = { main: '主进程', renderer: '渲染', gpu: 'GPU', sync: 'sync worker', utility: 'Helper', plugin: '插件', other: '其他' };
+const TYPE_NAMES = { main: '主进程', sidecar: 'Node sidecar', analysis: '会话分析', renderer: '渲染', gpu: 'GPU', sync: 'sync worker', utility: 'Helper', plugin: '插件', other: '其他' };
 
 function draw() {
   const rows = windowed();

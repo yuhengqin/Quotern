@@ -5,7 +5,7 @@
 import { Worker } from 'node:worker_threads';
 
 import {
-  appendJsonLog,
+  appendProcessLog,
   createSyncRunner,
   loadConfig,
   resetCursorsCache,
@@ -14,11 +14,9 @@ import {
   type TudConfig,
 } from 'quotern-core';
 import type { SyncWorkerRequest, SyncWorkerResponse } from './sync-worker-protocol';
-import { restoreNativeTrapHandler } from './native-crash-signals';
+import { initializeWorkerProcess } from './worker-process';
 
-restoreNativeTrapHandler();
-
-process.title = 'tud-sync-worker';
+initializeWorkerProcess('sync-worker');
 
 /**
  * 硬看门狗：主线程事件循环连续 5 分钟无法运行定时器时 SIGKILL 本进程。
@@ -117,11 +115,9 @@ async function handle(msg: SyncWorkerRequest): Promise<void> {
       loadConfig,
     });
     runSyncFn = runSync;
-    await appendJsonLog(syncLogPath(dataDir), {
+    await appendProcessLog(syncLogPath(dataDir), {
       event: 'cpu_phase',
       phase: 'worker_ready',
-      pid: process.pid,
-      role: 'sync-worker',
       wallMs: 0,
       cpuMs: 0,
     });

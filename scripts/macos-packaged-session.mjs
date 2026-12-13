@@ -76,6 +76,13 @@ async function main() {
     const processes = ps.stdout.trim().split('\n').map(line => line.trim().split(/\s+/).map(Number))
       .filter(([, , group]) => group === child.pid);
     assert.ok(processes.some(([id, parent]) => id === owner.pid && parent === child.pid), 'Owner must be the packaged app’s sidecar');
+    const workers = processes.filter(([, parent]) => parent === owner.pid).map(([id]) => id);
+    assert.ok(workers.length >= 2, 'Expected both workers under the sidecar');
+    const { stdout: commands } = await exec('/bin/ps', ['-ww', '-p', workers.join(','), '-o', 'command=']);
+    for (const entry of ['sync-worker.cjs', 'session-analysis-worker.cjs']) {
+      assert.ok(commands.split('\n').some(line => line.trim().endsWith(join(app, 'Contents/Resources/node', entry))),
+        'Missing packaged worker command: ' + entry);
+    }
     await ui('quit', pid, app);
     assert.ok(await group.waitForExit(30_000), 'Quotern processes remained after normal Quit');
     assert.equal(child.exitCode, 0, 'Quotern did not exit normally');

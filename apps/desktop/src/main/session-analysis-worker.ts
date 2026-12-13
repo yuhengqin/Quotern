@@ -1,10 +1,9 @@
 import { SessionAnalysisService } from './session-analysis-service';
 import type { AnalysisRequest, AnalysisResponse } from './session-analysis-protocol';
-import { restoreNativeTrapHandler } from './native-crash-signals';
+import { initializeWorkerProcess } from './worker-process';
 import { measureCpuPhase, syncLogPath } from 'quotern-core';
 
-restoreNativeTrapHandler();
-process.title = 'tud-session-analysis';
+initializeWorkerProcess('session-analysis');
 if (!process.send) throw new Error('session analysis requires process IPC');
 const post = (message: AnalysisResponse) => process.send!(message);
 const service = new SessionAnalysisService();
@@ -16,7 +15,7 @@ process.on('message', (message) => {
   if (data?.type !== 'request') return;
   queue = queue.then(async () => {
     try {
-      const details = { role: 'session-analysis', route: new URL(data.url).pathname, status: 0 };
+      const details = { route: new URL(data.url).pathname, status: 0 };
       const result = await measureCpuPhase(syncLogPath(data.snapshot.dataDir), 'session_query', details, async () => {
         const response = await service.request(data); details.status = response.status; return response;
       });

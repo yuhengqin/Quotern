@@ -23,7 +23,8 @@ test('measureCpuPhase writes cpu_phase with wall and cpu ms', async () => {
     assert.equal(entry.source, 'test');
     assert.ok(entry.wallMs >= 2);
     assert.equal(typeof entry.cpuMs, 'number');
-    assert.equal(typeof entry.pid, 'number');
+    assert.equal(entry.pid, process.pid);
+    assert.equal(entry.role, 'main');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

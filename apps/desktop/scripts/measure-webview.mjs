@@ -310,6 +310,18 @@ try {
   assert.ok(result.syncRestartMs > 0 && result.runtimeRestartMs > 0);
   assert.ok(replacementOwner && replacementOwner !== owner.pid);
   assert.ok(new Set(workers('sync')).size >= 3 && new Set(workers('session analysis')).size >= 3);
+  const log = (await readFile(join(data, 'logs/sync.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  // The host records each fork's PID independently of the worker's log role.
+  for (const pid of workers('sync')) {
+    const events = log.filter(row => row.pid === pid);
+    assert.ok(events.some(row => row.event === 'signal_sync_start'));
+    assert.ok(events.some(row => row.event === 'signal_sync_done'));
+    assert.ok(events.every(row => row.role === 'sync-worker'), 'Wrong sync log role for PID ' + pid);
+  }
+  for (const pid of workers('session analysis')) {
+    assert.ok(log.some(row => row.pid === pid && row.phase === 'session_query' && row.role === 'session-analysis' && row.status === 200),
+      'Missing session query for PID ' + pid);
+  }
   assert.ok(result.frames > 0 && result.pollMs > 0 && result.frameP95Ms > 0);
   await assert.rejects(access(ownerFile), { code: 'ENOENT' });
   await assert.rejects(access(join(data, 'tud.heartbeat')), { code: 'ENOENT' });

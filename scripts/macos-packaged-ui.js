@@ -87,5 +87,17 @@ function run([action, pid, path, title, model, expected]) {
     const value = find(list, node => node.text.includes(expected));
     return value ? Number(value.text.find(text => text === expected)) : null;
   }, 'session detail total and model');
+  // Check after collection and the session query have started both workers.
+  const running = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(app.bundleIdentifier);
+  const foreground = [];
+  for (let i = 0; i < running.count; i++) {
+    const process = running.objectAtIndex(i);
+    if (Number(process.activationPolicy) === Number($.NSApplicationActivationPolicyRegular)) {
+      foreground.push(Number(process.processIdentifier));
+    }
+  }
+  if (foreground.length !== 1 || foreground[0] !== Number(pid)) {
+    throw Error('Expected only the Quotern host in the Dock, found foreground PIDs: ' + foreground.join(', '));
+  }
   return JSON.stringify({ homeTokens, reopenedTokens, detailTokens });
 }

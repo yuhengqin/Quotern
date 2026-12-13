@@ -290,6 +290,7 @@ test('argsMatchRuntimeKind does not treat IDE hosts in this repo as desktop or c
 test('argsMatchRuntimeKind recognizes only the embedded desktop Node entry', () => {
   for (const command of [
     '/opt/quotern-node /repo/apps/desktop/out/sidecar/quotern-desktop-runtime.cjs --port 123',
+    '/Applications/Quotern.app/Contents/MacOS/quotern-node /Applications/Quotern.app/Contents/Resources/node/quotern-desktop-runtime.cjs',
     '"/Applications/Quotern App.app/Contents/Resources/node/quotern-node" "/Applications/Quotern App.app/Contents/Resources/node/quotern-desktop-runtime.cjs"',
     '/Applications/Quotern App.app/Contents/Resources/node/quotern-node /Applications/Quotern App.app/Contents/Resources/node/quotern-desktop-runtime.cjs',
     String.raw`"C:\Program Files\Quotern\node\quotern-node.exe" "C:\Program Files\Quotern\node\quotern-desktop-runtime.cjs"`,
@@ -300,6 +301,8 @@ test('argsMatchRuntimeKind recognizes only the embedded desktop Node entry', () 
     assert.equal(argsMatchRuntimeKind(command, 'cli'), false, command);
   }
   for (const command of [
+    '/Applications/Quotern.app/Contents/MacOS/quotern-node /Applications/Quotern.app/Contents/Resources/node/sync-worker.cjs',
+    '/Applications/Quotern.app/Contents/MacOS/quotern-node /Applications/Quotern.app/Contents/Resources/node/session-analysis-worker.cjs',
     '/usr/bin/node /repo/apps/desktop/out/sidecar/quotern-desktop-runtime.cjs',
     '/opt/quotern-node -e /repo/apps/desktop/out/sidecar/quotern-desktop-runtime.cjs',
     '/opt/quotern-node --require /repo/node/quotern-desktop-runtime.cjs',

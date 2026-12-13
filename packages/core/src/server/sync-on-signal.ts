@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { withDataTransaction } from '../data-transaction.js';
 import { clearCursors } from '../queue/index.js';
 
-import { appendJsonLog, measureCpuPhase } from '../debug-log.js';
+import { appendProcessLog, measureCpuPhase } from '../debug-log.js';
 import { notifySignalPath, syncLogPath } from '../paths.js';
 import { writeSyncDone } from '../signals.js';
 import {
@@ -117,12 +117,10 @@ export function createSyncRunner(deps: {
       const logPath = syncLogPath(deps.dataDir);
       const started = Date.now();
       const staggered = shouldStagger(reason, source);
-      await appendJsonLog(logPath, {
+      await appendProcessLog(logPath, {
         event: 'signal_sync_start',
         reason,
         staggered,
-        pid: process.pid,
-        role: process.title === 'tud-sync-worker' ? 'sync-worker' : 'main',
         ...(source ? { source } : {}),
       });
       try {
@@ -139,7 +137,7 @@ export function createSyncRunner(deps: {
           let wroteAny = false;
           results = await syncAllStaggered(deps.dataDir, cfg, {
             onSourceDone: async (result) => {
-              await appendJsonLog(logPath, {
+              await appendProcessLog(logPath, {
                 event: 'signal_sync_source',
                 reason,
                 source: result.source,
@@ -178,12 +176,10 @@ export function createSyncRunner(deps: {
         await writeSyncDone(deps.dataDir);
         const { config: nextCfg } = await deps.loadConfig(deps.dataDir);
         deps.setConfig?.(nextCfg);
-        await appendJsonLog(logPath, {
+        await appendProcessLog(logPath, {
           event: 'signal_sync_done',
           reason,
           staggered,
-          pid: process.pid,
-          role: process.title === 'tud-sync-worker' ? 'sync-worker' : 'main',
           ...(source ? { source } : {}),
           durationMs: Date.now() - started,
           sources: results.length,
@@ -199,10 +195,10 @@ export function createSyncRunner(deps: {
             await deps.recover();
             needsRecovery = false;
           } catch (recoveryError) {
-            await appendJsonLog(logPath, { event: 'sync_recovery_error', error: String(recoveryError) });
+            await appendProcessLog(logPath, { event: 'sync_recovery_error', error: String(recoveryError) });
           }
         }
-        await appendJsonLog(logPath, {
+        await appendProcessLog(logPath, {
           event: 'signal_sync_error',
           reason,
           ...(source ? { source } : {}),

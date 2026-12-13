@@ -52,6 +52,8 @@ Claude / Codex Hook 写入 `notify.signal`，常驻进程监听后调度同步�
 
 Tauri 原生宿主管理窗口；Node sidecar 维护 BucketStore 和内存 local-api，并由捆绑 Node fork 同步 worker。worker 启动失败时的 sidecar 同步回退不具备进程隔离带来的响应性优势。
 
+macOS 上三个 Node 进程共用 `quotern-node`。两个 worker 保留原始命令行，避免写入 `process.title` 时由 libuv 向 LaunchServices 注册额外的 Dock 图标。用 `ps -axww -o pid,ppid,command` 核对父子关系和脚本入口。只有 `quotern-desktop-runtime.cjs` 是 sidecar，下面的 `sync-worker.cjs` 和 `session-analysis-worker.cjs` 分别负责采集与分析。其他平台保留原进程标题。每次启动和重建时，worker 都在入口设置自己的日志角色，CLI 和进程内采集沿用 `main`。
+
 [sync-worker.ts](../apps/desktop/src/main/sync-worker.ts) 在独立 worker thread 中维护看门狗。同步进程每 30 秒喂活，连续 5 分钟无法调度时终止该进程，由宿主恢复。把超时器放在已经卡死的事件循环内不能解决这个问题。
 
 [sync-worker-host.ts](../apps/desktop/src/main/sync-worker-host.ts) 在完成一个同步结果或返回同步错误后清零崩溃次数，不在收到 `ready` 时清零。IPC 断连时立即停止接收该进程的新结果，确认退出后再启动新的写入进程。退出事件触发的连续自动重启最多 5 次；后续同步请求仍可能重新启动 worker，因此这不是永久停机开关。

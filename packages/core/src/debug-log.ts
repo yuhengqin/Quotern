@@ -29,8 +29,16 @@ export async function appendJsonLog(
   }
 }
 
-function cpuRole(): 'sync-worker' | 'main' {
-  return process.title === 'tud-sync-worker' ? 'sync-worker' : 'main';
+export type WorkerLogRole = 'sync-worker' | 'session-analysis';
+let logRole: 'main' | WorkerLogRole = 'main';
+
+/** Set once by each forked entry point. CLI and in-process sync remain main. */
+export function setWorkerLogRole(role: WorkerLogRole): void {
+  logRole = role;
+}
+
+export function appendProcessLog(logPath: string, entry: Record<string, unknown>): Promise<void> {
+  return appendJsonLog(logPath, { pid: process.pid, role: logRole, ...entry });
 }
 
 /**
@@ -55,11 +63,9 @@ export async function measureCpuPhase<T>(
     const cpuSystemMs = Math.round(cpu.system / 1000);
     const cpuMs = cpuUserMs + cpuSystemMs;
     if (wallMs >= 2 || cpuMs >= 2) {
-      await appendJsonLog(logPath, {
+      await appendProcessLog(logPath, {
         event: 'cpu_phase',
         phase,
-        pid: process.pid,
-        role: cpuRole(),
         wallMs,
         cpuMs,
         cpuUserMs,

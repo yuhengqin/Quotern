@@ -23,7 +23,7 @@ export function appSupportDir(home: string, ...segments: string[]): string {
  * Point every home-derived lookup in `src/paths.ts` at `home`, and return a
  * function that restores the previous environment.
  *
- * `HOME` / `USERPROFILE` cover `os.homedir()`. The XDG and `APPDATA` bases
+ * `HOME` / `USERPROFILE` cover `os.homedir()`. The XDG and Windows AppData bases
  * matter too: `appSupportBase()`, `claudeDesktopAppSupportRoots()` and the
  * `~/.local/share` lookups read them *before* falling back to the home
  * directory, so without pinning them a fixture still resolves to the real user
@@ -34,8 +34,10 @@ export function pinHomeEnv(home: string): () => void {
     HOME: home,
     USERPROFILE: home,
     APPDATA: join(home, 'AppData', 'Roaming'),
+    LOCALAPPDATA: join(home, 'AppData', 'Local'),
     XDG_CONFIG_HOME: join(home, '.config'),
     XDG_DATA_HOME: join(home, '.local', 'share'),
+    XDG_STATE_HOME: join(home, '.local', 'state'),
   };
   const previous = new Map<string, string | undefined>();
   for (const [name, value] of Object.entries(pinned)) {
@@ -65,6 +67,8 @@ const AGENT_PATH_OVERRIDE_ENV = [
   'AI_USAGE_KILOCODE_ROOTS',
   'AI_USAGE_OMP_AGENT_DIR',
   'AI_USAGE_VSCODE_ROOTS',
+  'AI_USAGE_WARP_DB',
+  'AI_USAGE_ZED_DB',
   'AMP_DATA_DIR',
   'AUTOCLAW_STATE_DIR',
   'CLINE_DATA_DIR',
@@ -73,6 +77,10 @@ const AGENT_PATH_OVERRIDE_ENV = [
   'CLAUDE_CONFIG_DIR',
   'CODEARTS_AGENT_DB',
   'CODEARTS_DATA_HOME',
+  'CODEBUDDY_APP_SESSIONS_DB',
+  'CODEBUDDY_EXTENSION_ROOTS',
+  'CODEBUDDY_GENIE_HISTORY_ROOTS',
+  'CODEBUDDY_HOME',
   'CODEX_HOME',
   'CODE_HOME',
   'COPILOT_HOME',

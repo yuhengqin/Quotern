@@ -55,6 +55,11 @@ async function main() {
   ipcMain.handle('quota:navigation:get', () => null);
   ipcMain.handle('quota:navigation:ack', () => {});
   ipcMain.handle('quota:dialog-state', () => {});
+  let settingsRequest: { requestId: number; detail: { tab: 'notifications' } } | null = null;
+  ipcMain.handle('settings:navigation-get', () => settingsRequest);
+  ipcMain.handle('settings:navigation-ack', (_event, requestId) => {
+    if (settingsRequest?.requestId === requestId) settingsRequest = null;
+  });
   const routes: string[] = [];
   ipcMain.handle('tud:api-request', async (_event, route: string, init?: { method?: string; body?: string }) => {
     routes.push(route);
@@ -169,13 +174,13 @@ async function main() {
       await writeFile(path.join(root, 'result.json'), JSON.stringify({ ok: true, checks, visibleWindows: 0, nativeDelivery: false }, null, 2));
       console.log(JSON.stringify({ ok: true, checks, visibleWindows: 0, nativeDelivery: false })); return;
     }
+    settingsRequest = { requestId: 1, detail: { tab: 'notifications' } };
     createWindow();
+    mainWindow!.webContents.send('app:open-settings');
     const client = await connect();
     await until(() => client.evaluate('Boolean(window.tud?.notifications)'), 'real notification preload');
-    await until(async () => {
-      mainWindow!.webContents.send('app:open-settings', { tab: 'notifications' });
-      return client.evaluate('document.querySelectorAll("[data-notification-settings] button[aria-haspopup=listbox]").length===3');
-    }, 'notification settings after the app shell subscribes');
+    await until(() => client.evaluate('document.querySelectorAll("[data-notification-settings] button[aria-haspopup=listbox]").length===3'), 'notification settings after the app shell subscribes');
+    await until(() => settingsRequest === null, 'settings navigation acknowledged');
     await until(() => client.evaluate('window.tud.getAppearance().then(value => value?.style === "default" && value?.palette === "theme")'), 'appearance bridge initializes alongside notifications');
     checks.push('appearance-bridge-initializes-alongside-notifications');
     const settingsText = await client.evaluate('document.querySelector("[data-notification-settings]").innerText') as string;

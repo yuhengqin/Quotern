@@ -28,8 +28,23 @@ async function readJson(path) {
 }
 async function saveJson(path, record) {
   const tmp = `${path}.${randomUUID()}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(record, null, 2)}\n`);
-  await rename(tmp, path);
+  const delays = [5, 10, 20, 40, 80, 120, 160, 200, 250, 300, 400, 500, 600, 800, 1000, 1200];
+  try {
+    await writeFile(tmp, `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(tmp, path);
+        return;
+      } catch (error) {
+        // A concurrent reader or scanner can temporarily prevent Windows from
+        // replacing an existing file. Keep the atomic replacement intact.
+        if (process.platform !== 'win32' || attempt >= delays.length || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+    }
+  } finally {
+    await rm(tmp, { force: true });
+  }
 }
 export function pidAlive(pid) {
   try { process.kill(pid, 0); return true; }

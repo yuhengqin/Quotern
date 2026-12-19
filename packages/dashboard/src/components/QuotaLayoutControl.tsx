@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Card, Checkbox, Popover } from '@heroui/react';
-import { GripVertical, MoreHorizontal, Pencil } from 'lucide-react';
+import { ChevronRight, GripVertical, MoreHorizontal, Pencil } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { registerMessages } from 'quotern-i18n';
 import type { QuotaProviderState } from 'quotern-core/quota/shared/quota';
@@ -13,6 +13,11 @@ import './quota-layout.css';
 export { orderQuotaProviders } from '../lib/quota-layout';
 
 const rows = {
+  'quota.others': ['其他渠道（{{count}}）', 'Other channels ({{count}})', 'その他のチャネル（{{count}}）', '기타 채널({{count}}개)'],
+  'quota.showAll': ['查看全部渠道（{{count}}）', 'View all channels ({{count}})', 'すべてのチャネルを表示（{{count}}）', '모든 채널 보기({{count}}개)'],
+  'quota.collapse': ['收起渠道', 'Collapse channels', 'チャネルを折りたたむ', '채널 접기'],
+  'quota.checking': ['正在检测本机渠道…', 'Checking local channels…', 'ローカルのチャネルを確認中…', '로컬 채널 확인 중…'],
+  'quota.noneConfigured': ['暂未发现已配置的渠道', 'No configured channels found', '設定済みのチャネルが見つかりません', '설정된 채널을 찾을 수 없습니다'],
   'quota.layout': ['编辑布局', 'Edit layout', 'レイアウトを編集', '레이아웃 편집'],
   'quota.compact': ['紧凑卡片', 'Compact cards', 'コンパクト表示', '간결한 카드'],
   'quota.up': ['上移', 'Move earlier', '前へ移動', '앞으로 이동'],
@@ -40,7 +45,7 @@ export function QuotaLayoutControl({ editor }: { editor: QuotaLayoutEditor }) {
       <Checkbox isSelected={editor.compact} isDisabled={editor.busy} onChange={editor.setCompact} className="shrink-0 text-xs"><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>{t('quota.compact')}</Checkbox.Content></Checkbox>
       <Button size="sm" variant="tertiary" className="pressable-control" isDisabled={editor.busy} onPress={editor.cancel}>{t('quota.cancel')}</Button>
       <Button size="sm" className="pressable-control" isPending={editor.busy} isDisabled={editor.busy} onPress={() => void editor.finish()}>{t(editor.busy ? 'quota.saving' : editor.error ? 'quota.retrySave' : 'quota.done')}</Button>
-    </> : <Button ref={editor.triggerRef} size="sm" variant="tertiary" className="pressable-control" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
+    </> : (editor.expanded || editor.primary?.size !== 0) && <Button ref={editor.triggerRef} size="sm" variant="tertiary" className="pressable-control" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
     {editor.error && <p role="alert" className="panel-arrival w-full text-right text-xs text-danger">{t('quota.layoutFailed')}</p>}
     <span role="status" className="sr-only">{editor.announcement}</span>
   </>;
@@ -48,9 +53,11 @@ export function QuotaLayoutControl({ editor }: { editor: QuotaLayoutEditor }) {
 
 type QuotaLayoutControls = { handle: ReactNode; menu: ReactNode };
 
-export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEditor; children: (provider: QuotaProviderState, controls: QuotaLayoutControls | undefined, statusRow: boolean) => ReactNode }) {
+export function QuotaLayoutCards({ editor, navigationId, children }: { editor: QuotaLayoutEditor; navigationId?: string; children: (provider: QuotaProviderState, controls: QuotaLayoutControls | undefined, statusRow: boolean) => ReactNode }) {
   const { t } = useTranslation();
-  const openProvider = useRef<string | null>(null);
+  const panelId = useId();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const previousDialog = useRef<string | null>(null);
   const previousGroups = useRef(new Map<string, { key: string; statusOnly: boolean }>());
   const previousRects = useRef(new Map<string, DOMRect>());
   const previousOrderKey = useRef('');
@@ -59,16 +66,25 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
     const trackDialog = (event: Event) => {
       const detail = (event as CustomEvent<{ id: string; open: boolean }>).detail;
       if (typeof detail?.id !== 'string') return;
-      if (detail.open) openProvider.current = detail.id;
-      else if (openProvider.current === detail.id) openProvider.current = null;
+      setOpenId(current => detail.open ? detail.id : current === detail.id ? null : current);
     };
     window.addEventListener('quotern:quota-dialog', trackDialog);
     return () => window.removeEventListener('quotern:quota-dialog', trackDialog);
   }, []);
-  const openId = openProvider.current;
   const previousGroup = openId === null ? undefined : previousGroups.current.get(openId);
+  const { primary, expanded, setExpanded } = editor;
+  useEffect(() => {
+    if (navigationId && primary && !primary.has(navigationId)) setExpanded(true);
+  }, [navigationId, primary, setExpanded]);
+  const main: QuotaProviderState[] = [], others: QuotaProviderState[] = [];
+  for (const provider of editor.ordered) {
+    const folded = provider.id === openId && previousGroup
+      ? previousGroup.key === 'others'
+      : !editor.editing && primary && !primary.has(provider.id);
+    (folded ? others : main).push(provider);
+  }
   // Keep the same React parent while details are open or layout editing is active.
-  const groups = quotaLayoutGroups(editor.ordered, provider => {
+  const groups = quotaLayoutGroups(main, provider => {
     const prev = previousGroups.current.get(provider.id);
     if (editor.editing && prev) return prev.statusOnly;
     return provider.id === openId && previousGroup ? previousGroup.statusOnly : isQuotaStatusOnly(provider);
@@ -84,10 +100,25 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
     usedKeys.add(key);
     return { ...group, key };
   });
-  const orderKey = `${editor.compact}:${editor.ordered.map(provider => provider.id).join('|')}`;
+  const orderKey = `${editor.compact}:${main.map(provider => provider.id).join('|')}:${expanded}`;
   useLayoutEffect(() => {
+    const closedId = openId === null ? previousDialog.current : null;
+    previousDialog.current = openId;
+    const oldGroup = closedId && previousGroups.current.get(closedId);
     previousGroups.current = new Map(stableGroups.flatMap(group =>
       group.providers.map(provider => [provider.id, { key: group.key, statusOnly: group.statusOnly }] as const)));
+    if (expanded) for (const provider of others) previousGroups.current.set(provider.id, { key: 'others', statusOnly: true });
+    // Moving between groups replaces the dialog's original focus target.
+    if (closedId && oldGroup && oldGroup.key !== previousGroups.current.get(closedId)?.key) {
+      requestAnimationFrame(() => {
+        const root = editor.rootRef.current;
+        if (!root || document.activeElement !== document.body) return;
+        const card = root.querySelector<HTMLElement>(`[data-quota-card="${CSS.escape(closedId)}"]`);
+        const target = card?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+          ?? root.querySelector<HTMLButtonElement>('[data-quota-others]');
+        target?.focus();
+      });
+    }
     const elements = [...(editor.rootRef.current?.querySelectorAll<HTMLElement>('[data-quota-layout-item]') ?? [])];
     const rootRect = editor.rootRef.current?.getBoundingClientRect();
     const rootLeft = rootRect?.left ?? 0;
@@ -122,9 +153,29 @@ export function QuotaLayoutCards({ editor, children }: { editor: QuotaLayoutEdit
   });
   const onlyStatuses = groups.every(group => group.statusOnly);
   const render = (provider: QuotaProviderState, statusRow: boolean) => <QuotaLayoutItem key={provider.id} provider={provider} editor={editor} statusRow={statusRow}>{controls => children(provider, controls, statusRow)}</QuotaLayoutItem>;
-  return stableGroups.map(group => group.statusOnly
+  const checking = others.some(provider => provider.queriedAt === null && provider.status !== 'authorization-required');
+  const toggleLabel = main.length ? 'quota.others' : expanded ? 'quota.collapse' : 'quota.showAll';
+  return <>
+    {stableGroups.map(group => group.statusOnly
     ? <Card key={group.key} data-quota-status-group={group.key} role="group" aria-label={t('usage.quota.statusGroup')} variant="secondary" className={`grid min-w-0 self-start gap-1 overflow-visible p-1 ${onlyStatuses || group.providers.length > 4 ? 'col-span-full grid-cols-subgrid' : ''}`.trim()}>{group.providers.map(provider => render(provider, true))}</Card>
-    : render(group.providers[0], false));
+    : render(group.providers[0], false))}
+    {others.length > 0 && <>
+      <div className="col-span-full flex flex-wrap items-center gap-x-2">
+        {!main.length && !expanded && <span role="status" className="text-sm text-muted">{t(checking ? 'quota.checking' : 'quota.noneConfigured')}</span>}
+        <Button size="sm" variant="tertiary" className="pressable-control" data-quota-others
+          aria-expanded={expanded} aria-controls={panelId} onPress={() => setExpanded(!expanded)}>
+          <ChevronRight aria-hidden="true" size={15} className={`chevron-indicator ${expanded ? 'rotate-90' : ''}`} />
+          {t(toggleLabel, { count: others.length })}
+        </Button>
+      </div>
+      <div id={panelId} hidden={!expanded} className={expanded ? 'contents' : undefined}>
+        {expanded && <Card data-quota-status-group="others" role="group" aria-label={t('quota.others', { count: others.length })}
+          variant="secondary" className="panel-arrival col-span-full grid min-w-0 grid-cols-subgrid self-start gap-1 overflow-visible p-1">
+          {others.map(provider => render(provider, true))}
+        </Card>}
+      </div>
+    </>}
+  </>;
 }
 
 function QuotaLayoutItem({ editor, provider, children, statusRow }: { editor: QuotaLayoutEditor; provider: QuotaProviderState; statusRow: boolean; children: (controls: QuotaLayoutControls | undefined) => ReactNode }) {

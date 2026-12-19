@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+async function reloadLayout(window) {
+  await window.reload();
+  // A new document loses the fixture's style tag, including the palette transition override.
+  await window.webContents.insertCSS('*, *::before, *::after { animation-duration: 0s !important; transition: none !important; }');
+}
+
 /** Uses only the fixture runtime and real pointer/keyboard events, never live user preferences. */
 export async function exerciseQuotaLayout({ client, window, mode, quota, publish, failNextSave, until, shot }) {
   const saved = { providers: quota.providers, preferences: quota.preferences };
@@ -27,9 +33,11 @@ export async function exerciseQuotaLayout({ client, window, mode, quota, publish
     await until(() => client.evaluate(`document.querySelectorAll("[data-quota-drag-handle]").length === ${initial.length} && document.activeElement?.hasAttribute("data-quota-drag-handle")`), mode + ' arrangement mode and entry focus');
   };
   const menuMove = async (id, label) => { await client.click(`${item(id)}.querySelector('button[aria-label^="移动"]')`); await client.click(textButton(label)); await until(() => client.evaluate('!document.querySelector("[role=dialog]")'), 'move menu closes'); };
-  const reload = async () => { await window.loadURL(window.webContents.getURL()); await until(() => client.evaluate(`document.querySelectorAll("[data-quota-layout-item]").length === ${initial.length}`), mode + ' layout loaded'); };
-  const statusGrid = () => client.evaluate(`(() => {
+  const reload = async () => { await reloadLayout(window); await until(() => client.evaluate(`document.querySelectorAll("[data-quota-layout-item]").length === ${initial.length}`), mode + ' layout loaded'); };
+  const statusGrid = () => client.evaluate(`(async () => {
     const group = document.querySelector('[data-quota-status-group]');
+    // The card reorder uses WAAPI, independent of the fixture's CSS motion override.
+    await Promise.allSettled(Array.from(group.children).flatMap(item => item.getAnimations().map(animation => animation.finished)));
     const bounds = group.getBoundingClientRect();
     const grid = group.closest('section').getBoundingClientRect();
     const items = Array.from(group.children, child => child.getBoundingClientRect());
@@ -287,9 +295,71 @@ export async function exerciseQuotaLayout({ client, window, mode, quota, publish
     await client.click(`${item(states[3])}.querySelector('[data-quota-card]')`);
     await until(() => client.evaluate('Boolean(document.querySelector("[role=dialog]"))'), 'status row details remain accessible after moving');
     await client.key('Escape');
+    await until(() => client.evaluate('!document.querySelector("[role=dialog]")'), 'close status details');
+    await exerciseHomeChannels({ client, window, mode, quota, publish, until, shot, original, order, textButton });
     assert.deepEqual(client.errors, [], 'no runtime exceptions during layout interactions');
   } finally {
     await client.call('Emulation.clearDeviceMetricsOverride');
     quota.providers = saved.providers; quota.preferences = saved.preferences; publish();
   }
+}
+
+async function exerciseHomeChannels({ client, window, mode, quota, publish, until, shot, original, order, textButton }) {
+  const toggle = 'document.querySelector("[data-quota-others]")';
+  const group = 'document.querySelector(\'[data-quota-status-group="others"]\')';
+  const refresh = async () => { publish(); await client.evaluate('window.dispatchEvent(new Event("focus")); true'); };
+  const channels = structuredClone(quota.preferences.channels);
+  const idle = (id, status, method) => ({
+    ...structuredClone(original), id, providerId: id, label: id, status, profileLabel: undefined, provenance: undefined,
+    windows: [], details: [], resetCredits: null, planLabel: null, fetchedAt: null, service: null,
+    access: mode === 'desktop' ? { method, connected: false } : undefined,
+  });
+  const active = { ...structuredClone(original), id: 'codex', profileLabel: undefined, label: 'Codex' };
+  const custom = idle('claude', 'custom-provider', 'official-cli');
+  const hidden = [idle('deepseek', 'authorization-required', 'api-key'), idle('gemini', 'not-installed', 'official-cli'),
+    idle('copilot', 'not-signed-in', 'official-cli')];
+  quota.providers = [active, custom, ...hidden];
+  quota.preferences = { ...quota.preferences, providerOrder: ['gemini', 'codex', 'claude', 'deepseek', 'copilot'] };
+  await reloadLayout(window);
+  await until(() => client.evaluate(`${toggle}?.getAttribute('aria-expanded') === 'false'`), mode + ' unused channels folded');
+  assert.deepEqual(await order(), ['codex', 'claude']);
+  assert.match(await client.evaluate(`${toggle}.textContent`), /其他渠道（3）/);
+  await client.click(textButton('编辑布局'));
+  await until(() => client.evaluate('document.querySelectorAll("[data-quota-drag-handle]").length === 2'), 'only edit visible channels');
+  await client.click(textButton('完成'));
+  await until(() => client.evaluate(`Boolean(${toggle})`), 'back to collapsed layout');
+  assert.deepEqual(quota.preferences.providerOrder, ['gemini', 'codex', 'claude', 'deepseek', 'copilot']);
+  await client.evaluate(`${toggle}.focus(); true`);
+  await client.key('Enter');
+  await until(() => client.evaluate(`${group}?.children.length === 3`), 'keyboard expands all unconfigured channels');
+  assert.deepEqual(await order(), ['codex', 'claude', 'gemini', 'deepseek', 'copilot']);
+  await client.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 820, deviceScaleFactor: 1, mobile: false });
+  await client.evaluate(`${toggle}.scrollIntoView({block:"start"}); true`);
+  await shot(client, mode + '-other-channels-narrow');
+  assert.equal(await client.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), true);
+  await client.call('Emulation.clearDeviceMetricsOverride');
+  const deepseek = 'document.querySelector(\'[data-quota-card="deepseek"]\')';
+  await client.click(mode === 'desktop' ? `${deepseek}.querySelector('button[data-quota-action]')` : deepseek);
+  await until(() => client.evaluate('Boolean(document.querySelector("[role=dialog]"))'), 'folded channel opens details');
+  if (mode === 'desktop') assert.equal(await client.evaluate('Boolean(document.querySelector(\'[role=dialog] input[type="password"]\'))'), true);
+  quota.providers[2] = { ...active, id: 'deepseek', providerId: 'deepseek', label: 'deepseek' };
+  await refresh();
+  await until(() => client.evaluate('Boolean(document.querySelector("[role=dialog] [data-quota-window]"))'), 'connecting keeps details open');
+  await client.key('Escape');
+  await until(() => client.evaluate(`${group}?.children.length === 2 && !${group}.contains(${deepseek})`), 'connected channel promoted on close');
+  await until(() => client.evaluate(`${deepseek}.contains(document.activeElement)`), 'focus follows a promoted channel');
+  await client.click(toggle);
+  await until(() => client.evaluate(`${toggle}.getAttribute('aria-expanded') === 'false'`), 'channels collapse again');
+  quota.providers[2] = hidden[0];
+  quota.providers[0] = idle('codex', 'temporarily-unavailable', 'official-cli');
+  await refresh();
+  await until(async () => (await order()).join() === 'codex,claude', 'disconnected channel folded, temporary failure stays visible');
+  quota.providers = hidden;
+  await refresh();
+  await until(() => client.evaluate(`${toggle}?.textContent.includes("查看全部渠道") && document.body.innerText.includes("暂未发现已配置的渠道")`), 'empty home offers all channels');
+  assert.deepEqual(await order(), []);
+  quota.providers = [...hidden, active];
+  await refresh();
+  await until(async () => (await order()).join() === 'codex', 'background update promotes a channel while collapsed');
+  assert.deepEqual(quota.preferences.channels, channels, 'folding never edits channel preferences');
 }

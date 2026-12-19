@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { QuotaPreferences, QuotaPreferencePatch, QuotaProviderState } from 'quotern-core/quota/shared/quota';
 import { useTranslation } from 'quotern-i18n/react';
 import { useOptionalAppToastQueue } from '../components/AppToastContext';
 import { mergeQuotaOrder, moveQuotaProvider, orderQuotaProviders, type QuotaDropTarget } from '../lib/quota-layout';
+import { primaryQuotaIds } from '../lib/quota-home';
 
-export function useQuotaLayout(providers: QuotaProviderState[], preferences: QuotaPreferences | undefined, onSave: (patch: QuotaPreferencePatch) => Promise<unknown>) {
+export function useQuotaLayout(providers: QuotaProviderState[], preferences: QuotaPreferences | undefined, onSave: (patch: QuotaPreferencePatch) => Promise<unknown>, summaryOnly = false) {
   const { t } = useTranslation();
   const toastQueue = useOptionalAppToastQueue();
   const [draft, setDraft] = useState<{ order: string[]; compact: boolean } | null>(null);
@@ -12,7 +13,12 @@ export function useQuotaLayout(providers: QuotaProviderState[], preferences: Quo
   const [dropTarget, setDropTarget] = useState<QuotaDropTarget | null>(null);
   const busyRef = useRef(false), dragOwner = useRef<string | null>(null);
   const rootRef = useRef<HTMLElement>(null), triggerRef = useRef<HTMLButtonElement>(null);
-  const ordered = orderQuotaProviders(providers, draft?.order ?? preferences?.providerOrder);
+  const [expanded, setExpanded] = useState(false);
+  const previous = useRef(new Set<string>());
+  const primary = summaryOnly ? null : primaryQuotaIds(providers, previous.current);
+  useLayoutEffect(() => { if (primary) previous.current = primary; }, [primary]);
+  const scope = draft && !expanded && primary ? providers.filter(provider => primary.has(provider.id)) : providers;
+  const ordered = orderQuotaProviders(scope, draft?.order ?? preferences?.providerOrder);
   const restoreFocus = () => requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
   const focusItem = (id: string) => requestAnimationFrame(() => requestAnimationFrame(() => {
     const item = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-quota-layout-item]') ?? [])].find(element => element.dataset.quotaLayoutItem === id);
@@ -42,9 +48,11 @@ export function useQuotaLayout(providers: QuotaProviderState[], preferences: Quo
   };
   return {
     editing: draft !== null, busy, error, announcement, ordered, dropTarget, setDropTarget, dragOwner, rootRef, triggerRef,
+    primary, expanded, setExpanded,
     compact: draft?.compact ?? preferences?.compact ?? false,
     start: () => {
-      setError(false); setDraft({ order: mergeQuotaOrder(preferences?.providerOrder ?? [], ordered.map(provider => provider.id)), compact: preferences?.compact ?? false });
+      const visible = ordered.filter(provider => expanded || !primary || primary.has(provider.id));
+      setError(false); setDraft({ order: mergeQuotaOrder(preferences?.providerOrder ?? [], visible.map(provider => provider.id)), compact: preferences?.compact ?? false });
       requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('[data-quota-drag-handle]')?.focus({ preventScroll: true }));
     },
     setCompact: (compact: boolean) => { if (!busyRef.current) setDraft(current => current && ({ ...current, compact })); },

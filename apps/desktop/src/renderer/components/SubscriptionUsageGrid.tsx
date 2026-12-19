@@ -5,7 +5,8 @@ import { QuotaProfilesManager } from './QuotaProfilesManager';
 import { BillingPanel } from '../../../../../packages/dashboard/src/components/BillingPanel';
 import { AgentActivityButton } from '../../../../../packages/dashboard/src/components/AgentActivityPanel';
 import { useQuotaState } from '../hooks/useQuotaState';
-import { distinctQuotaAllowances, isQuotaStatusOnly, resolveQuotaNavigation } from 'quotern-core/quota/shared/quota-presentation';
+import { resolveQuotaNavigation } from 'quotern-core/quota/shared/quota-presentation';
+import { quotaCards } from '../../../../../packages/dashboard/src/lib/quota-home';
 import { useQuotaNavigation } from '../hooks/useQuotaNavigation';
 import { QuotaLayoutControl, QuotaLayoutCards } from '../../../../../packages/dashboard/src/components/QuotaLayoutControl';
 import { useQuotaLayout } from '../../../../../packages/dashboard/src/hooks/useQuotaLayout';
@@ -23,11 +24,9 @@ export function SubscriptionUsageGrid({ className = '', summaryOnly = false, car
   const request = useQuotaNavigation();
   const [handledId, setHandledId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
-  const visible = state?.providers.filter(provider => provider.access || provider.hasAccount || provider.profileLabel || provider.windows.length || provider.details.length || provider.planLabel || provider.fetchedAt || ['expired', 'access-denied', 'custom-provider', 'unsupported-account', 'unsupported-plan'].includes(provider.status)) ?? [];
-  const allowances = distinctQuotaAllowances(visible.filter(provider => !isQuotaStatusOnly(provider)));
-  const statuses = visible.filter(isQuotaStatusOnly);
-  const editor = useQuotaLayout([...allowances, ...statuses], state?.preferences, save);
-  const target = request ? resolveQuotaNavigation(request, [...allowances, ...statuses]) : null;
+  const cards = quotaCards(state?.providers ?? []);
+  const editor = useQuotaLayout(cards, state?.preferences, save, summaryOnly);
+  const target = request ? resolveQuotaNavigation(request, cards) : null;
   const navigation = request ? { ...request, handled: handledId === request.requestId } : undefined;
   const handled = (id: string) => { setHandledId(id); void window.tud.acknowledgeQuotaNavigation?.(id).catch(() => {}); };
   useEffect(() => {
@@ -47,7 +46,7 @@ export function SubscriptionUsageGrid({ className = '', summaryOnly = false, car
       {!summaryOnly && !cardsHidden && <div className="col-span-full -mb-1 flex flex-wrap items-center justify-end gap-2"><QuotaLayoutControl editor={editor} />{!editor.editing && <><AgentActivityButton /><BillingPanel /><QuotaProfilesManager preferences={state.preferences} providers={state.providers} onSave={save} /></>}</div>}
       {missing && <p role="status" className="col-span-full text-xs text-warning">{t('island.quota.navigationUnavailable')}</p>}
       <div className={cardsHidden ? 'hidden' : 'contents'}>
-        <QuotaLayoutCards editor={editor}>{(provider, controls, statusRow) => <QuotaUsageCard provider={provider} preferences={{ ...state.preferences, compact: editor.compact }} layoutControls={controls} statusRow={statusRow} onSave={save} summaryOnly={summaryOnly} navigation={target?.id === provider.id ? navigation : undefined} onNavigationHandled={handled} />}</QuotaLayoutCards>
+        <QuotaLayoutCards editor={editor} navigationId={navigation?.handled ? undefined : target?.id}>{(provider, controls, statusRow) => <QuotaUsageCard provider={provider} preferences={{ ...state.preferences, compact: editor.compact }} layoutControls={controls} statusRow={statusRow} onSave={save} summaryOnly={summaryOnly} navigation={target?.id === provider.id ? navigation : undefined} onNavigationHandled={handled} />}</QuotaLayoutCards>
         {((error && !editor.error) || state.notice) && <p role="status" className="col-span-full text-xs text-warning">{error ? t(error) : t('usage.quota.noticeGeneric')}</p>}
       </div>
     </section>

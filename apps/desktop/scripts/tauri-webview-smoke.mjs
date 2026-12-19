@@ -84,6 +84,10 @@ async function exerciseQuota(client, providers) {
   await client.evaluate('window.tud.setLocalePreference("en")');
   await client.evaluate('window.tud.setThemeMode("light")');
   await until(()=>client.evaluate(`${quotaCard('claude')}?.textContent.includes('63%')`), 'automatic Claude quota on the dashboard');
+  const others = 'document.querySelector("[data-quota-others]")';
+  await until(()=>client.evaluate(`${others}?.getAttribute('aria-expanded') === 'false'`), 'unused channels initially collapsed');
+  assert.equal(await client.evaluate(`Boolean(${quotaCard('codex')} || ${quotaCard('deepseek')})`), false);
+  await client.click(others);
   await until(()=>client.evaluate(`${quotaCard('codex')}?.textContent.includes('Install the CLI')`), 'missing CLI status');
   const statusGroup = `${quotaCard('opencode')}.closest('[data-quota-status-group]')`;
   const expectedStatusIds = providers.map(provider => provider.id).filter(id => id !== 'claude');

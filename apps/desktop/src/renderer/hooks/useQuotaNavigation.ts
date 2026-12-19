@@ -20,7 +20,9 @@ export function useQuotaNavigation() {
       })().catch(() => {}).finally(() => { reading = false; });
     };
     const unsubscribe = api.onQuotaNavigation(read);
-    read();
+    // host:open-quota targets the tray. A concurrent dashboard mount must
+    // not acknowledge the pending request before that WebView is ready.
+    if (new URLSearchParams(window.location.search).get('view') === 'tray-popover') read();
     return () => { disposed = true; unsubscribe(); };
   }, []);
   return request;

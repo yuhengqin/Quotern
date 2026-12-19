@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 
-export async function prepareQuotaCliFixture(directory, env) {
+export async function prepareQuotaCliFixture(directory, env, { account = {}, usage = 'Current session: 37% used' } = {}) {
   const windows = process.platform === 'win32';
   const signedOut = join(directory, 'claude-signed-out');
   const program = join(directory, 'claude-fixture.cjs');
@@ -10,9 +10,9 @@ export async function prepareQuotaCliFixture(directory, env) {
     const { existsSync } = require('node:fs');
     if (process.argv[2] === 'auth') {
       console.log(JSON.stringify({ loggedIn: !existsSync(${JSON.stringify(signedOut)}),
-        authMethod: 'oauth_token', apiProvider: 'firstParty', subscriptionType: 'pro' }));
+        authMethod: 'oauth_token', apiProvider: 'firstParty', subscriptionType: 'pro', ...${JSON.stringify(account)} }));
     } else if (process.argv[3] === '/usage') {
-      console.log(JSON.stringify({ result: 'Current session: 37% used' }));
+      console.log(JSON.stringify({ result: ${JSON.stringify(usage)} }));
     } else {
       process.exitCode = 1;
     }

@@ -96,11 +96,13 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 
 构建桌面端后运行 `corepack pnpm test:desktop:runtime`，使用打包的 Node 与 sidecar 核对合成用量、IPC、会话查询、连续两次 `runtime:wake` 消息、owner 不变、心跳续期和正常退出。测试会在 Cursor 模拟导出持有数据锁时请求退出，确认短同步完成且下次启动不受残留锁阻塞。常规测试和三平台 CI 都执行此检查。该命令也可传入已核实的 macOS `.app` 路径直接使用包内二进制。Windows 的 Rust 测试另行检查电源通知注册、注销和回调筛选，macOS 的原生测试向隔离进程投递唤醒通知。操作系统实际睡眠、唤醒和通知投递仍需实机验收。旧包替换、历史延续与运行时恢复另见[打包升级验收](../RELEASE.md)。
 
-可重复的本地基准使用以下两个入口。
+可重复的本地基准与原生验收使用以下入口。
 
 - `corepack pnpm bench:sessions --sessions 1000000 --samples 5` 在内存构造跨多年的独立会话，核对 Core 最近活动排序、分页、项目筛选、总数和首项，输出耗时和进程峰值 RSS。不含日志解析、窗口、IPC 和模型洞察。
 - `corepack pnpm bench:desktop:mac` 需要 macOS 图形会话和 Rust 调试构建环境。释放本次开发实例使用的端口后再运行，其他实例占用时直接报错。使用 Tauri 调试宿主与正式构建的 renderer，探针仅由临时回环服务提供。每轮新建 `.quotern-dev/webview-perf-*`，用隔离的 HOME、配置、价格、30,000 个桶和 5,000 个会话验证查询期间设置、并发查询、分析进程异常退出后重建、手动同步、聚焦、定时刷新和退出回收。故障仅对本次隔离目录和宿主下已核对父子关系的进程注入。完成空闲采样后再依次中断同步进程和 Node sidecar，验证宿主自动更换进程、同步可用、用量与会话总数保持不变，退出后检查心跳和所有已知子进程。
-- 对比同机、同一入口的构建，另记下提交与是否有工作区修改。目录内 `summary.json` 的 `readyMs` 从启动宿主到页面就绪回执，`windowMs` 从页面导航开始。帧间隔只采到聚焦刷新完成。`focusDispatchMs` 记录模拟聚焦至发出新数据请求的等待，`focusRequestMs` 记录该请求返回所用时间，聚焦前已在途的响应不计入。空闲段关闭探针帧循环，以宿主收到聚焦刷新完成与后续轮询完成两次回执的时间为界，排除开头 3 秒和末尾 2 秒。按 `ps` 进程 CPU 时间差与墙钟时间差计算占用率，每个 PID 单独记录样本数、实际采样时长和 RSS，未计入 WebKit 辅助进程。空闲样本不足或 CPU 计时倒退会让验收失败。`processes.json`、`desktop.log` 和 `data/logs/sync.log` 可用于区分窗口延迟与后台耗时。窗口运行不覆盖签名安装、真实系统睡眠和其他平台。
+- Windows 在登录用户可读写的工作区完成 `corepack pnpm build:desktop` 后，从该用户的交互式桌面运行 `node apps/desktop/scripts/tauri-planning-smoke.mjs`。默认启动 `apps/desktop/src-tauri/target/release/Quotern.exe`，也可传入同构建的宿主路径。通过隔离的 WebView2 调试端口操作窗口，使用与 macOS 相同的合成数据，核对加载中打开设置、查询、同步、聚焦和周期刷新，再验证任务对比与合并、会话详情返回、时间线及月费写入回读。Claude CLI 的账号和额度窗口由本地夹具提供。截图和 `summary.json` 位于 `.quotern-dev/webview-planning-*`。SSH 非交互会话不保证 WebView2 能创建用户目录。
+- 两端都只认可连续可见时段内由面板发出的成功轮询。窗口被遮挡或最小化后，探针最多主动恢复一次验收窗口，重新检查聚焦刷新并丢弃中断的空闲段。`interruptions` 记录测量期间进入隐藏状态的次数。持续可见但未收到轮询仍会超时，整个前台测量最多等待 100 秒。
+- 对比同机、同一入口的构建，另记下提交与是否有工作区修改。macOS 目录内 `summary.json` 的 `readyMs` 从启动宿主到页面就绪回执，`windowMs` 从页面导航开始。帧间隔只采到首次完成可见聚焦刷新。`focusDispatchMs` 记录模拟聚焦至发出新数据请求的等待，`focusRequestMs` 记录该请求返回所用时间，聚焦前已在途的响应不计入。空闲段关闭探针帧循环，以宿主收到最后一轮聚焦刷新完成与后续轮询完成两次回执的时间为界，排除开头 3 秒和末尾 2 秒。按 `ps` 进程 CPU 时间差与墙钟时间差计算占用率，每个 PID 单独记录样本数、实际采样时长和 RSS，未计入 WebKit 辅助进程。空闲样本不足或 CPU 计时倒退会让验收失败。`processes.json`、`desktop.log` 和 `data/logs/sync.log` 可用于区分窗口延迟与后台耗时。窗口运行不覆盖签名安装、真实系统睡眠和其他平台。
 
 价格专项的旧 Electron 脚本 `node apps/desktop/scripts/run-pricing-sources-smoke.mjs [全新输出目录]` 使用合成历史及 30,000 桶/100 日的重算夹具；其结果不代表当前 Tauri Desktop 通过。对应变更仍需以不低于该数据规模的真实宿主验收，覆盖来源、核实日期、旧价、四语言、键盘、窄屏和重算时响应性；系统真实休眠/恢复及其他平台另行实测。
 

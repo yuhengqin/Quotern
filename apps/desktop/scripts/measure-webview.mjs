@@ -4,14 +4,13 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { processMetrics } from './webview-metrics.mjs';
+import { observeDashboard, measureForeground, processMetrics } from './webview-metrics.mjs';
 import { mkdir, mkdtemp, readFile, writeFile, access } from 'node:fs/promises';
 import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
-import { SUBSCRIPTION_CHANNELS } from '../../../packages/core/dist/quota/shared/subscription-channels.js';
-import { syncSessionSource } from '../../../packages/core/dist/session-collector.js';
+import { seedWebview, sessions } from './webview-fixture.mjs';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 assert.equal(process.platform, 'darwin', 'This probe requires the macOS debug host and BSD ps');
@@ -28,40 +27,9 @@ const root = await mkdtemp(join(output, 'webview-perf-'));
 const data = join(root, 'data'), profile = join(root, 'profile');
 const origin = devUrl.origin;
 const receipt = '/' + randomUUID();
-const day = n => {
-  const value = new Date(Date.now() - n * 86400000);
-  value.setUTCHours(4, 0, 0, 0);
-  return value.toISOString();
-};
-const sessions = 5000;
-async function seed() {
-  const channels = Object.fromEntries(SUBSCRIPTION_CHANNELS.map(p => [p.id, false]));
-  await mkdir(join(profile, 'quota'), { recursive: true });
-  await writeFile(join(profile, 'quota/preferences.json'), JSON.stringify({ channels }));
-  await mkdir(join(data, 'queue'), { recursive: true });
-  await writeFile(join(data, 'config.json'), JSON.stringify({ statsSince: day(102), localCollectSince: day(102),
-    dataDir: data, serverPort: 8252, hostname: 'fixture', deviceId: randomUUID(), lastSyncAt: null }));
-  const months = new Map();
-  for (let d = 1; d <= 100; d++) {
-    const hour_start = day(d), month = hour_start.slice(0, 7);
-    if (!months.has(month)) months.set(month, []);
-    for (let i = 0; i < 300; i++) {
-      months.get(month).push(JSON.stringify({ source: 'codex', model: 'gpt-5', project: 'fixture-' + i, hour_start,
-        input_tokens: 90, output_tokens: 10, cached_input_tokens: 0, cache_creation_input_tokens: 0,
-        reasoning_output_tokens: 0, total_tokens: 100, conversation_count: 1 }));
-    }
-  }
-  for (const [month, lines] of months) await writeFile(join(data, 'queue', month + '.jsonl'), lines.join('\n') + '\n');
-  const path = join(root, 'sessions.jsonl');
-  await writeFile(path, Array.from({ length: sessions }, (_, i) => JSON.stringify({
-    type: 'assistant', sessionId: 'session-' + i, timestamp: day(i % 90 + 1),
-    message: { id: 'message-' + i, model: 'claude-sonnet-4', usage: { input_tokens: 100, output_tokens: 5 } },
-  })).join('\n') + '\n');
-  await syncSessionSource(data, 'claude', { complete: true, inputs: [{ path, kind: 'jsonl', sessionId: 'fixture' }] });
-}
 
 // 此函数的源代码仅在本次试验的 WebView 中执行。
-async function measure(endpoint) {
+async function measure(endpoint, observeDashboard, measureForeground) {
   if (new URLSearchParams(location.search).has('view')) return;
   const now = () => performance.now();
   const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -79,21 +47,8 @@ async function measure(endpoint) {
   };
   try {
     await until(() => window.tud?.api && document.querySelector('button[aria-label="Settings"],button[aria-label="设置"],button[aria-label="設定"],button[aria-label="설정"]'), 'settings button');
-    const calls = [];
-    const request = window.tud.api.request;
-    window.tud.api.request = async (...args) => {
-      const call = { route: args[0].split('?')[0], started: now() };
-      calls.push(call);
-      try {
-        const response = await request(...args);
-        call.status = response.status;
-        if (call.route.endsWith('tud-usage-dataset') && response.status === 200) {
-          const data = response.body.data;
-          call.dataset = { tokens: data.summary.totalTokens, days: data.dailyRows.length, projects: data.projectRows.length };
-        }
-        return response;
-      } finally { call.time = now(); }
-    };
+    const observer = observeDashboard();
+    const { calls, request } = observer;
     const api = async (path, init) => {
       const reply = await request(path, init);
       if (reply.status !== 200) throw Error(path + ' ' + reply.status);
@@ -150,30 +105,23 @@ async function measure(endpoint) {
     result.restartMs = now() - retry;
     result.syncOk = (await api('/functions/tud-trigger-sync', { method: 'POST' })).ok;
     await delay(800);
-    await until(() => document.visibilityState === 'visible'
-      && !calls.some(call => call.route.endsWith('tud-usage-dataset') && call.time === undefined), 'visible idle dashboard');
-    const focused = now();
-    window.dispatchEvent(new Event('focus'));
-    const observed = (route, after) => calls.find(call => call.route.endsWith(route) && call.status === 200 && call.started >= after);
-    await until(() => observed('tud-usage-dataset', focused), 'focus refresh');
-    const refresh = observed('tud-usage-dataset', focused);
-    result.focusDispatchMs = refresh.started - focused;
-    result.focusRequestMs = refresh.time - refresh.started;
-    result.focusMs = refresh.time - focused;
-    result.focusDataset = refresh.dataset;
-    // Keep the polling interval quiet: the probe must not drive idle rendering.
-    running = false;
-    result.activeFrameGapMs = Math.max(...delays);
-    result.frames = delays.length;
-    result.frameP95Ms = delays.sort((a, b) => a - b)[Math.floor(delays.length * 0.95)];
-    await post({ phase: 'polling', result });
-    const earliestPoll = now() + 8000;
     try {
-      await until(() => observed('tud-sync-status', earliestPoll), 'periodic refresh', 70000);
+      Object.assign(result, await measureForeground({
+        ...observer,
+        onPolling: async () => {
+          // 重测时覆盖宿主的空闲起点，禁止拼接不同可见时段的样本。
+          if (running) {
+            running = false;
+            result.activeFrameGapMs = Math.max(...delays);
+            result.frames = delays.length;
+            result.frameP95Ms = delays.sort((a, b) => a - b)[Math.floor(delays.length * 0.95)];
+          }
+          await post({ phase: 'polling', result });
+        },
+      }));
     } catch (error) {
       throw new Error(String(error) + ' · ' + document.visibilityState + ' · ' + JSON.stringify(calls.slice(-8)));
     }
-    result.pollMs = observed('tud-sync-status', earliestPoll).time - focused;
     await post({ phase: 'polled' });
     result.recheckedTokens = (await api('/functions/tud-usage-summary')).totalTokens;
     // Keep crash recovery outside all timings used for the initial and idle baselines.
@@ -194,7 +142,7 @@ async function measure(endpoint) {
   } finally { window.tud?.quit(); }
 }
 
-await seed();
+await seedWebview(root);
 let result, failure, start, readyMs, idleAt, idleEndAt;
 const ps = promisify(execFile);
 const workers = role => [...Buffer.concat(outputLog).toString().matchAll(new RegExp('\\[tud-desktop\\] ' + role + ' worker ready pid=(\\d+)', 'g'))].map(match => Number(match[1]));
@@ -273,7 +221,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (path === '/probe.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('(' + measure + ')(' + JSON.stringify(receipt) + ')');
+      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('(' + measure + ')(' + JSON.stringify(receipt) + ', ' + observeDashboard + ', ' + measureForeground + ')');
       return;
     }
     if (!/^\/(?:assets|pets|clawd|dsh)\/[a-zA-Z0-9._/-]+$/.test(path) || path.includes('..')) { res.writeHead(404).end(); return; }

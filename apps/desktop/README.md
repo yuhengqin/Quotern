@@ -12,6 +12,8 @@ Tauri 2 桌面客户端，与 CLI 共用默认 `~/.quotern` 数据目录。原�
 
 构建宿主后，在仓库根目录运行 `node apps/desktop/scripts/tauri-webview-smoke.mjs [built host]`，可验证 WebView 渲染、桥接、健康检查、初始额度授权状态、数据目录 owner 和并发请求期间的帧采样。该检查不代替代表性数据下的桌面响应性实测，也不代表 macOS 或更新功能通过。
 
+任务分析与额度规划的原生验收使用 `corepack pnpm bench:desktop:mac` 或 Windows 登录桌面的 `node apps/desktop/scripts/tauri-planning-smoke.mjs`。前置构建、数据规模与证据目录见[卡顿排查与回归验收](../../docs/runtime-notes.md#卡顿排查与回归验收)。
+
 ## 窗口与托盘
 
 Tauri 管理主窗口、托盘面板和参考价格窗口。主窗口关闭后隐藏到托盘；从托盘退出时，桌面端等待 Node 停止采集、释放 `tud.pid`。托盘面板按点击所在显示器的工作区定位，支持全局额度快捷键。主题、语言、自启动和静默启动继续使用桌面偏好，Windows 便携版的自启动项使用外层启动器路径。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
@@ -36,6 +36,16 @@ async function until(check, description, timeout = 25000) {
   }
   throw new Error(`Timed out: ${description}`);
 }
+async function linkFixtureDependencies(original, fixture) {
+  const { dependencies, devDependencies } = JSON.parse(await readFile(join(original, 'package.json'), 'utf8'));
+  for (const name of Object.keys({ ...dependencies, ...devDependencies })) {
+    const target = join(fixture, 'node_modules', name);
+    await mkdir(dirname(target), { recursive: true });
+    // Windows pnpm links may be relative to the original node_modules directory.
+    // Resolve each package before linking it from the temporary fixture.
+    await symlink(await realpath(join(original, 'node_modules', name)), target, process.platform === 'win32' ? 'junction' : 'dir');
+  }
+}
 async function start(t, host) {
   const root = await mkdtemp(join(tmpdir(), 'quotern-live-dev-'));
   let child;
@@ -57,7 +67,7 @@ async function start(t, host) {
   await mkdir(join(root, 'packages/cli'), { recursive: true });
   await cp(join(source, 'packages/cli/bin'), join(root, 'packages/cli/bin'), { recursive: true });
   await cp(join(source, 'packages/cli/dist'), join(root, 'packages/cli/dist'), { recursive: true });
-  await symlink(join(source, 'packages/cli/node_modules'), join(root, 'packages/cli/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  await linkFixtureDependencies(join(source, 'packages/cli'), join(root, 'packages/cli'));
   const ui = join(root, 'packages/dashboard');
   await mkdir(join(ui, 'src/routes'), { recursive: true });
   // The fixture shares node_modules, but must not replace a running dashboard's optimized dependencies.
@@ -68,7 +78,7 @@ async function start(t, host) {
   `);
   await writeFile(join(ui, 'package.json'), '{"name":"fixture-ui","version":"0.0.0","type":"module"}');
   await writeFile(join(ui, 'index.html'), '<!doctype html><html><body>isolated fixture UI</body></html>');
-  await symlink(join(source, 'packages/dashboard/node_modules'), join(ui, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  await linkFixtureDependencies(join(source, 'packages/dashboard'), ui);
   // Builds are already verified by the root suite; fixtures reuse its compiled CLI.
   const builder = join(root, 'built-fixture.cjs');
   await writeFile(builder, 'process.exit(0);');
@@ -183,7 +193,7 @@ async function startRenderer(t, host) {
   await writeFile(join(desktop, 'package.json'), '{"name":"fixture-renderer","version":"0.0.0","type":"module"}');
   await writeFile(join(desktop, 'src/renderer/index.html'), '<!doctype html><html><body>isolated renderer fixture</body></html>');
   await writeFile(join(desktop, 'src/renderer/routes/__root.tsx'), 'import { createRootRoute } from "@tanstack/react-router"; export const Route = createRootRoute();');
-  await symlink(join(source, 'apps/desktop/node_modules'), join(desktop, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
+  await linkFixtureDependencies(join(source, 'apps/desktop'), desktop);
   await writeFile(join(desktop, 'serve.mjs'), `
     import { createServer, loadConfigFromFile } from 'vite';
     const { config } = await loadConfigFromFile({ command: 'serve', mode: 'development' });

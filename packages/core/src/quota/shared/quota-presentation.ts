@@ -34,6 +34,23 @@ export function sortQuotaWindows(windows: QuotaWindow[]): QuotaWindow[] {
   return windows.map(window => periodOrder(window) === null ? window : sorted[index++]);
 }
 
+/** 同组的周限额和 5 小时限额始终相邻，指定重点窗口时整组前移。 */
+export function groupAntigravityWindows(windows: QuotaWindow[], preferred?: QuotaWindow): QuotaWindow[][] {
+  const groups = new Map<string, QuotaWindow[]>();
+  for (const window of windows) {
+    const key = window.groupLabel ?? window.id;
+    const group = groups.get(key) ?? [];
+    group.push(window);
+    groups.set(key, group);
+  }
+  const ordered = [...groups.values()].map(sortQuotaWindows);
+  if (preferred) {
+    const first = ordered.find(group => group.includes(preferred));
+    if (first) return [[preferred, ...first.filter(window => window !== preferred)], ...ordered.filter(group => group !== first)];
+  }
+  return ordered;
+}
+
 /** A quick glance must never present an old cycle or stale reading as current. */
 export function primaryQuotaWindow(provider: Pick<QuotaProviderState, 'windows' | 'stale' | 'status'>, preferred?: string, now = Date.now() / 1000): QuotaWindow | null {
   if (provider.stale || provider.status !== 'ready') return null;
@@ -53,6 +70,7 @@ export function resolveQuotaNavigation(target: QuotaNavigationTarget, providers:
 
 function quotaScope(providerId: string, window: QuotaWindow): string {
   if (window.timeKind === 'expiry') return window.id;
+  if (providerId === 'antigravity' && window.groupLabel) return window.groupLabel;
   if (providerId === 'codex' && window.id.startsWith('feature:')) return window.id.slice(0, window.id.lastIndexOf(':'));
   if (window.id.startsWith('model:')) return window.id;
   if (providerId === 'grok' && ['session', 'daily', 'weekly', 'monthly', 'billing'].includes(window.id)) return 'account';

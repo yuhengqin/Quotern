@@ -9,6 +9,18 @@ import {
   readAntigravitySubscription,
 } from './antigravity-subscription';
 
+function summary(remainingFraction: number) {
+  return { groups: [{ displayName: 'Gemini Models', buckets: [
+    { bucketId: 'gemini-5h', window: '5h', remainingFraction, resetTime: '2027-01-01T01:00:00Z' },
+  ] }] };
+}
+
+function localReply(url: string, email: string, planName: string, remaining: number) {
+  if (url.endsWith('/RetrieveUserQuotaSummary')) return Response.json({ response: summary(remaining) });
+  assert.ok(url.endsWith('/GetUserStatus'));
+  return Response.json({ userStatus: { email, planStatus: { planInfo: { planName } } } });
+}
+
 test('reads only the official Google OAuth access token metadata', () => {
   assert.deepEqual(parseGoogleCredentials({ access_token: 'official-session-token', expiry_date: 1_900_000_000 }), {
     accessToken: 'official-session-token', expiresAt: 1_900_000_000_000,
@@ -45,7 +57,7 @@ test('Antigravity discards late responses when credentials are removed mid-fligh
   }));
 
   let signOutDuringFetch = false;
-  const mockFetch: typeof fetch = async (input) => {
+  const mockFetch: typeof fetch = async (input, init) => {
     const url = String(input);
     if (url.includes('loadCodeAssist')) {
       return Response.json({ currentTier: { name: 'Free' }, cloudaicompanionProject: 'proj-1' });
@@ -53,22 +65,18 @@ test('Antigravity discards late responses when credentials are removed mid-fligh
     if (signOutDuringFetch) {
       rmSync(credsPath, { force: true });
     }
-    return Response.json({
-      models: {
-        'gemini-pro': {
-          displayName: 'Gemini Pro',
-          quotaInfo: { remainingFraction: 0.25, resetTime: new Date(Date.now() + 3600_000).toISOString() },
-        },
-      },
-    });
+    assert.equal(url, 'https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary');
+    assert.deepEqual(JSON.parse(String(init?.body)), { project: 'proj-1' });
+    return Response.json(summary(0.25));
   };
 
-  const first = await readAntigravitySubscription({ forceRefresh: true, fetch: mockFetch });
+  const read = () => readAntigravitySubscription({ forceRefresh: true, fetch: mockFetch, findLocalLanguageServer: async () => null });
+  const first = await read();
   assert.equal(first.status, 'ready');
   assert.equal(first.limits[0]?.usedPercent, 75);
 
   signOutDuringFetch = true;
-  const late = await readAntigravitySubscription({ forceRefresh: true, fetch: mockFetch });
+  const late = await read();
   assert.equal(late.status, 'not-signed-in');
   assert.deepEqual(late.limits, []);
 });
@@ -95,21 +103,6 @@ test('Antigravity discards local IDE quota when the IDE server or account switch
     expiry_date: Date.now() + 300_000,
   }));
 
-  const resetIso = new Date(Date.now() + 3600_000).toISOString();
-  const statusPayload = (email: string, planName: string, remainingFraction: number) => ({
-    userStatus: {
-      email,
-      planStatus: { planInfo: { planName } },
-      cascadeModelConfigData: {
-        clientModelConfigs: [{
-          label: 'Gemini Pro',
-          modelOrAlias: { model: 'gemini-pro' },
-          quotaInfo: { remainingFraction, resetTime: resetIso },
-        }],
-      },
-    },
-  });
-
   // Scenario 1: IDE server process/CSRF rotates from A to B while A's request is in flight.
   let activeServer = { baseUrl: 'http://127.0.0.1:41001', csrfToken: 'csrf-a' };
   let rotateDuringA = true;
@@ -120,10 +113,10 @@ test('Antigravity discards local IDE quota when the IDE server or account switch
         rotateDuringA = false;
         activeServer = { baseUrl: 'http://127.0.0.1:41002', csrfToken: 'csrf-b' };
       }
-      return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+      return localReply(url, 'a@example.test', 'Pro', 0.25);
     }
     if (url.startsWith('http://127.0.0.1:41002')) {
-      return Response.json(statusPayload('b@example.test', 'Free', 0.90));
+      return localReply(url, 'b@example.test', 'Free', 0.90);
     }
     throw new Error(`unexpected URL: ${url}`);
   };
@@ -157,12 +150,12 @@ test('Antigravity discards local IDE quota when the IDE server or account switch
         flipAtoBOnRead = false;
         activeAccount = 'B';
       }
-      return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+      return localReply(url, 'a@example.test', 'Pro', 0.25);
     }
     if (activeAccount === 'B') {
-      return Response.json(statusPayload('b@example.test', 'Max', 0.60));
+      return localReply(url, 'b@example.test', 'Max', 0.60);
     }
-    return Response.json(statusPayload('c@example.test', 'Ultra', 0.85));
+    return localReply(url, 'c@example.test', 'Ultra', 0.85);
   };
 
   const inPlaceSwitched = await readAntigravitySubscription({
@@ -213,21 +206,6 @@ test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503
     expiry_date: Date.now() + 300_000,
   }));
 
-  const resetIso = new Date(Date.now() + 3600_000).toISOString();
-  const statusPayload = (email: string, planName: string, remainingFraction: number) => ({
-    userStatus: {
-      email,
-      planStatus: { planInfo: { planName } },
-      cascadeModelConfigData: {
-        clientModelConfigs: [{
-          label: 'Gemini Pro',
-          modelOrAlias: { model: 'gemini-pro' },
-          quotaInfo: { remainingFraction, resetTime: resetIso },
-        }],
-      },
-    },
-  });
-
   // Case A: First GetUserStatus on A succeeds; while 2nd confirmation probe is in flight, IDE switches to B.
   let currentServer = { baseUrl: 'http://127.0.0.1:43001', csrfToken: 'csrf-a' };
   let serverACalls = 0;
@@ -235,13 +213,13 @@ test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503
     const url = String(input);
     if (url.startsWith('http://127.0.0.1:43001')) {
       serverACalls++;
-      if (serverACalls === 2) {
+      if (serverACalls === 3) {
         currentServer = { baseUrl: 'http://127.0.0.1:43002', csrfToken: 'csrf-b' };
       }
-      return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+      return localReply(url, 'a@example.test', 'Pro', 0.25);
     }
     if (url.startsWith('http://127.0.0.1:43002')) {
-      return Response.json(statusPayload('b@example.test', 'Free', 0.80));
+      return localReply(url, 'b@example.test', 'Free', 0.80);
     }
     throw new Error(`unexpected URL: ${url}`);
   };
@@ -269,7 +247,7 @@ test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503
     const url = String(input);
     if (!url.startsWith(sameServer.baseUrl)) throw new Error(`unexpected URL: ${url}`);
     probeCalls++;
-    if (probeCalls === 1) return Response.json(statusPayload('a@example.test', 'Pro', 0.25));
+    if (probeCalls <= 2) return localReply(url, 'a@example.test', 'Pro', 0.25);
     return new Response('upstream busy', { status: 503 });
   };
 
@@ -307,20 +285,7 @@ test('Antigravity discards local IDE quota when the hub disappears during the fi
   }));
 
   const ideServer = { baseUrl: 'http://127.0.0.1:44001', csrfToken: 'csrf-final' };
-  const resetIso = new Date(Date.now() + 3600_000).toISOString();
-  const mockFetch: typeof fetch = async () => Response.json({
-    userStatus: {
-      email: 'a@example.test',
-      planStatus: { planInfo: { planName: 'Pro' } },
-      cascadeModelConfigData: {
-        clientModelConfigs: [{
-          label: 'Gemini Pro',
-          modelOrAlias: { model: 'gemini-pro' },
-          quotaInfo: { remainingFraction: 0.25, resetTime: resetIso },
-        }],
-      },
-    },
-  });
+  const mockFetch: typeof fetch = async input => localReply(String(input), 'a@example.test', 'Pro', 0.25);
 
   let releaseFinalServerCheck!: () => void;
   const finalServerGate = new Promise<void>((resolve) => {
@@ -337,7 +302,7 @@ test('Antigravity discards local IDE quota when the hub disappears during the fi
     fetch: mockFetch,
     findLocalLanguageServer: async () => {
       call1FindCount++;
-      if (call1FindCount === 3) {
+      if (call1FindCount === 4) {
         notifyPausedOnFinalCheck();
         await finalServerGate;
       }
@@ -377,17 +342,13 @@ test('reads a standalone hub without Gemini OAuth and never falls back after loc
       calls.push(String(input));
       assert.equal(new Headers(init?.headers).get('authorization'), null);
       assert.equal(init?.redirect, 'error');
-      return status !== 200 ? new Response('', { status }) : Response.json({
-        userStatus: { email: 'sample@example.test', cascadeModelConfigData: { clientModelConfigs: [
-          { label: 'test model', quotaInfo: { remainingFraction: 0.5 } },
-        ] } },
-      });
+      return status !== 200 ? new Response('', { status }) : localReply(String(input), 'sample@example.test', 'Pro', 0.5);
     },
   });
   const snapshot = await read();
   assert.equal(snapshot.status, 'ready');
   assert.equal(snapshot.limits[0]?.usedPercent, 50);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.doesNotMatch(JSON.stringify(snapshot), /example.test|local-test/);
   mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
   writeFileSync(join(home, '.gemini', 'oauth_creds.json'), JSON.stringify({ access_token: 'different-account' }));

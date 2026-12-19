@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { antigravityRemainingPercent, mapAntigravityModels } from './antigravity-subscription';
 
-test('keeps every official Antigravity model pool, including exhausted pools', () => {
+test('旧版 Antigravity 模型映射保留每个有效模型，包括已耗尽的模型', () => {
   const limits = mapAntigravityModels({
     models: {
       gemini: { displayName: 'Gemini 3 Pro', quotaInfo: { remainingFraction: 0.32, resetTime: '2027-01-01T00:00:00Z' } },

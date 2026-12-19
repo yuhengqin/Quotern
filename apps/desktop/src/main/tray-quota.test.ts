@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { quotaTraySummary, quotaPopoverBounds, quotaTrayTitle } from './tray-quota';
 import { normalizeQuotaSnapshot } from '../shared/quota-analysis';
-import { mapAntigravityModels } from '../shared/antigravity-subscription';
+import { mapAntigravityModels, mapAntigravityQuotaSummary } from '../shared/antigravity-subscription';
 import { mapOpenCodeUsage } from '../shared/opencode-subscription';
 
 test('tray risk ignores stale and monetary balances and names the limiting quota', () => {
@@ -27,7 +27,18 @@ test('tray tooltip summary follows the selected native language', () => {
     text: '사용 가능한 한도 정보 없음',
   });
 });
-test('all model pools survive normalization and the exhausted fourth pool determines tray risk', () => {
+test('Antigravity 托盘摘要指明耗尽的模型组和周期', () => {
+  const limits = mapAntigravityQuotaSummary({ groups: [
+    { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.52 }] },
+    { displayName: 'Claude and GPT models', buckets: [
+      { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.46 },
+      { bucketId: '3p-5h', window: '5h', remainingFraction: 0 },
+    ] },
+  ] });
+  const provider = normalizeQuotaSnapshot('antigravity', 'Antigravity', { status: 'ready', limits });
+  assert.deepEqual(quotaTraySummary([provider]), { level: 2, text: 'Antigravity Claude and GPT models 5 小时限额 剩余 0%' });
+});
+test('旧版 Antigravity 模型快照归一化时保留所有模型，第四个耗尽的模型仍参与风险判断', () => {
   const limits = mapAntigravityModels({ data: { models: {
     a: { label: 'Same name', quotaInfo: { remainingFraction: 0.9 } },
     b: { label: 'Same name', quotaInfo: { remainingFraction: 0.8 } },

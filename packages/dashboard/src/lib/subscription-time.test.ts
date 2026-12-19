@@ -23,3 +23,13 @@ test('countdown keeps days, hours and minutes and distinguishes due from unknown
   assert.equal(formatSubscriptionCountdown(at - 1, now, 'en'), 'Awaiting update');
   assert.equal(formatSubscriptionCountdown(null, now, 'en'), null);
 });
+
+test('Antigravity 的倒计时粒度与官方用量面板一致，其他渠道保留原有取整方式', () => {
+  const now = new Date('2027-01-01T00:00:00Z');
+  const countdown = (iso: string) => formatSubscriptionCountdown(Date.parse(iso) / 1000, now, 'en', 'antigravity');
+  assert.equal(countdown('2027-01-03T19:31:00Z'), '2d 19h');
+  assert.equal(countdown('2027-01-01T04:57:19Z'), '4h 57m');
+  assert.equal(countdown('2027-01-01T00:00:10Z'), '1m');
+  assert.equal(countdown('2027-01-01T00:00:00Z'), 'Awaiting update');
+  assert.equal(formatSubscriptionCountdown(Date.parse('2027-01-01T04:57:19Z') / 1000, now, 'en'), '4h 58m');
+});

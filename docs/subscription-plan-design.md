@@ -36,7 +36,7 @@ CLI 使用 Core 订阅读取器。Tauri Desktop 通过 Node 辅助进程的 `off
 | Grok | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) 用缓存登录执行 ACP 账单查询 | 同左。自定义密钥和不兼容的账单协议不提供读数。 |
 | Kimi | 独立核对桌面 IPC 与 Code 托管登录。尊重[临时模型覆盖](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/env-vars) | 仅使用本次连接的本地服务令牌，读取回环端口 58627 的用量。 |
 | ZCode | 使用[当前区域](https://zcode.z.ai/en/docs/configuration)的凭据查询限额 | 同左。套餐查询可单独失败，不用 BigModel 凭据填补 Z.ai 缺项。 |
-| Antigravity | 先核实本地引擎和账号，旧版云端来源见下文 | 同左。模型窗口分别读取，不能推断同一重置时间代表多个独立额度池。 |
+| Antigravity | 先核实本地引擎和账号，旧版云端来源见下文 | 同左。按官方模型组读取周限额与 5 小时限额。 |
 | Qoder | App 优先，CLI 支持 [QODER_CONFIG_DIR](https://docs.qoder.com/cli/authentication)。PAT 或服务账号覆盖时不借用 CLI 缓存 | 同左。不用缺少当前账号归属的历史日志恢复额度。 |
 | MiniMax | 读取明确的 Coding Plan 密钥或单一 mcode 登录，按地区、凭据类型和身份隔离 | [mmx quota show](https://github.com/MiniMax-AI/cli) 读模型剩余百分比。按量余额单独提示。 |
 | OpenCode Go | 仅 OpenCode 数据目录里的 Go 专用登录项 | 会话内 Go 密钥。仅明确的订阅缺失错误判无订阅，普通 403 表示权限不足。 |
@@ -49,9 +49,9 @@ CLI 查找使用 [cli-runtime.ts](../packages/core/src/quota/readers/cli-runtime
 
 ### Antigravity 本地引擎
 
-macOS 与 Linux 从 `~/.gemini/antigravity/daemon/hub_<端口>.json` 读取实际 HTTP 端口。校验文件归属、进程、引擎路径及回环监听者，拒绝多个活动实例。旧 IDE 只对匹配的进程查启动参数，同样核实监听者。仅读取本机 `GetUserStatus`，复查服务和账号。身份字段只在进程内用于一致性核验及隔离。身份未知时要求两次结果一致，仅展示当前值，不建立账号历史。
+macOS 与 Linux 从 `~/.gemini/antigravity/daemon/hub_<端口>.json` 读取实际 HTTP 端口。校验文件归属、进程、引擎路径及回环监听者，拒绝多个活动实例。旧 IDE 只对匹配的进程查启动参数，同样核实监听者。从本机 `RetrieveUserQuotaSummary` 读取 `response.groups[].buckets[]`，查询前后通过 `GetUserStatus` 复核账号与套餐，每次请求后复查服务归属。身份字段只在进程内用于一致性核验及隔离。身份未知时要求两次额度摘要一致，仅展示当前值，不建立账号历史。
 
-本地引擎不依赖 Gemini OAuth。发现独立桌面服务目录但服务已停、实例切换、权限失败或响应无额度时，不换用另一个 Google 登录。兼容旧版 Cloud Code 读取路径时明确标注 Gemini OAuth 来源。本地引擎和各 IDE 的内部接口可能随版本变化。[官方 CLI](https://antigravity.google/docs/cli/commands/usage/) 另提供 `agy usage --json`，本实现没有把它当作桌面登录。
+本地引擎不依赖 Gemini OAuth。发现独立桌面服务目录但服务已停、实例切换、权限失败或响应无额度时，不换用另一个 Google 登录。兼容旧版 Cloud Code 时用 `loadCodeAssist` 获取项目，再查 `retrieveUserQuotaSummary`，明确标注 Gemini OAuth 来源。两条路径均不从模型可用性或相同的剩余比例推算分组额度。本地引擎和各 IDE 的内部接口可能随版本变化。[官方 CLI](https://antigravity.google/docs/cli/commands/usage/) 另提供 `agy usage --json`，本实现没有把它当作桌面登录。
 
 ## 实际响应字段
 
@@ -69,7 +69,7 @@ macOS 与 Linux 从 `~/.gemini/antigravity/daemon/hub_<端口>.json` 读取实�
 | [Kimi](../apps/desktop/src/shared/kimi-subscription.ts) | `limits`、`region`、可选 `source` | 区分账号区域与读取来源 |
 | [ZCode](../apps/desktop/src/shared/zcode-subscription.ts) | `limits`、`provider` | 保留提供方区别 |
 | [OpenCode](../apps/desktop/src/shared/opencode-subscription.ts) | `limits`，含 `five-hour`、`weekly`、`monthly` | 优先解析官方 `usage.*.percent/resetsAt`；兼容旧 `*Usage.usagePercent/resetInSec`。月周期长度未知时保留 `null` |
-| [Antigravity](../apps/desktop/src/shared/antigravity-subscription.ts) | 全部有效模型的 `limits` | 每个模型独立读取 `resetTime`，不再将原始池截成两个 |
+| [Antigravity](../apps/desktop/src/shared/antigravity-subscription.ts) | 以 `bucketId` 标识的 `limits`，保留 `groupLabel` 和周期 | 用 `remainingFraction` 计算剩余比例。各窗口独立读取 `resetTime`，满额窗口不显示滚动的重置时间 |
 
 当前 shared 快照均含 `status`、`planLabel`、`message`、`fetchedAt` 和 `stale`；具体状态枚举、空值与附加字段由各类型定义。`fetchedAt` 与 `resetsAt` 使用 Unix 秒：前者表示获取时间，后者表示窗口刷新或到期时间，不能混用。
 

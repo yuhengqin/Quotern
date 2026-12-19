@@ -10,7 +10,7 @@ import { canonicalSubscriptionPlanLabel } from '../shared/subscription-plan.js';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
-  mapAntigravityModels,
+  mapAntigravityQuotaSummary,
   type AntigravitySubscriptionSnapshot,
 } from '../shared/antigravity-subscription.js';
 
@@ -192,22 +192,6 @@ async function findLocalLanguageServer(): Promise<LocalLanguageServer | null> {
   return active;
 }
 
-function localStatusModels(value: unknown): unknown {
-  const root = asRecord(value);
-  const status = asRecord(root?.userStatus) ?? root;
-  const array = Array.isArray(asRecord(status?.cascadeModelConfigData)?.clientModelConfigs)
-    ? asRecord(status?.cascadeModelConfigData)?.clientModelConfigs as unknown[]
-    : [];
-  const models: Record<string, unknown> = {};
-  for (const config of array) {
-    const item = asRecord(config);
-    const alias = asRecord(item?.modelOrAlias);
-    const id = typeof alias?.model === 'string' ? alias.model : typeof item?.label === 'string' ? item.label : null;
-    if (id) models[id] = { displayName: item?.label, quotaInfo: item?.quotaInfo };
-  }
-  return { models };
-}
-
 function localStatusPlan(value: unknown): string | null {
   const root = asRecord(value);
   const status = asRecord(root?.userStatus) ?? root;
@@ -225,11 +209,7 @@ function pickLocalIdentityFields(record: Record<string, unknown> | null): Record
   return picked;
 }
 
-function localStatusSignature(
-  value: unknown,
-  planLabel: string | null,
-  limits: AntigravitySubscriptionSnapshot['limits'],
-): string {
+function localStatusIdentity(value: unknown): string | null {
   const root = asRecord(value);
   const status = asRecord(root?.userStatus) ?? root;
   const identity = {
@@ -238,45 +218,12 @@ function localStatusSignature(
     user: pickLocalIdentityFields(asRecord(status?.user)),
     account: pickLocalIdentityFields(asRecord(status?.account)),
   };
-  const hasExplicitIdentity = Object.values(identity).some((group) => Object.keys(group).length > 0);
-  const payload = hasExplicitIdentity ? identity : { planLabel, limits };
-  return `${hasExplicitIdentity ? 'id' : 'shape'}:${createHash('sha256').update(JSON.stringify(payload)).digest('hex')}`;
+  if (!Object.values(identity).some(group => Object.keys(group).length > 0)) return null;
+  return 'id:' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
-
-type LocalServerQueryResult =
-  | { kind: 'ok'; planLabel: string | null; limits: AntigravitySubscriptionSnapshot['limits']; signature: string }
-  | { kind: 'http-error'; status: number }
-  | { kind: 'empty' }
-  | { kind: 'error' };
 
 function sameLocalServer(a: LocalLanguageServer | null, b: LocalLanguageServer | null): boolean {
   return Boolean(a && b && a.baseUrl === b.baseUrl && a.csrfToken === b.csrfToken);
-}
-
-async function queryLocalLanguageServer(
-  server: LocalLanguageServer,
-  fetchImpl: typeof fetch,
-): Promise<LocalServerQueryResult> {
-  try {
-    const response = await fetchImpl(`${server.baseUrl}/exa.language_server_pb.LanguageServerService/GetUserStatus`, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json', 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
-        'X-Codeium-Csrf-Token': server.csrfToken,
-      },
-      body: JSON.stringify({ metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' } }),
-      redirect: 'error',
-      signal: AbortSignal.timeout(2_500),
-    });
-    if (!response.ok) return { kind: 'http-error', status: response.status };
-    const value = await response.json();
-    const limits = mapAntigravityModels(localStatusModels(value));
-    if (!limits.length) return { kind: 'empty' };
-    const planLabel = localStatusPlan(value);
-    return { kind: 'ok', planLabel, limits, signature: localStatusSignature(value, planLabel, limits) };
-  } catch {
-    return { kind: 'error' };
-  }
 }
 
 async function readLocalLanguageServerQuota(
@@ -284,28 +231,65 @@ async function readLocalLanguageServerQuota(
   order: number,
 ): Promise<AntigravitySubscriptionSnapshot> {
   const changed = () => unavailable('temporarily-unavailable', 'Antigravity 账号或本地服务已变化，请刷新额度');
-  let first: string | undefined;
-  for (let probe = 0; probe < 2; probe++) {
-    const result = await queryLocalLanguageServer(server, fetchImpl);
-    if (!sameLocalServer(server, await findServer()) || order !== latestObservedOrder) return changed();
-    if (result.kind === 'http-error' && (result.status === 401 || result.status === 403)) {
-      return unavailable('access-denied', '无法访问 Antigravity 本地服务，请检查应用登录与权限');
+  const failed = () => unavailable('temporarily-unavailable', '暂时无法读取 Antigravity 本地配额');
+  const query = async (method: 'GetUserStatus' | 'RetrieveUserQuotaSummary'): Promise<
+    { value: unknown } | { error: AntigravitySubscriptionSnapshot }
+  > => {
+    const body = method === 'GetUserStatus'
+      ? { metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' } }
+      : { request: {} };
+    let response: Response, value: unknown;
+    try {
+      response = await fetchImpl(`${server.baseUrl}/exa.language_server_pb.LanguageServerService/${method}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json', 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1',
+          'X-Codeium-Csrf-Token': server.csrfToken,
+        },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(method === 'GetUserStatus' ? 2_500 : REQUEST_TIMEOUT_MS),
+      });
+      if (response.ok) value = await response.json();
+    } catch {
+      return { error: failed() };
     }
-    if (result.kind === 'http-error' && result.status === 429) {
-      return unavailable('temporarily-unavailable', 'Antigravity 配额请求过于频繁，请稍后重试');
+    if (!sameLocalServer(server, await findServer()) || order !== latestObservedOrder) return { error: changed() };
+    if (response.status === 401 || response.status === 403) {
+      return { error: unavailable('access-denied', '无法访问 Antigravity 本地服务，请检查应用登录与权限') };
     }
-    if (result.kind !== 'ok') return unavailable('temporarily-unavailable', result.kind === 'empty'
-      ? 'Antigravity 未返回模型额度，请检查应用登录状态' : '暂时无法读取 Antigravity 本地配额');
-    if (first === undefined) { first = result.signature; continue; }
-    if (first !== result.signature) return changed();
-    const at = Math.floor(Date.now() / 1000);
-    const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', planLabel: result.planLabel, limits: result.limits, fetchedAt: at, stale: false, message: null };
-    // A stable local identity can isolate samples. The shape of quota windows alone never identifies a user.
-    const verified = first.startsWith('id:');
-    if (verified) markQuotaIdentity(snapshot, ['antigravity-ide', first]);
-    return markQuotaEvidence(snapshot, { source: 'native', observer: 'Antigravity 本地服务', observedAt: at, identityVerified: verified });
+    if (response.status === 429) return { error: unavailable('temporarily-unavailable', 'Antigravity 配额请求过于频繁，请稍后重试') };
+    const root = asRecord(value);
+    if (!response.ok || !root) return { error: failed() };
+    if (method === 'GetUserStatus') {
+      const status = 'userStatus' in root ? asRecord(root.userStatus) : root;
+      if (!status || !Object.keys(status).length) return { error: failed() };
+    }
+    return { value };
+  };
+
+  // 额度摘要不含账号标识，查询前后都需要核对同一账号和本地服务。
+  const before = await query('GetUserStatus');
+  if ('error' in before) return before.error;
+  const identity = localStatusIdentity(before.value);
+  const planLabel = localStatusPlan(before.value);
+  const summary = await query('RetrieveUserQuotaSummary');
+  if ('error' in summary) return summary.error;
+  const limits = mapAntigravityQuotaSummary(summary.value);
+  if (!limits.length) return unavailable('temporarily-unavailable', 'Antigravity 未返回分组额度，请检查应用版本和登录状态');
+  if (!identity) {
+    const confirm = await query('RetrieveUserQuotaSummary');
+    if ('error' in confirm) return confirm.error;
+    if (JSON.stringify(limits) !== JSON.stringify(mapAntigravityQuotaSummary(confirm.value))) return changed();
   }
-  return changed();
+  const after = await query('GetUserStatus');
+  if ('error' in after) return after.error;
+  if (localStatusIdentity(after.value) !== identity || localStatusPlan(after.value) !== planLabel) return changed();
+
+  const at = Math.floor(Date.now() / 1000);
+  const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', planLabel, limits, fetchedAt: at, stale: false, message: null };
+  if (identity) markQuotaIdentity(snapshot, ['antigravity-ide', identity]);
+  return markQuotaEvidence(snapshot, { source: 'native', observer: 'Antigravity 本地服务', observedAt: at, identityVerified: identity !== null });
 }
 
 async function verifyAntigravityCredentials(
@@ -364,16 +348,17 @@ async function fetchFreshAntigravitySubscription(
     }
     if (assist.status === 429) return staleFallback(key, 'Antigravity 配额请求过于频繁，请稍后重试');
     if (assist.status < 200 || assist.status >= 300) return staleFallback(key, '暂时无法读取 Antigravity 订阅配额');
-    const models = await requestCloudCode('/v1internal:fetchAvailableModels', credentials.accessToken, projectId(assist.value) ? { project: projectId(assist.value) } : {}, fetchImpl);
-    const verifiedModels = await verifyAntigravityCredentials(key, generation);
-    if (!verifiedModels.ok) return verifiedModels.snapshot;
-    if (models.status === 403) { lastSuccess = null; return unavailable('access-denied', 'Antigravity 云端额度访问受限'); }
-    if (models.status === 401) {
+    const project = projectId(assist.value);
+    const summary = await requestCloudCode('/v1internal:retrieveUserQuotaSummary', credentials.accessToken, project ? { project } : {}, fetchImpl);
+    const verifiedSummary = await verifyAntigravityCredentials(key, generation);
+    if (!verifiedSummary.ok) return verifiedSummary.snapshot;
+    if (summary.status === 403) { lastSuccess = null; return unavailable('access-denied', 'Antigravity 云端额度访问受限'); }
+    if (summary.status === 401) {
       if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
       return unavailable('expired', 'Antigravity 登录已过期，请重新登录');
     }
-    if (models.status === 429) return staleFallback(key, 'Antigravity 配额请求过于频繁，请稍后重试');
-    const limits = models.status >= 200 && models.status < 300 ? mapAntigravityModels(models.value) : [];
+    if (summary.status === 429) return staleFallback(key, 'Antigravity 配额请求过于频繁，请稍后重试');
+    const limits = summary.status >= 200 && summary.status < 300 ? mapAntigravityQuotaSummary(summary.value) : [];
     if (!limits.length) return staleFallback(key, 'Antigravity 暂未返回可用的订阅配额');
     const snapshot: AntigravitySubscriptionSnapshot = { status: 'ready', planLabel: antigravityPlan(assist.value), limits, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: '使用 Gemini OAuth 账号查询的云端额度' };
     markQuotaEvidence(markQuotaIdentity(snapshot, credentials), {

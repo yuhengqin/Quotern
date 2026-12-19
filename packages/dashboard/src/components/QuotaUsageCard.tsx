@@ -11,7 +11,7 @@ import type { SubscriptionChannelId } from 'quotern-core/quota/shared/subscripti
 import { SubscriptionBrandIcon } from './SubscriptionBrandIcon';
 import { formatCost } from 'quotern-i18n/usage-numbers';
 import { formatSubscriptionResetTime, formatSubscriptionCountdown } from '../lib/subscription-time';
-import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows, primaryQuotaWindow } from 'quotern-core/quota/shared/quota-presentation';
+import { commonQuotaResetAt, groupAntigravityWindows, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows, primaryQuotaWindow } from 'quotern-core/quota/shared/quota-presentation';
 import { QuotaServiceDetails } from './QuotaServiceDetails';
 import { FilterSelectPopover } from './FilterMenu';
 import { QuotaRecoveryActions } from './QuotaRecoveryActions';
@@ -213,8 +213,11 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   const preferredWindow = preferences.preferredWindows?.[provider.id];
   const primary = primaryQuotaWindow(provider, preferredWindow, now.getTime() / 1000);
   const risk = primaryQuotaWindow(provider, undefined, now.getTime() / 1000);
-  const windows = [...new Set([primary, risk, ...sortQuotaWindows(provider.windows)].filter((window): window is QuotaWindow => window !== null))];
-  const visibleWindows = windows.slice(0, summaryOnly ? 1 : 3);
+  const modelGroups = providerType === 'antigravity' && provider.windows.length > 0 && provider.windows.every(window => window.groupLabel)
+    ? groupAntigravityWindows(provider.windows, primary && primary.id === preferredWindow ? primary : undefined)
+    : null;
+  const windows = modelGroups?.flat() ?? [...new Set([primary, risk, ...sortQuotaWindows(provider.windows)].filter((window): window is QuotaWindow => window !== null))];
+  const visibleWindows = summaryOnly ? (primary ? [primary] : windows.slice(0, 1)) : modelGroups ? windows : windows.slice(0, 3);
   const details = quotaDisplayDetails(providerType, provider.details);
   const forecasts = quotaForecasts(providerType, provider.windows, provider.analyses, Date.now() / 1000);
   const trendWindows = quotaTrendWindows(providerType, provider.windows);
@@ -230,7 +233,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
       {summary.text}
     </p>
   </div>;
-  const commonReset = commonQuotaResetAt(provider.windows);
+  const commonReset = modelGroups ? null : commonQuotaResetAt(provider.windows);
   const access = provider.access;
   const automaticCli = access?.method === 'official-cli';
   const automatic = automaticCli || access?.method === 'local-session';
@@ -258,7 +261,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   const refresh = async () => {
     try { setError(null); setRefreshing(true); await onRefresh(provider.id); }
     catch { setError('refreshFailed'); }
-    finally { setRefreshing(false); }
+    finally { setNow(new Date()); setRefreshing(false); }
   };
   const hasSelectedText = (card: HTMLElement) => {
     const selection = window.getSelection();
@@ -272,6 +275,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   };
   const openDetails = (section: 'quota' | 'credits' | 'service' = 'quota', trigger = triggerRef.current) => {
     if (layoutControls) return;
+    setNow(new Date());
     trigger?.focus({ preventScroll: true });
     hideHint();
     setServiceOpen(section === 'service');
@@ -307,6 +311,27 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
       </Popover.Content>
     </Popover>
     : <span data-quota-detail-credits role="img" aria-label={creditLabel} title={creditLabel} className="inline-flex items-center gap-1 rounded-full bg-default px-2 py-1 text-xs tabular-nums"><Copy aria-hidden="true" className="size-3.5" />{creditCount}</span>);
+  const renderWindows = (detailed: boolean) => {
+    const groups = detailed || !summaryOnly ? modelGroups : null;
+    const row = (window: QuotaWindow, index: number) => (
+      <QuotaWindowRow key={window.id} providerId={providerType} window={window} analysis={provider.analyses[window.id]}
+        stale={provider.stale || provider.status !== 'ready'} hideReset={commonReset !== null} sharedReset={index === 0 ? sharedReset : null}
+        now={now} dateMode={dateMode} onToggleResetTime={toggleResetTime} saving={saving} inGroup={Boolean(groups)}
+        detailed={detailed} primary={detailed && window === (primary ?? windows[0])}
+        highlighted={detailed && activeTarget?.windowId === window.id} creditBadge={detailed && index === 0 ? creditBadge : null}
+        etaAt={detailed ? forecasts.get(window.id) : undefined} showSparkline={detailed && preferences.showSparkline && trendWindows.has(window.id)}>
+        {!detailed && window.id === summary?.window.id && summaryLine}
+      </QuotaWindowRow>
+    );
+    if (!groups) return (detailed ? windows : visibleWindows).map(row);
+    return groups.map(group => (
+      <section key={group[0].groupLabel} aria-label={group[0].groupLabel}
+        className={`flex min-w-0 flex-col ${detailed ? 'gap-3' : preferences.compact ? 'gap-1' : 'gap-1.5'}`}>
+        <h3 className={`break-words font-semibold text-foreground ${detailed ? 'text-sm' : 'text-xs'}`}>{group[0].groupLabel}</h3>
+        {group.map(row)}
+      </section>
+    ));
+  };
   const serviceDetails = status && service && <QuotaServiceDetails providerLabel={provider.label} status={status} statusLabel={service.label} dotClassName={service.dotClassName}
     showSummary={detailsOpen} isOpen={serviceOpen && (!activeTarget || Boolean(navigation))} onOpenChange={setServiceOpen}
     selected={preferences.serviceComponents?.[providerType as SubscriptionChannelId]} saving={saving} saveError={error === 'serviceSaveFailed' ? errorMessage ?? undefined : undefined}
@@ -358,9 +383,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
       {proof?.identityVerified && proof.accountRef && <p className="text-xs text-muted">{t('usage.profiles.accountId', { id: proof.accountRef.slice(0, 8) })}</p>}
       {provider.provenance?.source === 'omp' && <p className="text-[10px] text-muted">{t('usage.quota.ompRecord', { date: provider.provenance.observedAt ? queryDate(provider.provenance.observedAt, locale) : t('usage.quota.timeUnknown') })}{provider.provenance.identityVerified ? '' : ` · ${t('usage.quota.identityUnverified')}`}</p>}
       {hasReading && <div className={`flex flex-col ${preferences.compact ? 'gap-1.5' : 'gap-3'}`}>
-        {visibleWindows.map((window, index) => <QuotaWindowRow key={window.id} providerId={providerType} window={window} analysis={provider.analyses[window.id]} stale={provider.stale || provider.status !== 'ready'} hideReset={commonReset !== null} sharedReset={index === 0 ? sharedReset : null} now={now} dateMode={dateMode} onToggleResetTime={toggleResetTime} saving={saving}>
-          {window.id === summary?.window.id && summaryLine}
-        </QuotaWindowRow>)}
+        {renderWindows(false)}
         {(!summaryOnly || !windows.length) && details.map(detail => { const localized = localizeQuotaDetail(locale, detail); return <div key={detail.id} className="flex justify-between gap-2 text-xs"><span className="text-muted">{localized.label}</span><span>{localized.text}</span></div>; })}
       </div>}
       {showSecondaryRisk && <p className="text-xs text-warning">{localizeQuotaWindowLabel(locale, providerType, risk)} · {t('usage.quota.remaining', { percent: Math.round(100 - risk.usedPercent) })}</p>}
@@ -375,7 +398,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
       {severeServiceWarning && <p role="status" className={`flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 ${grouped ? 'w-full' : ''}`}>
         {t('usage.quota.officialService', { status: severeServiceWarning.label })}
       </p>}
-      {provider.windows.length > (summaryOnly ? 1 : 3) && <span className="text-[10px] text-muted">{t('usage.quota.moreWindows', { count: provider.windows.length - (summaryOnly ? 1 : 3) })}</span>}
+      {provider.windows.length > visibleWindows.length && <span className="text-[10px] text-muted">{t('usage.quota.moreWindows', { count: provider.windows.length - visibleWindows.length })}</span>}
     </Card.Content>
     <span ref={hintRef} id={hintId} role="tooltip" style={hintPosition} className={`floating-tooltip-surface pointer-events-none absolute z-20 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-sm transition-opacity duration-[var(--motion-feedback)] ease-[var(--motion-settle)] group-has-[[data-quota-action]:hover]:hidden group-has-[[data-quota-action]:focus-visible]:hidden motion-reduce:transition-none ${hintVisible && !panelOpen && !layoutControls ? 'visible opacity-100' : 'invisible opacity-0'}`}>{t('usage.quota.openDetails')}</span>
     </Card>
@@ -391,7 +414,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
           </Modal.Header>
           <Modal.Body ref={detailsBody} className="flex flex-col gap-4">
             {activeTarget?.windowId && !windows.some(window => window.id === activeTarget.windowId) && <p role="status" className="text-sm text-warning">{t('island.quota.windowUnavailable')}</p>}
-            {windows.map((window, index) => <QuotaWindowRow key={window.id} providerId={providerType} window={window} analysis={provider.analyses[window.id]} etaAt={forecasts.get(window.id)} showSparkline={preferences.showSparkline && trendWindows.has(window.id)} stale={provider.stale || provider.status !== 'ready'} hideReset={commonReset !== null} sharedReset={index === 0 ? sharedReset : null} now={now} dateMode={dateMode} onToggleResetTime={toggleResetTime} saving={saving} detailed primary={index === 0} highlighted={activeTarget?.windowId === window.id} creditBadge={index === 0 ? creditBadge : null} />)}
+            {renderWindows(true)}
             {!windows.length && showCredits && <div>{creditBadge}</div>}
             {providerType !== 'codex' && provider.resetCredits !== null && <p className="text-sm">{t('usage.quota.resetCredits', { count: provider.resetCredits })}</p>}
             {details.map(detail => { const localized = localizeQuotaDetail(locale, detail); return <div key={detail.id} className="flex justify-between gap-3 text-sm"><span className="text-muted">{localized.label}</span><span>{localized.text}</span></div>; })}
@@ -404,7 +427,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
               onChange={key => { if (key !== null) void apply({ preferredWindows: { [provider.id]: String(key).startsWith('window:') ? String(key).slice(7) : '' } }); }}>
               <Label>{t('island.quota.preferredWindow')}</Label><Select.Trigger aria-disabled={saving}><Select.Value /><Select.Indicator /></Select.Trigger>
               <FilterSelectPopover><ListBox><ListBox.Item id="automatic" textValue={t('island.quota.automatic')}>{t('island.quota.automatic')}<ListBox.ItemIndicator /></ListBox.Item>
-                {sortQuotaWindows(provider.windows).map(window => <ListBox.Item key={window.id} id={`window:${window.id}`} textValue={localizeQuotaWindowLabel(locale, providerType, window)}><span className="whitespace-normal break-words">{localizeQuotaWindowLabel(locale, providerType, window)}</span><ListBox.ItemIndicator /></ListBox.Item>)}
+                {(modelGroups ? windows : sortQuotaWindows(provider.windows)).map(window => <ListBox.Item key={window.id} id={`window:${window.id}`} textValue={localizeQuotaWindowLabel(locale, providerType, window)}><span className="whitespace-normal break-words">{localizeQuotaWindowLabel(locale, providerType, window)}</span><ListBox.ItemIndicator /></ListBox.Item>)}
               </ListBox></FilterSelectPopover>
             </Select>}
             {providerType === 'claude' && !access && <Button size="sm" variant="tertiary" className="w-fit" onPress={() => void onOpenExternal('https://claude.ai/settings/usage')}>{t('usage.quota.claudeUsage')} ↗</Button>}
@@ -506,11 +529,13 @@ function QuotaCommonResetTime({ at, now, dateMode, onToggle, saving }: { at: num
   return <span data-quota-common-reset><QuotaResetTime text={text!} absolute={formatSubscriptionResetTime(at, now, true, locale) ?? undefined} dateMode={dateMode} onToggle={onToggle} saving={saving} /></span>;
 }
 
-function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = false, stale, detailed = false, primary = false, highlighted = false, hideReset = false, sharedReset, creditBadge, now, dateMode, onToggleResetTime, saving, children }: { providerId: string; window: QuotaWindow; analysis?: QuotaAnalysis; etaAt?: number; showSparkline?: boolean; stale: boolean; detailed?: boolean; primary?: boolean; highlighted?: boolean; hideReset?: boolean; sharedReset?: ReactNode; creditBadge?: ReactNode; now: Date; dateMode: boolean; onToggleResetTime?: () => void; saving?: boolean; children?: ReactNode }) {
+function QuotaWindowRow({ providerId, window, inGroup, analysis, etaAt, showSparkline = false, stale, detailed = false, primary = false, highlighted = false, hideReset = false, sharedReset, creditBadge, now, dateMode, onToggleResetTime, saving, children }: { providerId: string; window: QuotaWindow; inGroup?: boolean; analysis?: QuotaAnalysis; etaAt?: number; showSparkline?: boolean; stale: boolean; detailed?: boolean; primary?: boolean; highlighted?: boolean; hideReset?: boolean; sharedReset?: ReactNode; creditBadge?: ReactNode; now: Date; dateMode: boolean; onToggleResetTime?: () => void; saving?: boolean; children?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const locale = (i18n.resolvedLanguage ?? 'zh-CN') as SupportedLocale;
   const label = localizeQuotaWindowLabel(locale, providerId, window);
-  const reset = hideReset ? null : dateMode ? formatSubscriptionResetTime(window.resetsAt, now, false, locale) : formatSubscriptionCountdown(window.resetsAt, now, locale);
+  const rowLabel = inGroup ? localizeQuotaWindowLabel(locale, providerId, { ...window, groupLabel: undefined }) : label;
+  const reset = hideReset ? null : dateMode ? formatSubscriptionResetTime(window.resetsAt, now, false, locale)
+    : formatSubscriptionCountdown(window.resetsAt, now, locale, providerId === 'antigravity' ? 'antigravity' : 'standard');
   const paceText = analysis ? localizeQuotaPaceLabel(locale, analysis) : null;
   const remaining = 100 - window.usedPercent;
   const amount = window.balance ? formatCost(window.balance.remaining, window.balance.currency, locale)
@@ -530,7 +555,7 @@ function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = f
   return <div data-quota-window={detailed ? window.id : undefined} tabIndex={detailed ? -1 : undefined} className={`flex min-w-0 flex-col ${detailed ? 'gap-2' : 'gap-1'} rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent ${highlighted ? 'bg-accent/5 ring-2 ring-accent/40' : ''}`}>
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <div className={`min-w-0 max-w-full break-words ${detailed ? 'flex flex-wrap items-baseline gap-x-2 text-sm text-foreground' : 'text-muted'}`}>
-        {label}{!detailed && <span aria-hidden="true"> · </span>}<span data-quota-remaining className="whitespace-nowrap text-xs font-normal text-muted">{prefix}<span data-quota-window-value className={`font-semibold tabular-nums ${primary ? 'text-2xl' : detailed ? 'text-lg' : ''}`} style={{ color }}>{amount}</span>{suffix}</span>
+        {rowLabel}{!detailed && <span aria-hidden="true"> · </span>}<span data-quota-remaining className="whitespace-nowrap text-xs font-normal text-muted">{prefix}<span data-quota-window-value className={`font-semibold tabular-nums ${primary ? 'text-2xl' : detailed ? 'text-lg' : ''}`} style={{ color }}>{amount}</span>{suffix}</span>
       </div>
       {creditBadge}
       {resetControl && <div className="ml-auto min-w-0 max-w-full text-end">{resetControl}</div>}

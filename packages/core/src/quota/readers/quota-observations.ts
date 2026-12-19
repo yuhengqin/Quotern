@@ -4,6 +4,7 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { queryDbJson, readSqliteWithSnapshot } from '../../parsers/sqlite.js';
 import type { QuotaWindow } from '../shared/quota.js';
+import { antigravityBucket } from '../shared/antigravity-subscription.js';
 import { markQuotaIdentity, copyQuotaIdentity, markQuotaEvidence, privateQuotaEvidence, type QuotaAccountEvidence } from './quota-identity.js';
 export { markQuotaEvidence, quotaEvidence } from './quota-identity.js';
 
@@ -86,9 +87,15 @@ export function observationsFromOMPRows(rows: readonly Obj[], now = Date.now() /
     }
     if (provider === 'opencode') { if (limit === 'rolling-5h') { id = 'five-hour'; duration = 18000; } else if (limit === 'weekly') { id = 'weekly'; duration = 604800; } else if (limit === 'monthly') { id = 'monthly'; duration = 2592000; } }
     if (provider === 'grok') { if (limit === 'xai-oauth:credits:1w') { id = 'weekly'; duration = 604800; } else if (limit === 'xai-oauth:included:1mo') { id = 'monthly'; duration = 2592000; } }
-    if (provider === 'antigravity' && ['gemini-weekly', '3p-weekly'].includes(limit)) { id = limit; duration = 604800; }
+    if (provider === 'antigravity') {
+      const bucket = antigravityBucket(limit);
+      if (!bucket || fraction > 1) continue;
+      id = limit;
+      duration = bucket.window === 'weekly' ? 604800 : 18000;
+      groupLabel = bucket.groupLabel;
+    }
     if (!id) continue;
-    duration = durations.get(label) ?? duration;
+    if (provider !== 'antigravity') duration = durations.get(label) ?? duration;
     const service = { codex: 'openai', claude: 'anthropic', grok: 'xai', opencode: 'opencode', antigravity: 'google' }[provider];
     const accountKey = text(row.account_key);
     const account: Account = { service, accountId: text(row.account_id), email: text(row.email), ...(provider === 'claude' ? { organizationId: claudeOrganization(accountKey) } : {}) };
@@ -97,8 +104,9 @@ export function observationsFromOMPRows(rows: readonly Obj[], now = Date.now() /
     const group = groups.get(key) ?? { provider, account, windows: new Map() };
     const at = stamp / 1000;
     const prior = group.windows.get(id);
+    const resetsAt = typeof row.resets_at === 'number' && row.resets_at > 0 ? row.resets_at / 1000 : null;
     if (!prior || prior.at < at) group.windows.set(id, { at, window: { id, ...(groupLabel ? { groupLabel } : {}), label: duration === 18000 ? '5h' : duration === 604800 ? '7d' : duration === 2592000 ? '30d' : text(row.label).slice(0, 60) || id,
-      usedPercent: Math.min(100, fraction * 100), resetsAt: typeof row.resets_at === 'number' && row.resets_at > 0 ? row.resets_at / 1000 : null, durationSeconds: duration } });
+      usedPercent: Math.min(100, fraction * 100), resetsAt: provider === 'antigravity' && fraction === 0 ? null : resetsAt, durationSeconds: duration } });
     groups.set(key, group);
   }
   return [...groups].map(([key, group]) => {

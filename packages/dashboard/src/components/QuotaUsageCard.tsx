@@ -369,7 +369,7 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
         ? access.url && <Button data-quota-action size="sm" variant="tertiary" className="w-fit" onPress={() => void onOpenExternal(access.url!)}>{t(access.destination === 'guide' ? 'quotaAccess.guide' : 'quotaAccess.usage')} ↗</Button>
         : access.method === 'api-key' && onAuthorize && <Button data-quota-action size="sm" variant="tertiary" className="w-fit" onPress={() => openDetails()}>{t(access.connected ? 'quotaAccess.manage' : 'quotaAccess.connect')}</Button>)}
       {(message || error) && <div className={`flex items-center justify-between gap-2 ${grouped ? 'min-w-0 flex-1' : compact ? 'min-h-8' : ''}`}>
-        <p role={firstRead && !error ? undefined : 'status'} className={`text-xs text-muted ${grouped ? 'truncate' : ''}`} title={grouped ? errorMessage ?? message ?? undefined : undefined}>{errorMessage ?? message}</p>
+        <p role={firstRead && !error ? undefined : 'status'} className={`text-xs text-muted ${grouped ? summaryOnly ? 'truncate' : 'line-clamp-2 min-w-0 [overflow-wrap:anywhere]' : ''}`} title={grouped ? errorMessage ?? message ?? undefined : undefined}>{errorMessage ?? message}</p>
         {(retryable || error === 'refreshFailed') && <Button data-quota-action data-quota-retry aria-label={t('usage.quota.retryAria', { provider: provider.label })} className="h-auto min-h-7 shrink-0 px-2" size="sm" variant="tertiary" isPending={busy} onPress={() => void refresh()}>{busy ? t('usage.quota.retrying') : t('usage.quota.retry')}</Button>}
       </div>}
       {severeServiceWarning && <p role="status" className={`flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 ${grouped ? 'w-full' : ''}`}>

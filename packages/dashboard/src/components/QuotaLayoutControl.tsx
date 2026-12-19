@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Card, Checkbox, Popover } from '@heroui/react';
-import { ChevronRight, GripVertical, MoreHorizontal, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronRight, GripVertical, MoreHorizontal, Pencil } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { registerMessages } from 'quotern-i18n';
 import type { QuotaProviderState } from 'quotern-core/quota/shared/quota';
@@ -155,6 +155,7 @@ export function QuotaLayoutCards({ editor, navigationId, children }: { editor: Q
   const render = (provider: QuotaProviderState, statusRow: boolean) => <QuotaLayoutItem key={provider.id} provider={provider} editor={editor} statusRow={statusRow}>{controls => children(provider, controls, statusRow)}</QuotaLayoutItem>;
   const checking = others.some(provider => provider.queriedAt === null && provider.status !== 'authorization-required');
   const toggleLabel = main.length ? 'quota.others' : expanded ? 'quota.collapse' : 'quota.showAll';
+  const Indicator = expanded ? ChevronDown : ChevronRight;
   return <>
     {stableGroups.map(group => group.statusOnly
     ? <Card key={group.key} data-quota-status-group={group.key} role="group" aria-label={t('usage.quota.statusGroup')} variant="secondary" className={`grid min-w-0 self-start gap-1 overflow-visible p-1 ${onlyStatuses || group.providers.length > 4 ? 'col-span-full grid-cols-subgrid' : ''}`.trim()}>{group.providers.map(provider => render(provider, true))}</Card>
@@ -164,7 +165,7 @@ export function QuotaLayoutCards({ editor, navigationId, children }: { editor: Q
         {!main.length && !expanded && <span role="status" className="text-sm text-muted">{t(checking ? 'quota.checking' : 'quota.noneConfigured')}</span>}
         <Button size="sm" variant="tertiary" className="pressable-control" data-quota-others
           aria-expanded={expanded} aria-controls={panelId} onPress={() => setExpanded(!expanded)}>
-          <ChevronRight aria-hidden="true" size={15} className={`chevron-indicator ${expanded ? 'rotate-90' : ''}`} />
+          <Indicator aria-hidden="true" size={15} />
           {t(toggleLabel, { count: others.length })}
         </Button>
       </div>

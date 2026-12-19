@@ -324,6 +324,12 @@ async function exerciseHomeChannels({ client, window, mode, quota, publish, unti
   await until(() => client.evaluate(`${toggle}?.getAttribute('aria-expanded') === 'false'`), mode + ' unused channels folded');
   assert.deepEqual(await order(), ['codex', 'claude']);
   assert.match(await client.evaluate(`${toggle}.textContent`), /其他渠道（3）/);
+  const arrow = () => client.evaluate(`${toggle}.querySelector('svg path').getAttribute('d')`);
+  const closedArrow = await arrow();
+  assert.equal(await client.evaluate(`(() => {
+    const note = document.querySelector('[data-quota-card="claude"] [role="status"]');
+    return note.textContent.includes('自定义服务') && note.scrollWidth <= note.clientWidth + 1 && note.scrollHeight <= note.clientHeight + 1;
+  })()`), true, 'custom provider message fits on the home page');
   await client.click(textButton('编辑布局'));
   await until(() => client.evaluate('document.querySelectorAll("[data-quota-drag-handle]").length === 2'), 'only edit visible channels');
   await client.click(textButton('完成'));
@@ -332,6 +338,7 @@ async function exerciseHomeChannels({ client, window, mode, quota, publish, unti
   await client.evaluate(`${toggle}.focus(); true`);
   await client.key('Enter');
   await until(() => client.evaluate(`${group}?.children.length === 3`), 'keyboard expands all unconfigured channels');
+  assert.notEqual(await arrow(), closedArrow, 'expanded indicator changes independently of SVG rotation');
   assert.deepEqual(await order(), ['codex', 'claude', 'gemini', 'deepseek', 'copilot']);
   await client.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 820, deviceScaleFactor: 1, mobile: false });
   await client.evaluate(`${toggle}.scrollIntoView({block:"start"}); true`);

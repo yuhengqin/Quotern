@@ -32,6 +32,8 @@ test('rebuild preserves all absolute revisions, recomputes totals and the manife
   const { dir, out } = await fixture(t);
   await writeFile(join(dir, 'queue/manifest.json'), 'corrupt');
   await writeFile(join(dir, 'session-token.txt'), 'secret');
+  const notes = JSON.stringify({ version: 1, revision: 3, monthlyUsd: { ['codex:' + 'a'.repeat(64)]: 20 }, tasks: [] });
+  await writeFile(join(dir, 'analysis-notes.json'), notes);
   const before = await snapshot(dir);
   const result = await rebuildUsageHistory(dir, out, { now });
   assert.equal(result.correctedTotals, 1);
@@ -39,6 +41,7 @@ test('rebuild preserves all absolute revisions, recomputes totals and the manife
   assert.equal(result.summary.tokens, 27);
   assert.deepEqual(await snapshot(dir), before);
   const copy = await snapshot(out);
+  assert.equal(await readFile(join(out, 'analysis-notes.json'), 'utf8'), notes);
   assert.doesNotMatch(JSON.stringify(copy), /secret|session-token|incomplete|corrupt/);
   assert.deepEqual(JSON.parse(await readFile(join(out, 'queue/manifest.json'), 'utf8')).files.map((f: { month: string }) => f.month), ['2026-10']);
   const trace = await readUsageTrace(out, { days: 30 }, { now });

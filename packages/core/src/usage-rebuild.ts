@@ -14,6 +14,7 @@ import { appendBucketsUnlocked, NEXT_CURSORS, pendingCursorStaged, PENDING_BATCH
 import { validStoredBucket } from './queue/validation.js';
 import type { QueueBucket } from './types.js';
 import { readUsageAudit } from './usage-history.js';
+import { ANALYSIS_FILE, MAX_NOTES_BYTES, validAnalysisNotes } from './analysis-notes.js';
 import { RECOVERY_FILE, validateRecoveryDocument } from './usage-recovery.js';
 
 const optional = async (path: string) => {
@@ -23,7 +24,7 @@ const optional = async (path: string) => {
 
 async function inputs(dir: string) {
   if (await optional(join(dir, BACKUP_INCOMPLETE_FILE))) throw new Error('BACKUP_INCOMPLETE');
-  const files = ['config.json', 'cursors.json', 'pricing-manual.json', 'pricing-overlay.json', RECOVERY_FILE, PENDING_BATCH, NEXT_CURSORS];
+  const files = ['config.json', 'cursors.json', 'pricing-manual.json', 'pricing-overlay.json', ANALYSIS_FILE, RECOVERY_FILE, PENDING_BATCH, NEXT_CURSORS];
   for (const name of ['queue', 'sessions']) {
     const path = join(dir, name), info = await optional(path);
     if (!info) continue;
@@ -49,6 +50,9 @@ function checkedMetadata(name: string, content: string) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid document');
     if (name === 'config.json') return JSON.stringify(safeConfig(value)) + '\n';
     if (name === 'cursors.json') validateBackupCursors(value);
+    else if (name === ANALYSIS_FILE) {
+      if (Buffer.byteLength(content) > MAX_NOTES_BYTES || !validAnalysisNotes(value)) throw new Error('Invalid analysis notes');
+    }
     else if (name === 'pricing-manual.json') validateManualPricing(value);
     else if (name === 'pricing-overlay.json') {
       const parsed = validatePricingData(value);

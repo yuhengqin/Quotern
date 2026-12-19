@@ -1,3 +1,5 @@
+import { readAnalysisNotes } from './analysis-notes.js';
+import { buildTasks, taskPage, type DevelopmentTask, type TaskFilter, type TaskReport } from './task-analysis.js';
 import { resolveAggregateWindow } from './aggregate.js';
 import { resolveLocalCollectSince } from './config.js';
 import type { LocalApiDeps } from './server/state.js';
@@ -19,6 +21,7 @@ interface RangeState {
   history: SessionHistory; prepared: PreparedSessionObservations; options: SessionMetricOptions; snapshot: SessionActivitySnapshot;
   modelRows: Map<string, SessionActivity>; clocks?: { messages: Map<string, SessionMessage[]>; timings: Map<string, SessionTimingEvent[]> };
   durations: Map<string, ReturnType<typeof aggregateTaskTiming>>;
+  tasks?: { revision: number; rows: DevelopmentTask[] };
   hydrations: Map<string, Promise<SessionActivity[]>>;
 }
 
@@ -155,7 +158,7 @@ export class SessionQueryService {
     for (const row of [...snapshot.sessions.map(session => session.billing), ...snapshot.billing]) if (row.accountRef && labels.has(row.accountRef)) row.accountLabel = [...labels.get(row.accountRef)!].join(' / ');
   }
 
-  private timing(state: RangeState, row: SessionActivity) {
+  private timing(state: RangeState, row: Pick<SessionActivity, 'source' | 'sessionId'>) {
     const id = sessionKey(row), cached = state.durations.get(id);
     if (cached) return cached;
     if (!state.clocks) {
@@ -186,6 +189,37 @@ export class SessionQueryService {
     if (page.range) page.range = { ...page.range, sources: query.sources ?? [] };
     this.labels(page);
     return page;
+  }
+
+  async subscriptionUsage() {
+    const { snapshot } = await this.range({ days: 30 });
+    return { range: snapshot.range, usage: snapshot.billing.flatMap(row =>
+      row.mode === 'subscription' && row.accountRef ? [{ accountRef: row.accountRef, service: row.service,
+        tokens: row.tokens, costUsd: row.costUsd, costKind: row.costKind, sessions: row.sessionRefs?.length ?? null }] : []) };
+  }
+
+  async tasks(query: SessionRangeQuery, filter: TaskFilter): Promise<TaskReport> {
+    const [state, notes] = await Promise.all([this.range(query), readAnalysisNotes(this.deps.dataDir)]);
+    if (state.tasks?.revision !== notes.revision) {
+      const rows = buildTasks(state.snapshot.sessions, state.history, state.options, notes, state.prepared.events);
+      state.tasks = { revision: notes.revision, rows };
+    }
+    const { snapshot, tasks } = state;
+    // Resolve live titles separately so a rename or deletion cannot outlive a cached projection.
+    const page = filter.q?.trim() ? undefined : taskPage(tasks.rows, filter);
+    const keys = page && new Set(page.tasks.flatMap(t => t.members.map(sessionKey)));
+    const targets = keys ? snapshot.sessions.filter(row => keys.has(sessionKey(row))) : snapshot.sessions;
+    const titles = new Map((await this.titled(state, targets)).map(row => [sessionKey(row), row.sessionTitle]));
+    const rows = (page?.tasks ?? tasks.rows).map(t => ({ ...t, members: t.members.map(m => ({ ...m, title: titles.get(sessionKey(m)) })) }));
+    const result = page ? { ...page, tasks: rows } : taskPage(rows, filter);
+    for (const task of result.tasks) for (const member of task.members) {
+      const timing = this.timing(state, member);
+      if (timing.taskSeconds !== null && timing.taskTimingKind !== 'empty') {
+        member.execution = { seconds: timing.taskSeconds, estimated: timing.taskTimingKind !== 'recorded' };
+      }
+    }
+    return { ...result, revision: notes.revision, otherTokens: snapshot.otherTokens,
+      missingSources: snapshot.missingSources, tokenTotalMismatch: snapshot.tokenTotalMismatch, range: snapshot.range };
   }
 
   async performance(query: SessionRangeQuery, filters: PerformanceFilters): Promise<PerformanceReport> {

@@ -30,7 +30,7 @@ it('shares renderer implementations even when their import paths differ', () => 
   // TanStack discovers each host's routes. Settings and ThemeToggle bind host events and theme.
   const hostEntries = new Set([
     'routes/__root.tsx', 'routes/dashboard.tsx', 'routes/settings.tsx',
-    'routes/achievements.tsx', 'routes/performance.tsx', 'routes/pricing.tsx', 'routes/sessions.tsx',
+    'routes/achievements.tsx', 'routes/performance.tsx', 'routes/pricing.tsx', 'routes/sessions.tsx', 'routes/subscriptions.tsx', 'routes/tasks.tsx',
     'pages/SettingsPage.tsx', 'components/ThemeToggle.tsx',
   ]);
   const printer = ts.createPrinter({ removeComments: true }, {

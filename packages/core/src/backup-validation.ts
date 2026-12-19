@@ -20,6 +20,9 @@ const operation = (value: unknown) => object(value)
   && text(value.kind) && ['read', 'scan', 'edit', 'command', 'other', 'result'].includes(value.kind)
   && text(value.tool)
   && optional(value, ['targetKey', 'targetLabel', 'outputFingerprint', 'dispatchSessionId', 'projectKey'], text)
+  && optional(value, ['commandKind'], item => item === 'test' || item === 'commit')
+  && optional(value, ['exitCode'], Number.isSafeInteger)
+  && optional(value, ['commit'], item => typeof item === 'string' && /^[0-9a-f]{7,64}$/.test(item))
   && optional(value, ['generated'], item => typeof item === 'boolean')
   && optional(value, ['outputChars'], number)
   && optional(value, ['dispatchSource'], item => item === 'codex' || item === 'antigravity');
@@ -46,7 +49,7 @@ export function validateBackupSessions(value: ObjectValue, source: string): void
     requireValid(object(file) && object(file.context) && text(file.context.sessionId) && typeof file.complete === 'boolean'
       && ['size', 'mtimeMs', 'ino', 'offset'].every(key => number(file[key])) && text(file.guard));
     requireValid(optional(file.context, ['parentId', 'projectLabel', 'observationModel', 'insightTurnId', 'insightModel'], text));
-    requireValid(optional(file, ['usageRevision'], ordinal));
+    requireValid(optional(file, ['usageRevision', 'commandRevision'], ordinal));
     requireValid(optional(file.context, ['observationCodexOrdinal'], ordinal));
     requireValid(optional(file.context, ['observationCodexSnapshot'], text));
     requireValid(optional(file.context, ['observationCodexSessionRef'], isUsageRef));

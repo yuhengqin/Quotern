@@ -20,6 +20,17 @@ import { parseSessionPageSearch, selectSessionPageRange, sessionAttributionKey, 
 import type { DashboardRange } from '../lib/dashboard-range';
 import '../i18n/insights-messages';
 
+const backClass = '-ml-2 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-muted hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent';
+
+function SessionBackLink({ search }: { search: SessionPageSearch }) {
+  const { t } = useTranslation();
+  const arrow = <ArrowLeft size={14} aria-hidden />;
+  if (search.taskReturn) return <Link to="/tasks" search={search.taskReturn} className={backClass}>{arrow}{t('analysis.back')}</Link>;
+  if (search.subscriptionReturn) return <Link to="/subscriptions" className={backClass}>{arrow}{t('analysis.backQuota')}</Link>;
+  if (search.performanceReturn) return <Link to="/performance" search={search.performanceReturn} resetScroll={false} className={backClass}>{arrow}{t('insights.backToPerformance')}</Link>;
+  return <BackToUsageLink />;
+}
+
 export function SessionsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -68,7 +79,7 @@ export function SessionsPage() {
 
   return <div className="session-page min-w-0 pb-6">
     <header className="mb-5 min-w-0">
-      {search.performanceReturn ? <Link to="/performance" search={search.performanceReturn} resetScroll={false} className="-ml-2 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-muted hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"><ArrowLeft size={14} aria-hidden />{t('insights.backToPerformance')}</Link> : <BackToUsageLink />}
+      <SessionBackLink search={search} />
       <div className="flex items-center gap-2"><RotateCcwClock className="size-6 text-accent" aria-hidden /><h1 className="text-2xl font-semibold tracking-tight">{t('usage.activity.pageTitle')}</h1></div>
       {!target && (search.scopeSources.length > 1 || (search.scopeSources.length === 1 && (search.sources.length > 0 || !data))) && <Button size="sm" variant="tertiary" className="mt-2 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
         <span className="truncate">{t('usage.activity.overviewScope', { sources: new Intl.ListFormat(i18n.resolvedLanguage).format(search.scopeSources.map(sourceLabel)) })}</span> ×

@@ -29,6 +29,7 @@ const VERSION = 13;
 const USAGE_REVISION = new Map([['codex', 1], ['claude', 2], ['pi', 1], ['omp', 1]]);
 interface FileSnapshot {
   usageRevision?: number;
+  commandRevision?: number;
   evidence?: Record<string, SessionEvidence>;
   complete: boolean;
   size: number;
@@ -216,7 +217,10 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         const counterpart = legacy?.get(rolloutName(input.path));
         const matchRelease = counterpart !== undefined && counterpart !== input.path;
         const usageRevision = matchRelease ? 2 : USAGE_REVISION.get(source);
-        const reusable = migrated && old?.complete && (usageRevision === undefined || old.usageRevision === usageRevision);
+        // Only known shell calls need the new command evidence. Missing archives keep their last projection.
+        const refreshCommands = !old?.commandRevision && (source === 'codex' || source === 'claude')
+          && Object.values(old?.evidence ?? {}).some(e => e.operation?.kind === 'command');
+        const reusable = migrated && old?.complete && !refreshCommands && (usageRevision === undefined || old.usageRevision === usageRevision);
         const dbStamp = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
         const mtimeMs = Math.max(st.mtimeMs, dbStamp?.mtimeMs ?? 0);
         const size = st.size + (dbStamp?.size ?? 0);
@@ -288,6 +292,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         }
         next.files[input.path] = {
           ...(usageRevision !== undefined ? { usageRevision } : {}),
+          ...(source === 'codex' || source === 'claude' ? { commandRevision: 1 } : {}),
           complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '',
           context, messages, timings, observations, titles, evidence,
         };

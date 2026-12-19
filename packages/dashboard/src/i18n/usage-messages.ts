@@ -1,4 +1,5 @@
 import type { SupportedLocale } from 'quotern-i18n';
+import { analysisMessages } from './analysis-messages.ts';
 import { improvementMessages } from './improvement-messages.ts';
 import { islandMessages } from './island-messages.ts';
 
@@ -32,6 +33,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'usage.quota.incident.update': ['最新进展', 'Latest update', '最新情報', '최근 업데이트'],
   'usage.quota.incidentLink': ['查看完整事件', 'View full incident', '障害の詳細を表示', '전체 장애 내역 보기'],
   'usage.quota.claudeUsage': ['在 Claude 查看金额与赠送权益', 'View spending and grants in Claude', 'Claude で金額と特典を確認', 'Claude에서 지출 및 혜택 확인'],
+  ...analysisMessages,
   ...improvementMessages,
   ...islandMessages,
   'usage.detail.backSession': ['返回上一会话', 'Back to previous session', '前のセッションに戻る', '이전 세션으로 돌아가기'],

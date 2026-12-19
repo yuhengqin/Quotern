@@ -129,6 +129,20 @@ async function measure(endpoint) {
     const pages = await Promise.all(Array.from({ length: 10 }, () => api(list)));
     result.tenQueriesMs = now() - repeated;
     if (!pages.every(page => page.pagination.totalSessions === result.sessions)) throw Error('Session results changed');
+    const tasksAt = now();
+    const tasks = await api('/functions/tud-tasks?days=100&sources=claude');
+    result.taskPageMs = now() - tasksAt;
+    result.taskCount = tasks.total;
+    if (tasks.tasks.length !== 12) throw Error('Missing task page');
+    const notes = await api('/functions/tud-analysis-notes');
+    const review = { id: '', name: 'WebView test', members: [tasks.tasks[0].members[0].ref],
+      commits: [], tests: 'unknown', acceptance: 'unknown', rework: null };
+    await api('/functions/tud-analysis-notes', { method: 'POST', headers: {
+      'Content-Type': 'application/json', 'X-Quotern-Analysis': notes.token,
+    }, body: JSON.stringify({ action: 'task', revision: notes.revision, review }) });
+    const edited = await api('/functions/tud-tasks?days=100&sources=claude&q=WebView');
+    if (edited.total !== 1 || edited.tasks[0].review?.name !== review.name) throw Error('Task review did not refresh');
+    await api('/functions/tud-subscription-usage');
     await post({ phase: 'interrupt-analysis' });
     const retry = now();
     const recovered = await api(list);
@@ -154,7 +168,11 @@ async function measure(endpoint) {
     result.frameP95Ms = delays.sort((a, b) => a - b)[Math.floor(delays.length * 0.95)];
     await post({ phase: 'polling', result });
     const earliestPoll = now() + 8000;
-    await until(() => observed('tud-sync-status', earliestPoll), 'periodic refresh', 70000);
+    try {
+      await until(() => observed('tud-sync-status', earliestPoll), 'periodic refresh', 70000);
+    } catch (error) {
+      throw new Error(String(error) + ' · ' + document.visibilityState + ' · ' + JSON.stringify(calls.slice(-8)));
+    }
     result.pollMs = observed('tud-sync-status', earliestPoll).time - focused;
     await post({ phase: 'polled' });
     result.recheckedTokens = (await api('/functions/tud-usage-summary')).totalTokens;
@@ -301,6 +319,7 @@ try {
   assert.equal(owner?.kind, 'desktop');
   assert.notEqual(owner.pid, child.pid);
   assert.equal(result?.sessions, sessions);
+  assert.equal(result?.taskCount, sessions);
   assert.equal(result?.totalTokens, 3000000);
   assert.deepEqual(result.focusDataset, { tokens: result.totalTokens, days: 100, projects: 300 });
   assert.equal(result.recheckedTokens, result.totalTokens);

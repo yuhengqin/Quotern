@@ -1,7 +1,7 @@
 import type { PricingSnapshot, QueueBucket, SessionUsageRow, TudConfig } from 'quotern-core';
 import type { QuotaState } from '../shared/quota';
 
-const ROUTES = new Set(['/functions/tud-session-activity', '/functions/tud-session-list', '/functions/tud-session-detail', '/functions/tud-performance', '/functions/tud-usage-sessions']);
+const ROUTES = new Set(['/functions/tud-session-activity', '/functions/tud-session-list', '/functions/tud-session-detail', '/functions/tud-tasks', '/functions/tud-subscription-usage', '/functions/tud-performance', '/functions/tud-usage-sessions']);
 export interface AnalysisRequestInit { method?: string; headers?: Record<string, string>; body?: string }
 export interface AnalysisContext {
   dataDir: string;

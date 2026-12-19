@@ -87,7 +87,7 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 正常短指标与元信息 | 活动宽屏最多三列/窄屏两列；会话信息宽屏双列/窄屏单列 | 长标签可换行，长数值在紧凑视口跨列显示，避免拆散数字分组；不能以截断隐藏真实值 |
 | 单档 / 多档模型价格 | 每个模型行默认收起，展开后按未缓存输入、缓存读、缓存写、输出四项汇总；点击单价在相邻非模态 Popover 查看各档条件、用量、单价及费用。同价不同条件保留独立档位，TTL 缓存写在分档中区分；零用量项目保留一行 | 长上下文及 Fast/Flex 必须来自实际生效规则，不按金额反推；缺条件显示未记录。当前参考价仍进入价格页；费用来源、假设与未分配金额保留。仅有记录总额或旧 runtime 时不虚构分项费用 |
 
-两端总览的 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx) 共用文字导航，页面操作由各自的 FilterChromeActions 承接。会话和性能分析继承总览的时间与 Agent 范围。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
+两端总览的 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx) 共用文字导航，页面操作由各自的 FilterChromeActions 承接。会话、开发任务和性能分析继承总览的时间与 Agent 范围。额度规划使用当前额度和近 30 天账号用量。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
 
 ## 组件清单
 
@@ -154,6 +154,8 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 | 能力 | 入口与使用点 | 适用边界及共享方式 |
 | --- | --- | --- |
+| 开发任务 | [TasksPage](../packages/dashboard/src/pages/TasksPage.tsx)，两端共用 `/tasks` 与顶栏入口 | 复用 InsightSelect，勾选最多 4 项对比或手动归组。详情保留来源、范围、覆盖状态及回到单个会话的入口。缺少记录显示破折号，部分汇总标下界 |
+| 额度规划 | [SubscriptionInsightsPage](../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx)，两端共用 `/subscriptions` 与顶栏入口 | 各端通过自身的 useQuotaState 读取额度，月费和观测费用分列。按账号下钻到会话，周期末采样放入同一窗口的展开区。仅本机显示这两项导航 |
 | 性能分析 | [PerformancePage](../packages/dashboard/src/pages/PerformancePage.tsx) 与 [PerformanceTrend](../packages/dashboard/src/components/PerformanceTrend.tsx)，两端 `/performance` 与顶栏入口 | 原始样本的首字时间 P50/P95、估算速度、样本数、每日趋势；图例使用业务名称，图面标单位，提示显示对应当天样本数。比较表可排序，未知值始终排末尾；最多四个模型用完整样本同图比较。筛选、比较模型、维度与排序写入 URL；名称筛选对应样本，样本会话有“返回性能分析”并恢复筛选及滚动。未知指标保持 `—`，没有完整分母时不展示成功率 |
 | 诊断单选 | [InsightSelect](../packages/dashboard/src/components/InsightSelect.tsx)，性能页使用 | HeroUI Select + FilterSelectPopover 的有标签单选组合；空值由调用者解释，继承公共键盘、焦点、尺寸和滚动约束 |
 | 用户价格 | [ManualPricingEditor](../packages/dashboard/src/components/ManualPricingEditor.tsx)，PricingPage 工具栏及 API 模型行使用 | 行入口预填精确 ID；ComboBox 支持名称/ID 搜索与自定义 ID，复用 FilterComboBoxPopover。USD / 1M 四项输入，留空继承、0 为零价；参考价、当前和修改后基础单价复用 PricingRate，预览遵守价格页 USD/CNY 设置。字段错误关联对应输入；冲突重新读取保留草稿。保存与历史更新分开报告，后台任务失败可单独重试，不重复保存价格；显示有数据的历史日期范围。旧 runtime 保留同步保存契约，失败不伪装成后台任务。完成后焦点回到保存按钮，关闭恢复入口；演示隐藏 |
@@ -288,7 +290,7 @@ Desktop「订阅」设置中的服务故障/恢复提醒默认开启，已有明
 4. 执行相关类型检查和测试。菜单公共入口策略由 [ui-menu-contracts.test.ts](../packages/dashboard/src/lib/ui-menu-contracts.test.ts) 检查两个 renderer 的直接 Select/Autocomplete 浮层用法（含命名导入别名）；它随 Dashboard 现有测试进入 CI。该检查不能代替视觉、滚动和键盘验收，自定义 Popover 的语义及复用由代码审查核对。
 5. 按本节信息呈现矩阵验收默认界面和按需展开后的界面。单/多模型、完整/部分归属、standard/非默认档位、说明隐藏与打开、价格筛选/清除/未匹配都要检查；不能只测“字段存在”。[session-detail-presentation.test.ts](../packages/dashboard/src/lib/session-detail-presentation.test.ts) 和 [pricing-selection.test.ts](../packages/dashboard/src/lib/pricing-selection.test.ts) 随 Dashboard 测试进入三平台 CI；两端构建后运行 `corepack pnpm test:session-detail-ui`，由 [session-detail-smoke.mjs](../apps/desktop/scripts/session-detail-smoke.mjs) 实测 DOM、键盘、Popover 和窄屏。Windows CI 自动执行同一界面脚本。查看截图确认表头圆角、合计行与信息层级；自动断言不能替代视觉判断。
 6. 调整紧凑筛选尺寸后，两端构建并运行 `corepack pnpm test:session-pagination-ui`；[session-pagination-smoke.mjs](../apps/desktop/scripts/session-pagination-smoke.mjs) 同时检查会话列表与总览、分享、价格页的文本可见高度、长模型名称、Agent 图标、厂商选择/清除及焦点返回，覆盖 HTTP / IPC 与宽窄布局。核对生成的截图，不能仅凭字号类名断言文字完整。
-7. 调整性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Electron 窗口、真实 Core API 与 preload IPC，验证筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture；人工核对输出截图，系统文件选择器及真实账号另行验收。
+7. 调整开发任务、额度规划、性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Chromium 窗口、真实 Core API 与模拟原生桥接，验证任务对比与归组、月费保存、筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture；人工核对输出截图，系统文件选择器及真实账号另行验收。
 8. 调整额度关注、提醒定位、托盘摘要、总览展示或分享编辑后，构建并运行 `corepack pnpm test:island-ux-ui`。独立合成数据覆盖 HTTP/IPC 保存失败与重试后的焦点、正常服务折叠、旧快速查看偏好不隐藏完整分析且无模式切换、详细分享卡片的四种画幅、PNG 下载与图片复制、快照稳定、键盘、窄屏与四语言，以及 Windows 托盘的通知目标、换号撤销、固定摘要、忽略旧偏好、打开主窗口和 Esc。通知定位使用合成目标。
 
 ```bash

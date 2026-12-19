@@ -1,3 +1,4 @@
+import { summarizeCycles } from '../shared/quota-insights.js';
 import { performance } from 'node:perf_hooks';
 import { analyzeQuota, evaluateQuotaAlerts, normalizeQuotaSnapshot, type QuotaAlertKind, type QuotaObservation } from '../shared/quota-analysis.js';
 import { quotaWindowPeriodSeconds, type QuotaPreferences, type QuotaPreferencePatch, type QuotaProfile, type QuotaProviderState, type QuotaServiceStatus, type QuotaState } from '../shared/quota.js';
@@ -216,6 +217,13 @@ export class QuotaManager {
       normalized.service = slot.state.service;
       normalized.notificationEpoch = (slot.state.notificationEpoch ?? 0) + (identity !== slot.identity ? 1 : 0);
       normalized.refreshing = true;
+      if (identity && identity === slot.identity && normalized.fetchedAt === slot.captured &&
+        normalized.provenance?.identityVerified && normalized.provenance.accountRef === slot.state.provenance?.accountRef) {
+        for (const window of normalized.windows) {
+          const previous = slot.state.windows.find(w => w.id === window.id && w.durationSeconds === window.durationSeconds && w.resetsAt === window.resetsAt);
+          if (previous?.cycles) window.cycles = previous.cycles;
+        }
+      }
       slot.state = normalized;
       if (slot.reader.observationOnly) { slot.identity = identity; return; }
       if (normalized.status !== 'ready') { slot.identity = null; slot.captured = 0; slot.observations.clear(); return; }
@@ -228,10 +236,16 @@ export class QuotaManager {
         if (window.analysisEligible === false) continue;
         present.add(window.id);
         const proof = normalized.provenance;
-        const sample = { at: normalized.fetchedAt, usedPercent: window.usedPercent, resetsAt: window.timeKind === 'expiry' ? null : window.resetsAt };
+        const accountRef = proof?.source === 'native' && proof.identityVerified && proof.accountRef;
+        const sample = { at: normalized.fetchedAt, usedPercent: window.usedPercent, resetsAt: window.timeKind === 'expiry' ? null : window.resetsAt,
+          ...(accountRef ? { accountRef, service: slot.reader.id } : {}),
+          ...(accountRef && window.durationSeconds ? { durationSeconds: window.durationSeconds } : {}) };
         const key = `${slot.reader.id}:${identity}:${window.id}`;
         const history = this.deps.store.history[key] ??= [];
         if (!history.length || sample.at > history.at(-1)!.at) history.push(sample);
+        if (accountRef && sample.resetsAt) {
+          window.cycles = summarizeCycles(history, this.now(), accountRef, slot.reader.id, window.durationSeconds ?? null);
+        }
         const rule = proof?.identityVerified && proof.accountRef ? this.preferences.accountAlerts?.[`${slot.reader.id}:${proof.accountRef}`] : undefined;
         const result = evaluateQuotaAlerts(slot.observations.get(window.id) ?? null, sample,
           window.durationSeconds && window.durationSeconds <= 21600 ? 'five-hour' : window.id, rule?.level === 'critical' ? [] : rule?.level === 'custom' ? rule.thresholds : undefined);

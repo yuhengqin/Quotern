@@ -9,6 +9,9 @@ export interface SessionOperation {
   targetLabel?: string;
   generated?: boolean;
   outputChars?: number;
+  commandKind?: 'commit' | 'test';
+  commit?: string;
+  exitCode?: number;
   outputFingerprint?: string;
   dispatchSource?: 'codex' | 'antigravity';
   dispatchSessionId?: string;
@@ -56,6 +59,11 @@ export function operationForCall(toolName: string, value: unknown, projectKey?: 
   }
   if (kind === 'command') {
     const command = text(input.command ?? input.cmd);
+    // Recognize a single command only. Do not interpret shell chains or persist the command text.
+    if (!/[;&|\x60$<>\r\n]/.test(command)) {
+      if (/^\s*git\s+commit(?:\s|$)/.test(command)) operation.commandKind = 'commit';
+      if (/^\s*(?:(?:corepack\s+)?(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|node\s+--test|cargo\s+test|go\s+test|pytest|python3?\s+-m\s+pytest)(?:\s|$)/.test(command)) operation.commandKind = 'test';
+    }
     const invocations = [...command.matchAll(/(?:^|[;&|]\s*)\s*(?:["'][^"'\r\n]*[/\\])?(codex|agy)(?:\.exe|\.cmd)?["']?\s+(exec\b|resume\b|--conversation\b|-p\b)/g)];
     if (invocations.length === 1) {
       const match = invocations[0]!;
@@ -77,6 +85,11 @@ export function operationForResult(value: unknown): SessionOperation {
   const content = resultText(value);
   const result: SessionOperation = { kind: 'result', tool: 'result', outputChars: content.length };
   if (content.length > 0 && content.length <= 1024 * 1024) result.outputFingerprint = hash(content);
+  const exit = obj(value).exit_code ?? obj(value).exitCode
+    ?? (/^(?:Chunk ID: [^\n]+\n)?Wall time: [^\n]+\nProcess exited with code (-?\d+)(?:\r?\n|$)/.exec(content.slice(0, 300))?.[1]);
+  if ((typeof exit === 'number' || typeof exit === 'string' && /^-?\d+$/.test(exit)) && Number.isSafeInteger(Number(exit))) result.exitCode = Number(exit);
+  const commit = /^\[[^\]\r\n]{1,250} ([0-9a-f]{7,64})\] /m.exec(content.slice(0, 1024))?.[1];
+  if (commit) result.commit = commit;
   // Only a structured CLI session-start response provides an explicit target.
   for (const line of content.slice(0, 65536).split('\n').slice(0, 256)) {
     try {

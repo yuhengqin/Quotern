@@ -41,7 +41,7 @@ export class SessionAnalysisService {
     this.quotaState = snapshot.quotaState;
     if (!this.app) {
       this.dataDir = snapshot.dataDir;
-      this.app = createLocalApiApp({ dataDir: this.dataDir, getConfig: () => this.config, bucketStore: this.buckets, getQuotaState: () => this.quotaState });
+      this.app = createLocalApiApp({ dataDir: this.dataDir, sessionActionsIpc: true, getConfig: () => this.config, bucketStore: this.buckets, getQuotaState: () => this.quotaState });
     }
     const response = await this.app.request(request.url, { method: 'GET', headers: request.init?.headers });
     const text = await response.text();

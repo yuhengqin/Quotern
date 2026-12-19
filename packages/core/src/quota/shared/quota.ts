@@ -35,6 +35,7 @@ export interface QuotaWindow {
   /** Structured monetary balance; the legacy ring percentage is not a quota ratio. */
   balance?: { currency: 'CNY' | 'USD'; remaining: number | null };
   analysisEligible?: boolean;
+  cycles?: import('./quota-insights.js').CycleSummary;
 }
 /** Resolve cycle length from explicit metadata, numeric duration, or a stable period ID. */
 export function quotaWindowPeriodSeconds(window: QuotaWindow): number | null {
@@ -62,6 +63,8 @@ export interface QuotaSample {
 export interface QuotaAnalysis {
   paceDifference: number | null;
   paceBasis: QuotaPaceModel;
+  /** Percentage points available in the next 24 hours at the selected weighted pace. */
+  nextDayBudget?: number;
   etaAt: number | null;
   trend: QuotaSample[];
 }

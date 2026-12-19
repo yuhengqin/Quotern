@@ -1,3 +1,4 @@
+import { registerAnalysisApi } from './analysis-api.js';
 import { registerUsageDataset } from './usage-dataset.js';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -219,6 +220,7 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
     if (sources?.some(source => !source)) return null;
     return { days: Math.min(365, Math.max(1, Number(c.req.query('days')) || 7)), bounds, sources: sources as string[] | undefined };
   };
+  if (!deps.demo) registerAnalysisApi(app, deps.dataDir, !!deps.sessionActionsIpc, sessionQueries, sessionRange);
   const sessionFilters = (c: Context): SessionListQuery | null => {
     const integer = (name: string, fallback: number) => {
       const raw = c.req.query(name);

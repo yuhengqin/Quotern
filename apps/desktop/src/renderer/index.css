@@ -46,6 +46,8 @@
 @source "../../../../packages/dashboard/src/components/DashboardDateRangePicker.tsx";
 @source "../../../../packages/dashboard/src/components/BackToUsageLink.tsx";
 @source "../../../../packages/dashboard/src/pages/SessionsPage.tsx";
+@source "../../../../packages/dashboard/src/pages/TasksPage.tsx";
+@source "../../../../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx";
 @source "../../../../packages/dashboard/src/pages/PerformancePage.tsx";
 @source "../../../../packages/dashboard/src/components/InsightSelect.tsx";
 @source "../../../../packages/dashboard/src/components/ShareCardActions.tsx";

@@ -64,6 +64,9 @@ Agent 日志或数据库 / 需要登录状态的数据源
 | `GET /functions/tud-sync-status` | 同步时间、来源和 Hook 状态 |
 | `GET /functions/tud-config` | 设备标识、统计下限、采集下限、最近同步时间 |
 | `GET /functions/tud-pricing` | runtime 生效价格表与 `hasOverlay/updatedAt/refreshing` 状态；不下载远端、不暴露自定义源地址，响应禁止缓存；Desktop 经 IPC 走同一接口 |
+| `GET /functions/tud-tasks` | 开发任务。时间及 `sources` 先限定会话范围，`q/project/sort/page` 在归组后应用。每页 12 项，按最近活动、Token、费用或跨度降序，返回总数、项目、当前页成员及记录版本 |
+| `GET /functions/tud-subscription-usage` | 近 30 天有明确订阅模式和账号引用的账目，返回实际日期范围、Token、已知费用、费用依据与会话数。仅按同一账号引用关联 |
+| `GET/POST /functions/tud-analysis-notes` | 本机读写任务记录与每账号美元月费。GET 返回当前版本、月费和能力令牌。POST 须发送 JSON、`X-Quotern-Analysis`、原版本与 `task`、`ungroup` 或 `price` 动作。冲突返回 409，数据目录忙返回 503。三个分析接口都要求本机访问，匿名演示不注册 |
 | `GET /functions/tud-performance` | 从原始有效证据聚合首字时间 P50/P95、估算输出速度及每日趋势；支持日期/时间、`sources/model/project` 和 `groupBy=model\|source\|project`，最近样本最多 100 条，汇总覆盖完整匹配集合 |
 | `GET/POST /functions/tud-local-admin/pricing` | 读取和修改独立手动单价；POST 携带 `revision/model/rates`，`rates:null` 恢复参考价，版本冲突返回 409 |
 | `GET/POST /functions/tud-local-admin/backup` | GET 提供本机能力与建议恢复目录；POST 的 `action=create\|verify\|restore` 创建、校验或恢复快照，恢复仅接受新目录 |
@@ -95,6 +98,7 @@ Agent 日志或数据库 / 需要登录状态的数据源
 | `queue/manifest.json` | 队列月份与时间范围索引 |
 | `cache/daily-sealed.json` | 已结束日期的聚合缓存 |
 | `pricing-overlay.json` | 最近成功获取的价格覆盖表 |
+| `analysis-notes.json` | 用户命名、会话引用、补记的提交、测试结论、验收、返工次数与订阅月费。数据目录事务锁内检查版本并原子替换，纳入备份和重建 |
 | `pricing-manual.json` | 独立的用户基础单价；不写入远端价格缓存 |
 | `.data-transaction.lock` | 采集、设置和快照之间的跨进程写入互斥；不是崩溃恢复日志 |
 | `tud.pid`、`tud.heartbeat` | runtime owner 与存活状态 |

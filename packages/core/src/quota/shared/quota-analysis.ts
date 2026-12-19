@@ -145,7 +145,15 @@ export function analyzeQuota(window: QuotaWindow, history: QuotaSample[], now: n
       const weights = model === 'workdays' ? [0, 1, 1, 1, 1, 1, 0] : weekdayWeights(samples, now, zone);
       if (weights) {
         const total = weightedSeconds(reset - duration, reset, weights, zone);
-        if (total > 0) { expected = weightedSeconds(reset - duration, now, weights, zone) / total; result.paceBasis = model; }
+        if (total > 0) {
+          const elapsedWeight = weightedSeconds(reset - duration, now, weights, zone);
+          expected = elapsedWeight / total;
+          result.paceBasis = model;
+          if (reset - now > DAY && total > elapsedWeight) {
+            const fraction = weightedSeconds(now, now + DAY, weights, zone) / (total - elapsedWeight);
+            result.nextDayBudget = Math.min(1, fraction) * (100 - window.usedPercent);
+          }
+        }
       }
     }
     if (elapsed >= 0.03) result.paceDifference = Math.round(expected * 100 - window.usedPercent);

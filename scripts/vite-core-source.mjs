@@ -13,6 +13,7 @@ const browserEntries = new Map([
   ['quotern-core/range-query-cache', 'range-query-cache.ts'],
   ['quotern-core/timezone', 'timezone.ts'],
   ['quotern-core/session-csv', 'session-csv.ts'],
+  ['quotern-core/quota/shared/quota-insights', 'quota/shared/quota-insights.ts'],
   ['quotern-core/quota/shared/quota-presentation', 'quota/shared/quota-presentation.ts'],
   ['quotern-core/quota/shared/quota-shortcut', 'quota/shared/quota-shortcut.ts'],
   ['quotern-core/quota/shared/subscription-channels', 'quota/shared/subscription-channels.ts'],

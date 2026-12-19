@@ -59,17 +59,17 @@ async function seed() {
       const evidence = Object.fromEntries(Array.from({ length: 6 }, (_, n) => [`request-${n}`, { ...base, id: `request-${n}`, kind: 'request', model, timestamp: iso(now - day * 86400 - 1200 + n * 20), ttftMs: day === (source === 'codex' ? 0 : 1) ? 300 + day * 150 + n * 130 : undefined, outputTokens: 400 + n * 80, durationMs: 2000 + n * 300 + day * 200 }]));
       files[`${sessionId}.jsonl`] = { complete: true, size: 0, mtimeMs: 0, ino: 0, offset: 0, guard: '', context: { sessionId }, evidence,
         messages: { user: { ...base, id: 'user', role: 'user' }, assistant: { ...base, id: 'assistant', role: 'assistant' } },
-        observations: { usage: { ...base, id: 'usage', model, tokens: 15000, usageKnown: true, tokenParts, costUsd: null, costKind: 'estimated', costBasis: 'request-facts', billing: { service: source === 'codex' ? 'openai' : 'anthropic', mode: 'subscription', accountRef: source === 'codex' ? 'synthetic-account' : null, evidence: 'recorded' } } },
+        observations: { usage: { ...base, id: 'usage', model, tokens: 15000, usageKnown: true, tokenParts, costUsd: null, costKind: 'estimated', costBasis: 'request-facts', billing: { service: source === 'codex' ? 'openai' : 'anthropic', mode: 'subscription', accountRef: source === 'codex' ? 'a'.repeat(64) : null, evidence: 'recorded' } } },
         titles: { [sessionId]: { title: `${project} ${day + 1}`, priority: 2 } } };
       rows.push({ source, model, project, hour_start: iso(Math.floor((now - day * 86400 - 1200) / 1800) * 1800), ...tokenParts, total_tokens: 15000, conversation_count: 1 });
     }
     await writeFile(path.join(dataDir, `sessions/${source}.json`), JSON.stringify({ version: 11, source, complete: true, files }));
   }
   for (const month of new Set(rows.map(row => row.hour_start.slice(0, 7)))) await writeFile(path.join(dataDir, `queue/${month}.jsonl`), rows.filter(row => row.hour_start.startsWith(month)).map(row => JSON.stringify(row)).join('\n') + '\n');
-  const samples = [-1, 0].flatMap(cycle => Array.from({ length: 8 }, (_, n) => ({ at: now - 1800 + cycle * 18000 + n * 200, usedPercent: 10 + n * 7, resetsAt: now + 16200 + cycle * 18000, durationSeconds: 18000, service: 'openai', accountRef: 'synthetic-account' })));
+  const samples = [-1, 0].flatMap(cycle => Array.from({ length: 8 }, (_, n) => ({ at: now - 1800 + cycle * 18000 + n * 200, usedPercent: 10 + n * 7, resetsAt: now + 16200 + cycle * 18000, durationSeconds: 18000, service: 'openai', accountRef: 'a'.repeat(64) })));
   await writeFile(path.join(quotaDir, 'history.json'), JSON.stringify({ 'codex:synthetic-private:account:18000': samples }));
   await writeFile(path.join(quotaDir, 'preferences.json'), JSON.stringify(DEFAULT_QUOTA_PREFERENCES));
-  const provider = { id: 'codex', label: 'Codex', status: 'ready', planLabel: 'Pro', fetchedAt: now, queriedAt: now, stale: false, message: null, details: [], resetCredits: null, refreshing: false, nextRefreshAt: null, analyses: {}, service: null, windows: [{ id: 'account:18000', label: '5h', usedPercent: 59, resetsAt: now + 16200, durationSeconds: 18000 }] };
+  const provider = { id: 'codex', provenance: { source: 'native', identityVerified: true, accountRef: 'a'.repeat(64), observer: 'fixture', observedAt: now }, label: 'Codex', status: 'ready', planLabel: 'Pro', fetchedAt: now, queriedAt: now, stale: false, message: null, details: [], resetCredits: null, refreshing: false, nextRefreshAt: null, analyses: {}, service: null, windows: [{ id: 'account:18000', label: '5h', usedPercent: 59, resetsAt: now + 16200, durationSeconds: 18000 }] };
   const quota = { providers: [provider], preferences: DEFAULT_QUOTA_PREFERENCES, notice: null };
   const store = new BucketStore(); store.apply(rows);
   const aggregateCache = await createAggregateCache(dataDir, rows);
@@ -149,6 +149,45 @@ async function main() {
   await until(() => client.evaluate(`location.hash === ${JSON.stringify(returnHash)} && Math.abs((document.querySelector('[data-dashboard-scroll-container]')?.scrollTop ?? window.scrollY) - ${returnTop}) < 3`), 'performance return restores URL and scroll');
   checks.push('desktop-real-ipc-performance-sort-compare-drilldown-and-return');
 
+  await route('/tasks');
+  const page = window.page;
+  page.setDefaultTimeout(8000);
+  const action = name => page.getByRole('button', { name, exact: true });
+  await page.locator('article').first().waitFor();
+  const selectTask = index => page.locator('article').nth(index).locator('label').first().click();
+  await selectTask(0); await selectTask(1);
+  await page.getByText('任务对比', { exact: true }).waitFor();
+  await action('归为一个任务').click();
+  await page.getByLabel('任务名', { exact: true }).fill('合成验收任务');
+  await page.getByLabel('返工次数', { exact: true }).fill('2');
+  await action('保存').click();
+  const merged = page.locator('article').filter({ hasText: '合成验收任务' });
+  await merged.locator('button[aria-expanded]').click();
+  await merged.getByText('会话时间线', { exact: true }).waitFor();
+  await fits(); await snapshot('desktop-task-timeline');
+  await merged.getByRole('link').first().click();
+  await page.getByRole('dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: '返回开发任务' }).click();
+  await merged.getByText('会话时间线', { exact: true }).waitFor();
+  await window.setSize(390, 780); await fits(); await snapshot('desktop-tasks-narrow');
+  await route('/subscriptions');
+  await action('填写月费').click();
+  await page.getByRole('spinbutton').fill('25.50');
+  await action('保存').click();
+  await page.getByText('已保存到本机', { exact: true }).waitFor();
+  await page.getByText(/已归属用量/).waitFor();
+  await page.getByText(/这段时间的模型估价/).waitFor();
+  await fits(); await snapshot('desktop-subscriptions-narrow');
+  await window.setSize(1100, 920);
+  await page.getByRole('link', { name: /已归属用量/ }).click();
+  await page.getByRole('link', { name: '返回额度规划' }).click();
+  await page.getByText(/月费 \$25.5/).waitFor();
+  const notes = JSON.parse(await readFile(path.join(dataDir, 'analysis-notes.json'), 'utf8'));
+  assert.equal(notes.tasks[0].rework, 2);
+  assert.equal(notes.tasks[0].members.length, 2);
+  assert.equal(notes.monthlyUsd['codex:' + 'a'.repeat(64)], 25.5);
+  checks.push('task-compare-group-session-return-and-account-monthly-fee');
   await route('/pricing');
   await until(() => client.evaluate(`Boolean(${button('用户价格')})`), 'price manager');
   assert.equal(await client.evaluate(`delete AbortSignal.any; typeof AbortSignal.any`), 'undefined');
@@ -211,6 +250,7 @@ async function main() {
   const backup = JSON.parse(await readFile(downloaded, 'utf8'));
   verifyDataBackup(backup);
   assert.ok(backup.files.some(file => file.path === 'desktop/quota/history.json'));
+  assert.deepEqual(JSON.parse(backup.files.find(file => file.path === 'analysis-notes.json').content), notes);
   assert.ok(!JSON.parse(backup.files.find(file => file.path === 'config.json').content).deviceId);
   const { root } = await client.call('DOM.getDocument');
   const { nodeId } = await client.call('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });

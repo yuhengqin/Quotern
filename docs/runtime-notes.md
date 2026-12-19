@@ -70,7 +70,7 @@ worker 的启动请求合并，每代进程仅处理自己的消息与等待请�
 
 支持 gzip 解压的 WebView 通过私有桥接协商压缩总览数据集、报表和会话活动的 GET 响应。权限校验与原有查询进程保持不变。短响应、压缩后没有减小的响应、错误及旧版调用继续使用普通 JSON。面板始终收到 `{ status, body }`，解压或解析失败会使请求失败。排查聚焦慢时分别核对请求发出前的等待、同批查询占用 sidecar 的时间，以及从写出到 WebView 解码完成的耗时。`bench:desktop:mac` 的 `focusDataset` 还核对聚焦响应的总用量、天数和项目数。
 
-Desktop 的 `/functions/tud-session-activity`、`tud-session-list`、`tud-session-detail`、`tud-performance`、`tud-usage-sessions` 仅 GET 经捆绑 Node fork 的独立分析进程执行。该进程复用同一 Core local-api，按顺序应用 sidecar 当前 BucketStore、有效采集起点、配置、分层价格和账号标签快照，再处理查询。桶与价格只在版本变化时重传；session-only 写入仍经磁盘快照版本检查发现，不依赖 bucket revision。
+Desktop 的 `/functions/tud-session-activity`、`tud-session-list`、`tud-session-detail`、`tud-tasks`、`tud-subscription-usage`、`tud-performance`、`tud-usage-sessions` 仅 GET 经捆绑 Node fork 的独立分析进程执行。该进程复用同一 Core local-api，按顺序应用 sidecar 当前 BucketStore、有效采集起点、配置、分层价格和账号标签快照，再处理查询。桶与价格只在版本变化时重传；session-only 写入仍经磁盘快照版本检查发现，不依赖 bucket revision。
 
 Core 在一次洞察分析中共享派发索引；同范围在途构建与已完成 hydration 复用，返回对象单独复制，防止 API 筛选、调用方修改和账号标签污染缓存。范围、桶、历史或价格变化后失效；会话标题与账号标签继续读取当前值。
 
@@ -78,7 +78,9 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 
 会话分页仅复用同一桶版本、有效范围与来源的总数，仍逐次检查会话历史。普通翻页只为当前页解析标题，文字搜索覆盖整个筛选范围。分析进程的 IPC 断开时立即拒绝在途请求，下一次查询重建进程并重发会话统计所需的快照。并发切换目录时，被替换的请求失败，不向另一个目录的进程发送数据。
 
-这五条路由通过 `getSessionRows()` 读取桶统计。Desktop 在发送前按来源和原始 `hour_start` 汇总五种 Token 分量，单独保留原记录的总量和对话数，用于判断会话活动。旧记录缺失的分量按 `computeTokens` 的规则逐项计为零，同一时间其他项目的已知分量仍计入。此处不发送桶内的项目、模型、请求计价明细和本地指标。会话明细仍从会话历史读取。快照按请求顺序准备，每处理 8,192 条记录让出一次事件循环并检查进程是否有效。扩展路由或筛选维度时，应先检查所需字段，并在 [会话分析对照测试](../apps/desktop/src/main/session-analysis-service.test.ts) 中对比完整桶和汇总后的 API 响应。
+任务记录和月费经 `tud-analysis-notes` 由本机 runtime 读写，独立分析进程只读取已落盘记录。`bench:desktop:mac` 在隔离目录验证任务分页、写后重读及订阅用量查询。
+
+这七条查询路由通过 `getSessionRows()` 读取桶统计。Desktop 在发送前按来源和原始 `hour_start` 汇总五种 Token 分量，单独保留原记录的总量和对话数，用于判断会话活动。旧记录缺失的分量按 `computeTokens` 的规则逐项计为零，同一时间其他项目的已知分量仍计入。此处不发送桶内的项目、模型、请求计价明细和本地指标。会话明细仍从会话历史读取。快照按请求顺序准备，每处理 8,192 条记录让出一次事件循环并检查进程是否有效。扩展路由或筛选维度时，应先检查所需字段，并在 [会话分析对照测试](../apps/desktop/src/main/session-analysis-service.test.ts) 中对比完整桶和汇总后的 API 响应。
 
 分析进程按需启动，启动最多等待 15 秒、单次请求最多 30 秒；故障/超时拒绝所属请求并回收，后续请求可重建，绝不静默回退 sidecar 分析。停止 runtime 同时回收同步与分析进程。诊断时按 PID 区分 Tauri 宿主、Node sidecar、同步与分析进程；`logs/sync.log` 中 `cpu_phase/session_query` 的 `role=session-analysis`、route、status、wallMs 与 cpuMs 标识真实查询耗时。
 

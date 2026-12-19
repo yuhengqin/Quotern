@@ -487,3 +487,67 @@ test('a deep dispatch chain walks each parent a bounded number of times and keep
   cycle[0] = { ...cycle[0]!, relation: { ...cycle[0]!.relation, parentId: '1' } };
   assert.equal(sessionTree(cycle as unknown as import('../src/session-observation.js').SessionActivity[]).roots.length, 3);
 });
+
+test('task endpoint is local, paged, and picks up review changes without resync', async t => {
+  const { app } = await fixture(t);
+  const base = 'http://127.0.0.1/functions/tud-';
+  const url = base + 'tasks?' + scope;
+  const api = base + 'analysis-notes';
+  const usage = base + 'subscription-usage';
+  assert.equal((await app.request(usage, { headers: { Origin: 'https://foreign.example' } })).status, 403);
+  const billing = await (await app.request(usage)).json() as { data: { usage: object[] } };
+  assert.deepEqual(billing.data.usage, []);
+  assert.equal((await app.request(url + '&page=0')).status, 400);
+  assert.equal((await app.request(url + '&sort=cost&sort=recent')).status, 400);
+  assert.equal((await app.request(url, { headers: { Origin: 'https://foreign.example' } })).status, 403);
+  assert.equal((await app.request(api.replace('127.0.0.1', 'foreign.example'))).status, 403);
+  const view = async () => (await (await app.request(url)).json() as { data: import('../src/task-analysis.js').TaskReport }).data;
+  const before = await view();
+  assert.equal(before.total, 27); assert.equal(before.tasks.length, 12);
+  const members = before.tasks.slice(0, 2).map(task => task.members[0].ref);
+  const { data } = await (await app.request(api)).json() as { data: { token: string } };
+  const post = (change: object, token = data.token) => app.request(api, { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'X-Quotern-Analysis': token }, body: JSON.stringify(change) });
+  const review = { id: '', name: 'Tracking', members, commits: ['0123456'], tests: 'passed', acceptance: 'unknown', rework: null };
+  const change = { action: 'task', review, revision: before.revision };
+  assert.equal((await post(change, 'wrong')).status, 403);
+  assert.equal((await post({ ...change, review: { ...review, members: [members[0], members[0]] } })).status, 400);
+  const results = await Promise.all([post(change), post(change)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const after = await view();
+  assert.equal(after.total, 26);
+  const task = after.tasks.find(row => row.review)!;
+  assert.equal(task.review?.name, 'Tracking'); assert.equal(task.members.length, 2);
+  const price = { action: 'price', account: 'codex:' + 'a'.repeat(64), usd: 0, revision: after.revision };
+  assert.equal((await post({ ...price, usd: -1 })).status, 400);
+  assert.equal((await post(price)).status, 200);
+  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision + 1 })).status, 200);
+  assert.equal((await view()).total, 27);
+  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision + 2 })).status, 409);
+});
+
+test('collected shell evidence links to its call, backfills an old snapshot once and preserves usage', async t => {
+  const { dataDir, input, app, discovered, events } = await fixture(t);
+  const sessionId = 's00';
+  const commands = [['git commit -m private-subject', '[main 12abc34] private-subject'], ['npm test', { exit_code: 0, stdout: 'private-output' }]];
+  const records = commands.flatMap(([command, content], i) => [
+    { sessionId, type: 'assistant', timestamp: '2026-10-16T04:01:00Z', message: { content: [{ type: 'tool_use', name: 'Bash', id: 'id' + i, input: { command } }] } },
+    { sessionId, type: 'user', timestamp: '2026-10-16T04:01:30Z', message: { content: [{ type: 'tool_result', tool_use_id: 'id' + i, content }] } },
+  ]);
+  await writeFile(input, [...events, ...records].map(row => JSON.stringify(row)).join('\n') + '\n');
+  await syncSessionSource(dataDir, 'claude', discovered);
+  const path = join(dataDir, 'sessions', 'claude.json');
+  const original = await readFile(path, 'utf8');
+  assert.doesNotMatch(original, /private-(subject|output)/);
+  const old = JSON.parse(original, (key, value) => ['commandRevision', 'commandKind', 'exitCode', 'commit'].includes(key) ? undefined : value);
+  await writeFile(path, JSON.stringify(old));
+  assert.equal(await syncSessionSource(dataDir, 'claude', discovered), true);
+  assert.equal(await syncSessionSource(dataDir, 'claude', discovered), false);
+  const response = await app.request('http://localhost/functions/tud-tasks?' + scope + '&q=12abc34');
+  const { data } = await response.json() as { data: import('../src/task-analysis.js').TaskReport };
+  assert.equal(data.total, 1);
+  const member = data.tasks[0].members[0];
+  assert.equal(member.tokens, 2);
+  assert.deepEqual(member.commits, ['12abc34']);
+  assert.deepEqual(member.tests, [{ at: '2026-10-16T04:01:30.000Z', passed: true }]);
+});

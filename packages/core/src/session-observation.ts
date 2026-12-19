@@ -368,6 +368,7 @@ export interface SessionActivity {
   insights?: SessionInsights;
   models?: SessionModelUsage[];
   detailsComplete?: boolean;
+  costIncomplete?: boolean;
   unallocatedCostUsd?: number | null;
   taskSeconds?: number | null;
   taskTimingKind?: string;
@@ -555,6 +556,7 @@ export function aggregateSessionActivity(events: readonly SessionObservation[], 
     const knownCosts = costs.filter(event => event.costUsd !== null);
     row.costUsd = knownCosts.length ? knownCosts.reduce((sum, event) => sum + event.costUsd!, 0) : null;
     const kinds = new Set(costs.filter(event => event.tokens > 0 || event.costUsd !== null).map(event => event.costKind));
+    if (costs.some(event => event.costIncomplete || event.costUsd === null && event.tokens > 0)) row.costIncomplete = true;
     if (costs.some(event => event.costIncomplete)) kinds.add('unknown');
     row.costKind = kinds.size === 1 ? [...kinds][0]! : kinds.size > 1 ? 'mixed' : 'unknown';
     row.modelNames = [...new Set(calls.map(event => event.model))];
@@ -562,7 +564,7 @@ export function aggregateSessionActivity(events: readonly SessionObservation[], 
     row.detailsComplete = calls.length > 0 && calls.every(event => event.tokenParts && TOKEN_FIELDS.reduce((sum, key) => sum + event.tokenParts![key], 0) === event.tokens);
     row.unallocatedCostUsd = totals.length ? row.costUsd : null;
     row.sharePercent = row.tokens !== null && totalTokens > 0 ? row.tokens / totalTokens * 100 : null;
-    for (const event of calls) addBilling(event.billing, event.tokens, totals.length ? null : event.costUsd, totals.length ? 'unknown' : event.costKind, row);
+    for (const event of calls) addBilling(event.billing, event.tokens, totals.length ? null : event.costUsd, totals.length ? 'unknown' : event.costIncomplete ? 'mixed' : event.costKind, row);
     for (const event of totals) addBilling(event.billing, 0, event.costUsd, event.costIncomplete ? 'mixed' : event.costKind, row);
     return row;
   }).sort((a, b) => (b.tokens ?? -1) - (a.tokens ?? -1) || b.lastActivityAt.localeCompare(a.lastActivityAt));

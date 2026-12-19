@@ -16,6 +16,10 @@ async function createService(core: typeof import('quotern-core')) {
 }
 
 test('analysis only accepts exact read-only routes', () => {
+  assert.equal(isSessionAnalysisRequest('/functions/tud-subscription-usage'), true);
+  assert.equal(isSessionAnalysisRequest('/functions/tud-tasks?page=1'), true);
+  assert.equal(isSessionAnalysisRequest('/functions/tud-tasks', 'POST'), false);
+  assert.equal(isSessionAnalysisRequest('/functions/tud-analysis-notes'), false);
   assert.equal(isSessionAnalysisRequest('/functions/tud-session-detail?source=claude&sessionId=one'), true);
   for (const url of ['/functions/tud-session-detail/extra', '/functions/tud-session-list-other', '/functions/tud-config', '/functions/tud-sync']) assert.equal(isSessionAnalysisRequest(url), false);
   assert.equal(isSessionAnalysisRequest('/functions/tud-session-list', 'POST'), false);
@@ -39,6 +43,9 @@ test('analysis uses current buckets and layered pricing while preserving validat
     rows: await sessionUsageRows([{ source: 'claude', model: 'fixture', project: 'fixture', hour_start: '2026-10-16T04:00:00Z', input_tokens: 2000, total_tokens: 2000, output_tokens: 0, cached_input_tokens: 0, cache_creation_input_tokens: 0, reasoning_output_tokens: 0, conversation_count: 1 }]),
     pricingFingerprint: 'first', pricing: { builtin: { exact: { fixture: { input: 1 } } }, overlay: null }, quotaState: null,
   } };
+  const tasks = await service.request({ ...request, url: url.replace('session-activity', 'tasks') });
+  assert.equal(tasks.status, 200);
+  assert.equal((tasks.body as { data: { tasks: { tokens: number }[] } }).data.tasks[0].tokens, 1000);
   const first = await service.request(request);
   const data = (first.body as { data: { totalTokens: number; sessions: Array<{ tokens: number; costUsd: number }> } }).data;
   assert.equal(first.status, 200); assert.equal(data.totalTokens, 2000); assert.equal(data.sessions[0]!.tokens, 1000); assert.equal(data.sessions[0]!.costUsd, 0.001);
@@ -56,10 +63,10 @@ test('analysis uses current buckets and layered pricing while preserving validat
     { ...base, hour_start: '2026-10-18T04:00:00.000Z' }];
   const full = new core.BucketStore();
   full.replace(rows, [], request.snapshot.collectSince);
-  const direct = core.createLocalApiApp({ dataDir: directory, getConfig: () => request.snapshot.config, bucketStore: full });
+  const direct = core.createLocalApiApp({ dataDir: directory, sessionActionsIpc: true, getConfig: () => request.snapshot.config, bucketStore: full });
   const compact = { ...current, snapshot: { ...current.snapshot, bucketRevision: 2, rows: await sessionUsageRows(rows) } };
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12) });
-  const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions'];
+  const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions', 'tasks', 'subscription-usage'];
   for (const [index, route] of routes.entries()) {
     const endpoint = url.replace('session-activity', route) + (route === 'session-detail' ? '&source=claude&sessionId=one' : '');
     const expected = await direct.request(endpoint);

@@ -19,24 +19,25 @@ function provider<const Id extends string>(id: Id, label: string, authMethods: r
     statusPage: status ? { url: status, protocol: 'statuspage-v2' } : null,
     capabilities: { values, profiles, diagnostics: detailed ? 'detailed' : 'basic' } };
 }
+const cli = { kind: 'official-cli', platforms: PLATFORMS } as const;
 const http = [{ kind: 'credentials-http', platforms: PLATFORMS }] as const;
 export const QUOTA_PROVIDER_DESCRIPTORS = [
-  provider('codex', 'Codex', ['oauth-cache'], http, 180, 'https://status.openai.com/', ['percentage'], true, true),
+  provider('codex', 'Codex', ['oauth-cache', 'official-cli'], [...http, cli], 180, 'https://status.openai.com/', ['percentage'], true, true),
   provider('claude', 'Claude', ['official-cli'], [{ kind: 'official-cli', platforms: PLATFORMS }], 300, 'https://status.claude.com/', ['percentage'], true, true),
   provider('gemini', 'Gemini CLI', ['oauth-cache'], [{ kind: 'credentials-http', platforms: PLATFORMS, limitation: 'valid-token-only' }], 300, null, ['percentage'], false, true),
   provider('muse', 'Muse Code', ['official-cli'], [{ kind: 'official-cli', platforms: PLATFORMS }], 300),
   provider('cursor', 'Cursor', ['local-session'], http, 300, 'https://status.cursor.com/'),
-  provider('copilot', 'Copilot', ['oauth-cache', 'api-key'], http, 900, 'https://www.githubstatus.com/', ['percentage', 'unlimited', 'exhausted']),
-  provider('grok', 'Grok', ['oauth-cache'], http),
-  provider('kimi', 'Kimi', ['local-session', 'api-key'], [...http, { kind: 'desktop-ipc-http', platforms: ['win32'], limitation: 'separate-identities' }]),
+  provider('copilot', 'Copilot', ['oauth-cache', 'api-key', 'official-cli'], [...http, cli], 900, 'https://www.githubstatus.com/', ['percentage', 'unlimited', 'exhausted']),
+  provider('grok', 'Grok', ['oauth-cache', 'official-cli'], [cli]),
+  provider('kimi', 'Kimi', ['local-session', 'api-key'], [...http, { kind: 'desktop-ipc-http', platforms: PLATFORMS, limitation: 'separate-identities' }], 300, null, ['percentage', 'balance']),
   provider('zcode', 'ZCode', ['local-session'], http),
-  provider('antigravity', 'Antigravity', ['oauth-cache'], [{ kind: 'local-engine-http', platforms: ['darwin', 'linux'], limitation: 'posix-discovery' }, ...http], 600),
-  provider('qoder', 'Qoder', ['local-session'], [...http, { kind: 'local-cache', platforms: PLATFORMS }]),
-  provider('minimax', 'MiniMax', ['oauth-cache', 'api-key'], http),
-  provider('opencode', 'OpenCode', ['local-session'], http),
+  provider('antigravity', 'Antigravity', ['oauth-cache', 'local-session'], [{ kind: 'local-engine-http', platforms: ['darwin', 'linux'], limitation: 'posix-discovery' }, ...http], 600),
+  provider('qoder', 'Qoder', ['local-session'], http),
+  provider('minimax', 'MiniMax', ['oauth-cache', 'api-key', 'official-cli'], [...http, cli]),
+  provider('opencode', 'OpenCode', ['local-session', 'api-key'], http),
   provider('deepseek', 'DeepSeek', ['api-key'], http, 300, null, ['balance']),
   provider('trae-global', 'Trae Global', ['local-session'], http),
-  provider('trae-cn', 'Trae CN', ['local-session'], http),
+  provider('trae-cn', 'Trae CN', ['local-session'], http, 300, null, ['percentage', 'unlimited']),
   provider('grokbot', 'Grok Bot', ['local-session'], http),
 ] as const satisfies readonly QuotaProviderDescriptor[];
 export type QuotaProviderId = typeof QUOTA_PROVIDER_DESCRIPTORS[number]['id'];

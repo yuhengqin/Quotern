@@ -7,7 +7,6 @@ const ACCOUNT_ERRORS = [
   'unauthorized', 'forbidden', 'signed out', 'not signed in', 'not logged in',
   'sign-in expired', 'sign-in has expired', 'authentication failed',
   'authentication required', 'invalid token', 'invalid access token',
-  'session limit', 'usage limit', 'hit your limit', 'using your overages',
 ];
 
 function refused(text: string): boolean {

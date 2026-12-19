@@ -6,7 +6,7 @@ export type KimiSubscriptionStatus =
   | 'not-installed'
   | 'not-signed-in'
   | 'expired'
-  | 'temporarily-unavailable';
+  | 'access-denied' | 'temporarily-unavailable';
 
 export interface KimiRateLimitWindow {
   id: string;

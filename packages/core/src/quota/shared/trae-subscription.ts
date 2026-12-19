@@ -1,5 +1,5 @@
 export interface TraeGlobalSubscriptionSnapshot {
-  status: 'ready' | 'not-installed' | 'not-signed-in' | 'expired' | 'temporarily-unavailable';
+  status: 'ready' | 'not-installed' | 'not-signed-in' | 'expired' | 'access-denied' | 'temporarily-unavailable';
   planLabel: string | null;
   limits: Array<{ id: string; label: string; usedPercent: number; resetsAt: number | null; amounts: { used: number; total: number; unit: 'USD' } }>;
   fetchedAt: number | null;

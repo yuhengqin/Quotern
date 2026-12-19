@@ -1,11 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { copyQuotaIdentity, markQuotaIdentity } from './quota-identity.js';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { guiCliEnvironment } from './cli-runtime.js';
+import { findQuotaCli, discoverCliEnvironment } from './cli-runtime.js';
 import {
   mapGrokBilling,
   type GrokSubscriptionSnapshot,
@@ -100,40 +99,10 @@ export function hasCustomGrokConfiguration(env: NodeJS.ProcessEnv): boolean {
   return CUSTOM_ENV_KEYS.some((key) => isConfigured(env[key]));
 }
 
-function resolveExecutableOnPath(command: string): string | null {
-  const extensions = process.platform === 'win32'
-    ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';')
-    : [''];
-  for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
-    if (!directory) continue;
-    for (const extension of extensions) {
-      const candidate = path.join(directory, `${command}${extension.toLowerCase()}`);
-      if (existsSync(candidate)) return candidate;
-      const originalCase = path.join(directory, `${command}${extension}`);
-      if (existsSync(originalCase)) return originalCase;
-    }
-  }
-  return null;
-}
-
-function resolveGrokCommand(): string | null {
-  const override = process.env.GROK_CLI_PATH?.trim();
-  if (override && existsSync(override)) return override;
-  const executable = process.platform === 'win32' ? 'grok.exe' : 'grok';
-  const candidates = [
-    path.join(grokHomeDirectory(), 'bin', executable),
-    path.join(homedir(), '.local', 'bin', executable),
-    ...(process.platform === 'win32'
-      ? [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'grok', executable)]
-      : [
-          path.join(homedir(), 'Library', 'pnpm', executable),
-          path.join(homedir(), '.bun', 'bin', executable),
-          '/opt/homebrew/bin/grok',
-          '/usr/local/bin/grok',
-        ]),
-  ];
-  return candidates.find((candidate) => candidate && existsSync(candidate))
-    ?? resolveExecutableOnPath('grok');
+async function resolveGrokCommand(): Promise<string | null> {
+  const env = await discoverCliEnvironment();
+  return findQuotaCli('grok', env, [path.join(grokHomeDirectory(), 'bin'),
+    ...(process.platform === 'win32' && env.LOCALAPPDATA ? [path.join(env.LOCALAPPDATA, 'Programs', 'grok')] : [])]);
 }
 
 function rpcRequest(id: number, method: string, params: Record<string, unknown>): string {
@@ -188,7 +157,7 @@ export async function runGrokBillingRpc(command: string, grokHome: string): Prom
     cwd: homedir(),
     detached: process.platform !== 'win32',
     env: {
-      ...guiCliEnvironment(),
+      ...await discoverCliEnvironment(),
       GROK_HOME: grokHome,
       NO_COLOR: '1',
       FORCE_COLOR: '0',
@@ -435,7 +404,7 @@ export async function readGrokSubscription(
     return recordNegativeGrokRead(readOrder, unavailable('custom-provider', '自定义模型无法获取配额'));
   }
   const grokHome = grokHomeDirectory();
-  const command = resolveGrokCommand();
+  const command = await resolveGrokCommand();
   if (!command) {
     return recordNegativeGrokRead(readOrder, unavailable('not-installed', '未检测到本机 Grok Build CLI'));
   }

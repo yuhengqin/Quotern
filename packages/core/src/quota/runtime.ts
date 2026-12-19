@@ -66,7 +66,11 @@ export async function createQuotaRuntime(options: {
     muse: () => muse(),
     cursor: (readOptions?: { forceRefresh?: boolean }) => readCursorSubscription(readOptions), copilot: () => readCopilotSubscription(force),
     grok: () => readGrokSubscription(force), zcode: () => readZcodeSubscription(force),
-    kimi: async () => selectKimiSubscription(await readKimiSubscriptions(force)),
+    kimi: async () => {
+      const snapshots = await readKimiSubscriptions(force);
+      return selectKimiSubscription(snapshots) ?? ['expired', 'temporarily-unavailable', 'not-signed-in', 'not-installed']
+        .map(status => snapshots.find(snapshot => snapshot.status === status)).find(Boolean);
+    },
     antigravity: () => readAntigravitySubscription(force), qoder: (readOptions?: { forceRefresh?: boolean }) => readQoderSubscription(readOptions),
     minimax: () => readMiniMaxSubscription(force), deepseek: () => readDeepSeekSubscription(force),
     opencode: () => readOpenCodeSubscription(force),

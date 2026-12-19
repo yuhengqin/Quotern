@@ -3,14 +3,14 @@ import { existsSync } from 'node:fs';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import { guiCliEnvironment } from './cli-runtime.js';
+import { discoverCliEnvironment, findQuotaCli, guiCliEnvironment } from './cli-runtime.js';
 import { claudePlanLabel, type ClaudeSubscriptionSnapshot } from '../shared/claude-subscription.js';
 import { parseClaudeUsageResult } from './claude-usage-parser.js';
 import { createSubscriptionCache } from './subscription-cache.js';
 import { recordQuotaAttempt } from './quota-fetch-state.js';
 
 const CUSTOM_ENV_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'] as const;
-type ClaudeAuthKind = 'official' | 'not-signed-in' | 'custom-provider';
+type ClaudeAuthKind = 'api-key' | 'official' | 'not-signed-in' | 'custom-provider';
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -26,13 +26,17 @@ export function hasCustomClaudeConfiguration(
   env: Record<string, string | undefined>,
   settingsDocuments: unknown[] = [],
 ): boolean {
-  if (CUSTOM_ENV_KEYS.some((key) => isConfigured(env[key]))) return true;
+  if (CUSTOM_ENV_KEYS.some(key => {
+    const value = env[key];
+    if (key === 'ANTHROPIC_BASE_URL' && typeof value === 'string' && /^https:\/\/api\.anthropic\.com\/?$/i.test(value.trim())) return false;
+    return isConfigured(value);
+  })) return true;
   for (const document of settingsDocuments) {
     const settings = asRecord(document);
     if (!settings) continue;
     if (isConfigured(settings.apiKeyHelper)) return true;
     const settingsEnv = asRecord(settings.env);
-    if (settingsEnv && CUSTOM_ENV_KEYS.some((key) => isConfigured(settingsEnv[key]))) {
+    if (settingsEnv && hasCustomClaudeConfiguration(settingsEnv as NodeJS.ProcessEnv)) {
       return true;
     }
   }
@@ -44,6 +48,7 @@ export function classifyClaudeAuthStatus(value: unknown): ClaudeAuthKind | null 
   const status = asRecord(value);
   if (!status || typeof status.loggedIn !== 'boolean') return null;
   if (!status.loggedIn) return 'not-signed-in';
+  if ((status.authMethod === 'api_key' || status.authMethod === 'api_key_helper') && status.apiProvider === 'firstParty') return 'api-key';
   return (status.authMethod === 'oauth_token' || status.authMethod === 'claude.ai') && status.apiProvider === 'firstParty'
     ? 'official'
     : 'custom-provider';
@@ -59,6 +64,7 @@ export interface ClaudeCommandResult { stdout: string; code: number | null }
 class CommandFailure extends Error {
   constructor(readonly kind: 'not-installed' | 'failed' | 'timeout' | 'output-limit') { super(kind); }
 }
+export function missingCli(): never { throw new CommandFailure('not-installed'); }
 export function isCliNotInstalled(error: unknown): boolean {
   return error instanceof CommandFailure && error.kind === 'not-installed';
 }
@@ -68,7 +74,7 @@ function recordCommandFailure(error: unknown): void {
 }
 export function resolveClaudeCommand(home = homedir(), env = process.env): string {
   const override = env.CLAUDE_CLI_PATH?.trim();
-  if (override && existsSync(override)) return override;
+  if (override && path.isAbsolute(override) && existsSync(override)) return override;
   const candidates = process.platform === 'win32'
     ? [path.join(env.LOCALAPPDATA ?? '', 'Programs', 'claude', 'claude.exe'), path.join(env.APPDATA ?? '', 'npm', 'claude.cmd')]
     : [path.join(home, '.local', 'bin', 'claude'), path.join(home, '.bun', 'bin', 'claude'), path.join(home, '.claude', 'local', 'claude'),
@@ -110,7 +116,7 @@ function unavailable(status: ClaudeSubscriptionSnapshot['status'], message: stri
 export function createClaudeSubscriptionReader(deps: {
   auth: () => Promise<ClaudeCommandResult>;
   usage: () => Promise<ClaudeCommandResult>;
-  custom: () => Promise<boolean>;
+  custom: () => Promise<boolean | 'api-key'>;
   now?: () => number;
 }) {
   const now = deps.now ?? Date.now;
@@ -120,7 +126,15 @@ export function createClaudeSubscriptionReader(deps: {
   return (options: ReadClaudeSubscriptionOptions = {}): Promise<ClaudeSubscriptionSnapshot> => {
     if (pending) return pending;
     pending = (async () => {
-      if (await deps.custom()) { hadAccount = false; return cache('custom', async () => unavailable('custom-provider', '自定义模型无法获取配额')); }
+      const apiKey = () => {
+        hadAccount = false;
+        return cache('api-key', async () => unavailable('unsupported-account', 'Claude API 按量计费，不提供 Claude.ai 订阅额度'));
+      };
+      let custom;
+      try { custom = await deps.custom(); }
+      catch { cache.clear(); return unavailable('access-denied', '无法确认 Claude 配置，请检查文件和权限'); }
+      if (custom === 'api-key') return apiKey();
+      if (custom) { hadAccount = false; return cache('custom', async () => unavailable('custom-provider', '自定义模型无法获取配额')); }
       let auth: Record<string, unknown> | null;
       try { auth = asRecord(JSON.parse((await deps.auth()).stdout)); }
       catch (error) {
@@ -132,8 +146,9 @@ export function createClaudeSubscriptionReader(deps: {
         return unavailable('temporarily-unavailable', '暂时无法确认 Claude Code 登录状态', hadAccount);
       }
       const kind = classifyClaudeAuthStatus(auth);
-      recordQuotaAttempt({ stage: 'credentials', outcome: kind === 'official' ? 'success' : 'failure', code: kind === 'official' ? null : kind === 'not-signed-in' ? 'NOT_SIGNED_IN' : kind === 'custom-provider' ? 'UNSUPPORTED_AUTH' : 'INVALID_RESPONSE' });
+      recordQuotaAttempt({ stage: 'credentials', outcome: kind === 'official' ? 'success' : 'failure', code: kind === 'official' ? null : kind === 'not-signed-in' ? 'NOT_SIGNED_IN' : kind === 'custom-provider' || kind === 'api-key' ? 'UNSUPPORTED_AUTH' : 'INVALID_RESPONSE' });
       if (kind === 'not-signed-in') { hadAccount = false; return cache('signed-out', async () => unavailable('not-signed-in', '请先登录 Claude Code')); }
+      if (kind === 'api-key') return apiKey();
       if (kind === 'custom-provider') { hadAccount = false; return cache('custom', async () => unavailable('custom-provider', '自定义模型无法获取配额')); }
       if (kind !== 'official') return unavailable('temporarily-unavailable', '暂时无法确认 Claude Code 登录状态', hadAccount);
       hadAccount = true;
@@ -147,9 +162,17 @@ export function createClaudeSubscriptionReader(deps: {
         const fail = (status: ClaudeSubscriptionSnapshot['status'], message: string) => annotate(unavailable(status, message, true, planLabel), null);
         try {
           const output = await deps.usage();
+          const current = asRecord(JSON.parse((await deps.auth()).stdout));
+          if (classifyClaudeAuthStatus(current) !== 'official' || current?.email !== auth?.email ||
+            (current?.orgId ?? current?.organizationId) !== (auth?.orgId ?? auth?.organizationId) || await deps.custom()) {
+            cache.clear();
+            return unavailable('temporarily-unavailable', 'Claude Code 账号或认证方式已变化，请刷新额度');
+          }
           const parsed = parseClaudeUsageResult(output.stdout, new Date(now()));
-          const code = parsed.denied ? 'AUTH_EXPIRED' : output.code !== 0 || parsed.isError ? 'COMMAND_FAILED' : !parsed.windows?.length ? 'INVALID_RESPONSE' : null;
+          const forbidden = parsed.denied && /\b(?:403|forbidden)\b/i.test(output.stdout);
+          const code = forbidden ? 'ACCESS_DENIED' : parsed.denied ? 'AUTH_EXPIRED' : output.code !== 0 || parsed.isError ? 'COMMAND_FAILED' : !parsed.windows?.length ? 'INVALID_RESPONSE' : null;
           recordQuotaAttempt({ stage: 'cli', outcome: code ? 'failure' : 'success', code });
+          if (forbidden) return fail('access-denied', '当前账号无权查询 Claude 订阅额度');
           if (parsed.denied) return fail('expired', 'Claude 登录或额度访问受限，请检查 Claude Code 登录状态');
           if (output.code !== 0 || parsed.isError) return fail('temporarily-unavailable', 'Claude /usage 读取失败，请稍后重试');
           if (!parsed.windows?.length) return fail('temporarily-unavailable', 'Claude /usage 暂未返回可用额度');
@@ -166,24 +189,39 @@ function configDir(): string {
   const value = process.env.CLAUDE_CONFIG_DIR?.trim();
   return !value ? path.join(homedir(), '.claude') : value === '~' ? homedir() : value.startsWith('~/') ? path.join(homedir(), value.slice(2)) : path.resolve(value);
 }
-export function claudeUsageEnvironment(): NodeJS.ProcessEnv {
-  return { ...guiCliEnvironment(), DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1' };
+export function claudeUsageEnvironment(env = guiCliEnvironment()): NodeJS.ProcessEnv {
+  return { ...env, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_AUTOUPDATER: '1' };
 }
 export function createDefaultClaudeSubscriptionReader(directory = configDir()) {
-  const environment = { ...guiCliEnvironment(), CLAUDE_CONFIG_DIR: directory };
+  const command = async (environment: NodeJS.ProcessEnv) => {
+    const extra = process.platform === 'win32' && environment.LOCALAPPDATA
+      ? [path.join(environment.LOCALAPPDATA, 'Programs', 'claude')] : [path.join(homedir(), '.claude', 'local')];
+    const executable = await findQuotaCli('claude', environment, extra);
+    if (!executable) throw new CommandFailure('not-installed');
+    return executable;
+  };
   return createClaudeSubscriptionReader({
-  custom: async () => {
-    const settings = await Promise.all(['settings.json', 'settings.local.json'].map(async name => {
-      try { return JSON.parse(await readFile(path.join(directory, name), 'utf8')); } catch { return null; }
-    }));
-    return hasCustomClaudeConfiguration(environment, settings);
-  },
-  auth: () => runClaudeCommand(resolveClaudeCommand(), ['auth', 'status', '--json'], homedir(), environment, 5_000),
-  usage: async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'quotern-claude-'));
-    try { return await runClaudeCommand(resolveClaudeCommand(), CLAUDE_USAGE_ARGS, directory, { ...claudeUsageEnvironment(), ...environment }, 15_000); }
-    finally { await rm(directory, { recursive: true, force: true }); }
-  },
+    custom: async () => {
+      const settings = await Promise.all(['settings.json', 'settings.local.json'].map(async name => {
+        try { return JSON.parse(await readFile(path.join(directory, name), 'utf8')); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+      }));
+      if (!hasCustomClaudeConfiguration(process.env, settings)) return false;
+      const configured = Object.assign({}, process.env, ...settings.map(doc => asRecord(doc?.env)));
+      const officialKey = isConfigured(configured.ANTHROPIC_API_KEY) || settings.some(doc => isConfigured(doc?.apiKeyHelper));
+      delete configured.ANTHROPIC_API_KEY;
+      return officialKey && !hasCustomClaudeConfiguration(configured) ? 'api-key' : true;
+    },
+    auth: async () => {
+      const env = { ...claudeUsageEnvironment(await discoverCliEnvironment()), CLAUDE_CONFIG_DIR: directory };
+      return runClaudeCommand(await command(env), ['auth', 'status', '--json'], homedir(), env, 5_000);
+    },
+    usage: async () => {
+      const env = { ...claudeUsageEnvironment(await discoverCliEnvironment()), CLAUDE_CONFIG_DIR: directory };
+      const cwd = await mkdtemp(path.join(tmpdir(), 'quotern-claude-'));
+      try { return await runClaudeCommand(await command(env), CLAUDE_USAGE_ARGS, cwd, env, 15_000); }
+      finally { await rm(cwd, { recursive: true, force: true }); }
+    },
   });
 }
 export const readClaudeSubscription = createDefaultClaudeSubscriptionReader();

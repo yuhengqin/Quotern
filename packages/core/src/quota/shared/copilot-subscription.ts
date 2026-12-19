@@ -3,8 +3,9 @@ import { canonicalSubscriptionPlanLabel } from './subscription-plan.js';
 export type CopilotSubscriptionStatus =
   | 'ready'
   | 'not-installed'
+  | 'expired'
   | 'not-signed-in'
-  | 'temporarily-unavailable';
+  | 'access-denied' | 'temporarily-unavailable';
 
 export interface CopilotRateLimitWindow {
   id: 'chat' | 'completions' | 'premium_interactions';

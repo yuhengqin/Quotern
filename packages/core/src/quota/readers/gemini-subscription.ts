@@ -1,4 +1,5 @@
-import { open } from 'node:fs/promises';
+import { findQuotaCli } from './cli-runtime.js';
+import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -69,13 +70,14 @@ export function mapGeminiQuota(value: unknown): QuotaWindow[] {
 export function createGeminiSubscriptionReader(deps: {
   readSettings(): Promise<string>; readCredentials(): Promise<string>;
   fetch(url: string, init: RequestInit): Promise<Response>; now?: () => number;
-  project?: string; encryptedStorage?: boolean;
+  project?: string; encryptedStorage?: boolean; installed?(): Promise<boolean>;
 }) {
   const now = deps.now ?? Date.now;
   const cache = createSubscriptionCache<GeminiSnapshot>(now);
-  const fail = (status: string, code: QuotaDiagnosticCode, stage: 'credentials' | 'parse' = 'credentials'): GeminiSnapshot => {
-    recordQuotaAttempt({ stage, outcome: 'failure', code });
+  const fail = (status: string, code: QuotaDiagnosticCode, stage: 'credentials' | 'parse' = 'credentials', recordAttempt = true): GeminiSnapshot => {
+    if (recordAttempt) recordQuotaAttempt({ stage, outcome: 'failure', code });
     const messages: Partial<Record<QuotaDiagnosticCode, string>> = {
+      NOT_INSTALLED: '未检测到本机 Gemini CLI',
       NOT_SIGNED_IN: '未发现受支持的 Gemini CLI 明文 OAuth 登录缓存，请先登录 Gemini CLI',
       AUTH_EXPIRED: 'Gemini CLI 登录已过期，请在 Gemini CLI 中重新认证',
       UNSUPPORTED_AUTH: '仅支持 Gemini CLI 的 Google OAuth 明文登录缓存',
@@ -89,15 +91,7 @@ export function createGeminiSubscriptionReader(deps: {
     { ok: true; token: string; identity: string } | { ok: false; snapshot: GeminiSnapshot }
   > => {
     const authFail = (status: string, code: QuotaDiagnosticCode): { ok: false; snapshot: GeminiSnapshot } => {
-      if (recordAttempt) return { ok: false, snapshot: fail(status, code) };
-      const messages: Partial<Record<QuotaDiagnosticCode, string>> = {
-        NOT_SIGNED_IN: '未发现受支持的 Gemini CLI 明文 OAuth 登录缓存，请先登录 Gemini CLI',
-        AUTH_EXPIRED: 'Gemini CLI 登录已过期，请在 Gemini CLI 中重新认证',
-        UNSUPPORTED_AUTH: '仅支持 Gemini CLI 的 Google OAuth 明文登录缓存',
-        ACCESS_DENIED: 'Gemini CLI 登录或额度访问受限，请检查账号权限',
-        INVALID_CREDENTIALS: 'Gemini CLI 登录信息无法读取，请检查本机登录状态',
-      };
-      return { ok: false, snapshot: { status, message: messages[code] ?? '暂时无法读取 Gemini CLI 额度，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] } };
+      return { ok: false, snapshot: fail(status, code, 'credentials', recordAttempt) };
     };
     if (deps.encryptedStorage) return authFail('unsupported-account', 'UNSUPPORTED_AUTH');
     let settings: Record<string, unknown>, credentials: Record<string, unknown>;
@@ -115,6 +109,7 @@ export function createGeminiSubscriptionReader(deps: {
       credentials = object(JSON.parse(raw));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' && deps.installed && !await deps.installed()) return authFail('not-installed', 'NOT_INSTALLED');
       return authFail(code === 'ENOENT' ? 'not-signed-in' : 'access-denied', code === 'ENOENT' ? 'NOT_SIGNED_IN' : code === 'EACCES' || code === 'EPERM' ? 'ACCESS_DENIED' : 'INVALID_CREDENTIALS');
     }
     const token = text(credentials.access_token), expiry = credentials.expiry_date;
@@ -156,7 +151,7 @@ export function createGeminiSubscriptionReader(deps: {
         return { status: response.status, data: object(await responseJson(response)) };
       };
       const httpFailure = (status: number) => annotate({ status: status === 401 ? 'expired' : status === 403 ? 'access-denied' : 'unavailable',
-        message: status === 401 ? 'Gemini CLI 登录已过期，请重新认证' : '暂时无法读取 Gemini CLI 额度，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] });
+        message: status === 401 ? 'Gemini CLI 登录已过期，请重新认证' : status === 403 ? 'Gemini CLI 额度访问受限，请检查项目与账号权限' : '暂时无法读取 Gemini CLI 额度，请稍后重试', stale: false, fetchedAt: null, planLabel: null, windows: [] });
       try {
         const configured = deps.project?.trim();
         const project = configured && /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(configured) ? configured : undefined;
@@ -184,6 +179,13 @@ export function createGeminiSubscriptionReader(deps: {
 export function createDefaultGeminiSubscriptionReader(fetchImpl: (url: string, init: RequestInit) => Promise<Response> = quotaNodeFetch) {
   const directory = path.join(process.env.GEMINI_CLI_HOME || homedir(), '.gemini');
   return createGeminiSubscriptionReader({ readSettings: () => boundedFile(path.join(directory, 'settings.json')), readCredentials: () => boundedFile(path.join(directory, 'oauth_creds.json')),
+    installed: async () => {
+      for (const name of ['settings.json', 'oauth_creds.json', 'google_accounts.json']) {
+        try { if ((await stat(path.join(directory, name))).isFile()) return true; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      }
+      return Boolean(await findQuotaCli('gemini'));
+    },
     fetch: fetchImpl, project: process.env.GOOGLE_CLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT_ID,
     encryptedStorage: process.env.GEMINI_FORCE_ENCRYPTED_FILE_STORAGE === 'true' });
 }

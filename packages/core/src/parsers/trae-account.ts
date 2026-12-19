@@ -97,12 +97,14 @@ export async function traeAccountRequest(account: TraeAccount, endpoint: string,
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
     headers: { 'Content-Type': 'application/json', Authorization: `Cloud-IDE-JWT ${account.token}` }, body: JSON.stringify(body),
   });
-  if (response.status === 401 || response.status === 403) throw new Error('TRAE_AUTH_EXPIRED');
+  if (response.status === 403) throw new Error('TRAE_ACCESS_DENIED');
+  if (response.status === 401) throw new Error('TRAE_AUTH_EXPIRED');
   if (!response.ok) throw new Error('TRAE_REQUEST_FAILED');
   const root = record(await response.json());
   const metadata = record(root.ResponseMetadata);
   const errorCode = record(metadata.Error).Code ?? root.code;
-  if ([1001, 20101, 401, 403, '1001', '20101', '401', '403', 'InvalidToken', 'TokenExpired', 'Unauthorized'].includes(errorCode as string | number)) throw new Error('TRAE_AUTH_EXPIRED');
+  if (errorCode === 403 || errorCode === '403') throw new Error('TRAE_ACCESS_DENIED');
+  if ([1001, 20101, 401, '1001', '20101', '401', 'InvalidToken', 'TokenExpired', 'Unauthorized'].includes(errorCode as string | number)) throw new Error('TRAE_AUTH_EXPIRED');
   if (metadata.Error || (root.code !== undefined && root.code !== 0 && root.code !== '0')) throw new Error('TRAE_REQUEST_FAILED');
   return record(root.Result ?? root.data ?? root);
 }

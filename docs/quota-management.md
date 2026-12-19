@@ -4,7 +4,9 @@
 
 CLI 浏览器面板也提供同一套卡片、详情、趋势和手动刷新。CLI 可独立读取现有 17 个订阅通道（含 Gemini CLI、Trae 国际版、Trae 国内版、Grok Bot 与 Cursor 周计费 / Grok Bot 池），无需运行 Quotern Desktop；仍需各 Agent 自身的有效登录状态，依赖 Agent 客户端/CLI 的来源保留原要求。网页显示的是提供 HTTP 服务的那台机器的额度。网页在可见时每 15 秒读取本地快照，回到页面时更新；上游读取仍受管理器间隔和退避约束。
 
-额度的采样、归一化和分析位于 `packages/core/src/quota`。Desktop 的查询和密钥连接入口在 `apps/desktop/src/sidecar/quotas.ts` 与 `official-providers.ts`，复用 Core 的订阅读取器，Tauri 负责系统窗口和通知。CLI 使用同一套 Core 读取器。下文中 OMP 发现、附加凭据和逐供应商读取细节适用于对应的 Core 读取器。桌面端仅展示各来源实际给出的字段。
+额度的采样、归一化和分析位于 `packages/core/src/quota`。Desktop 的查询和密钥连接入口在 `apps/desktop/src/sidecar/quotas.ts` 与 `official-providers.ts`，复用 Core 的订阅读取器，Tauri 负责系统窗口和通知。各宿主的授权和读取方式见[逐渠道对照](subscription-plan-design.md#读取方式)。下文中 OMP 发现、附加凭据和逐供应商读取细节适用于对应的 Core 读取器。桌面端仅展示各来源实际给出的字段。
+
+[历史采集源](../packages/core/src/sync/sources.ts)与额度渠道分开登记。Trae 的两个地区、独立 Grok Bot 和 DeepSeek API 余额按渠道对照表的授权边界处理。DeepSeek Harness 的 `dsh` 会话只证明有本地记录。OMP 额外提供本地观察，其他仅有会话采集的来源不据此查询或推算订阅。
 
 ## 查看与设置
 
@@ -52,7 +54,7 @@ OpenCode Go 保留五小时、周、月三种窗口，兼容官方 `usage.rollin
 
 旧 Electron 版本使用独立的内存 Chromium session 读取额度。明确的连接关闭、重置、网络变化或网络挂起错误会合并重建代理配置与连接，并对 GET / HEAD 最多重试一次，沿用原请求的超时与取消信号；HTTP 401 / 403 / 429 和证书错误不走连接重试。连接重建等待同 session 的在途读取结束，不影响渲染器或更新服务。恢复/解锁先重建该网络 session，随后可越过本地失败退避尝试一次，但仍遵守服务端 Retry-After。
 
-额度采样保存在 Electron `userData/quota/history.json`，设置在同目录的 `preferences.json`。开发模式位于本 worktree 的 `.quotern-dev/electron/` 下。采样只保存不可逆账号键、来源、窗口身份、时间、百分比和重置时间，保留 90 天；不保存令牌或原始供应商响应。凭据指纹与历史账号键分离，稳定账号 ID 优先；只有不透明凭据时保守使用指纹，凭据更新可能开启新的历史序列。无法确认账号的本地引擎只显示当前额度。
+额度读数在查询完成后立即发布。首次历史导入占用数据锁时，后台合并等待中的采样写入，失败会提示，正常退出等待保存完成。Desktop 采样保存在用户配置目录的 `quota/history.json`，设置在同目录的 `preferences.json`。开发模式位于本 worktree 的 `.quotern-dev/electron/` 下。采样只保存不可逆账号键、来源、窗口身份、时间、百分比和重置时间，保留 90 天；不保存令牌或原始供应商响应。凭据指纹与历史账号键分离，稳定账号 ID 优先；只有不透明凭据时保守使用指纹，凭据更新可能开启新的历史序列。无法确认账号的本地引擎只显示当前额度。
 
 CLI 将额度采样 `quota/history.json` 与设置保存在其数据目录下（正式运行默认 `~/.quotern/quota/`，隔离开发为 `.quotern-dev/data/quota/`）。两端不共享这两个可写文件，也不自动迁移对方的偏好和采样，避免同时运行时互相覆盖。
 
@@ -62,7 +64,7 @@ CLI 将额度采样 `quota/history.json` 与设置保存在其数据目录下（
 
 快照发布失败会结束并报告当前批次，不自动循环重试文件系统错误；后续状态发布仍可再次尝试。Gemini 设置兼容 CLI 的 JSON 注释格式，认证缓存继续只读。
 
-CLI 的 Node 网络与 Desktop 的 Chromium 网络配置不同。若网络需要代理，已设置 `HTTP_PROXY` / `HTTPS_PROXY` 仍可能不足；使用 Node 24 时，在启动 CLI 的同一终端先设置 `NODE_USE_ENV_PROXY=1`（PowerShell：`$env:NODE_USE_ENV_PROXY = '1'`）。这让 Node 的 `fetch` 使用已有环境代理，不会修改系统代理，见 [Node 官方说明](https://nodejs.org/docs/v24.0.2/api/cli.html#node_use_env_proxy1)。该开关不适用于所有早期 Node 版本。
+CLI 和 Tauri Desktop 的 Node sidecar 都会使用本机代理设置，启动环境可能不同。若网络需要代理，已设置 `HTTP_PROXY` / `HTTPS_PROXY` 仍可能不足；使用 Node 24 时，在启动 CLI 的同一终端先设置 `NODE_USE_ENV_PROXY=1`（PowerShell：`$env:NODE_USE_ENV_PROXY = '1'`）。这让 Node 的 `fetch` 使用已有环境代理，不会修改系统代理，见 [Node 官方说明](https://nodejs.org/docs/v24.0.2/api/cli.html#node_use_env_proxy1)。该开关不适用于所有早期 Node 版本。
 
 写入采用串行原子替换。设置读取失败时暂停提醒并拒绝覆盖未知设置；保存失败不应用新选择。历史写入失败会提示，但不阻断当前额度展示。临时失败只在确认同账号时沿用旧值；账号切换或身份未知时清除旧账号展示与分析。
 

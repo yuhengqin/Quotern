@@ -168,6 +168,8 @@ quotern quota --refresh --port 8252 --provider codex --json
 
 JSON 使用 `schemaVersion: 1`，`generatedAt` 为发布时刻、`readAt` 为读取时刻，时间戳均为 Unix 秒。先检查 `availability`（`ready/missing/invalid`）、`stale`、provider 状态与观察时间；文件缺失/损坏不会变成额度 0，正常返回结构化未知结果。参数错误或显式刷新失败退出码为 1。快照与 provider 观察超过 30 分钟标记陈旧；窗口经过重置时刻后单独标记陈旧。陈旧窗口不返回预测，`forecast: null` 不代表额度充足。诊断只包含固定阶段、错误码、HTTP 状态、耗时、查询/退避时间和缓存/OMP 回退标记，不包含原始错误、邮箱、认证信息或监控目录。
 
+渠道诊断区分未发现安装、未找到登录、登录过期、权限不足和不支持的认证方式。Desktop 尚未连接本次会话密钥或 CLI 未找到 DeepSeek API 密钥时返回 `authorization-required`，明确缺少订阅时返回 `unsupported-plan`。v1 快照在磁盘使用兼容状态 `unavailable` 和可选 `accessIssue`，新客户端读取时还原明细。各渠道的凭据与查询方式见[对照表](docs/subscription-plan-design.md#读取方式)。
+
 百分比窗口的 `kind` 为 `percentage`；余额窗口为 `balance`，`usedPercent: null`，通过 `balance.currency/remaining` 表达金额，真实零余额保留为 0。无限或已耗尽的非百分比池放在 `providers[].details` 的 `valueKind` 中。公开报告不透传供应商自由文本或配置备注。
 
 启动 MCP：

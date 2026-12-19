@@ -210,3 +210,15 @@ test('Gemini skips retrieveUserQuota completely when signed out or switched duri
   assert.deepEqual(switched.windows, []);
   assert.deepEqual(calls, ['loadCodeAssist']);
 });
+
+test('Gemini distinguishes an absent CLI from a detected but unsigned CLI', async () => {
+  for (const installed of [true, false]) {
+    const read = reader(async () => assert.fail('no OAuth request'), {
+      readSettings: async () => { throw Object.assign(Error(), { code: 'ENOENT' }); },
+      installed: async () => installed,
+    });
+    const snapshot = await captureQuotaRead(() => read());
+    assert.equal(snapshot.status, installed ? 'not-signed-in' : 'not-installed');
+    assert.equal(quotaReadAttempts(snapshot)[0]?.code, installed ? 'NOT_SIGNED_IN' : 'NOT_INSTALLED');
+  }
+});

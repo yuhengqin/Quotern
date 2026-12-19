@@ -533,3 +533,7 @@ test('Cursor prevents stale same-account tokens from sending late requests or wi
   assert.equal(cachedAfterB.cursorModels?.usedPercent, 25);
   assert.equal(summaryCalls, countBeforeCachedB);
 });
+
+test('the Cursor add-on excludes the same organization pool as standalone Grok Bot', () => {
+  assert.equal(mapCursorGrokBotUsage({ usagePercent: 42, includedLimitZero: false, usesPooledEnterpriseAllowance: true }), null);
+});

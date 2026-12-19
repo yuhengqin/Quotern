@@ -16,7 +16,7 @@ test('accepts only a logged-in first-party OAuth account', () => {
     loggedIn: true,
     authMethod: 'api_key',
     apiProvider: 'firstParty',
-  }), 'custom-provider');
+  }), 'api-key');
   assert.equal(classifyClaudeAuthStatus({
     loggedIn: true,
     authMethod: 'oauth_token',
@@ -118,4 +118,19 @@ test('Claude account refusal removes cached allowance and sign-out resets it', a
   assert.equal((await read({ forceRefresh: true })).fiveHour, null);
   signedIn = false; assert.equal((await read()).hasAccount, false);
   signedIn = true; assert.equal((await read()).fiveHour, null);
+});
+
+test('Claude rejects switched identities and does not run usage with a first-party API key', async () => {
+  let mode = 'api_key', user = 'first', calls = 0;
+  const read = createClaudeSubscriptionReader({
+    auth: async () => ({ code: 0, stdout: JSON.stringify({ loggedIn: true, authMethod: mode, apiProvider: 'firstParty', email: user }) }),
+    custom: async () => false,
+    usage: async () => { user = 'second'; calls++; return { code: 0, stdout: output(usage) }; },
+  });
+  assert.equal((await read()).status, 'unsupported-account');
+  assert.equal(calls, 0);
+  mode = 'claude.ai';
+  assert.equal((await read()).status, 'temporarily-unavailable');
+  assert.equal((await read()).status, 'ready');
+  assert.equal(parseClaudeUsageResult(output('You have hit your limit')).denied, false);
 });

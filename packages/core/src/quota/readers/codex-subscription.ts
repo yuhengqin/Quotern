@@ -1,3 +1,4 @@
+import { findQuotaCli } from './cli-runtime.js';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -66,6 +67,7 @@ function logCodexRequestError(error: unknown): void {
   console.warn('[quotern] Codex quota request failed', { type, code });
 }
 export function createCodexSubscriptionReader(deps: {
+  installed?: () => Promise<boolean>;
   readAuth: () => Promise<string>; fetch: (url: string, init: RequestInit) => Promise<Response>; now?: () => number;
 }) {
   const now = deps.now ?? Date.now;
@@ -75,12 +77,16 @@ export function createCodexSubscriptionReader(deps: {
     let raw: string;
     try { raw = await deps.readAuth(); }
     catch (error) {
-      const denied = (error as NodeJS.ErrnoException).code === 'EACCES' || (error as NodeJS.ErrnoException).code === 'EPERM';
+      const denied = (error as NodeJS.ErrnoException).code !== 'ENOENT';
+      if (!denied && deps.installed && !await deps.installed()) {
+        recordQuotaAttempt({ stage: 'credentials', outcome: 'failure', code: 'NOT_INSTALLED' });
+        return cache('not-installed', async () => unavailable('not-installed', '未检测到本机 Codex'));
+      }
       recordQuotaAttempt({ stage: 'credentials', outcome: 'failure', code: denied ? 'ACCESS_DENIED' : 'NOT_SIGNED_IN' });
       return cache('missing', async () => unavailable(denied ? 'access-denied' : 'not-signed-in', denied ? '无法读取 Codex 登录信息，请检查文件权限' : '请先使用 ChatGPT 账号登录 Codex', denied));
     }
     const key = createHash('sha256').update(raw).digest('hex');
-    return cache(key, async () => {
+    const snapshot = await cache(key, async () => {
       let auth: unknown;
       try { auth = JSON.parse(raw); } catch {
         recordQuotaAttempt({ stage: 'credentials', outcome: 'failure', code: 'INVALID_CREDENTIALS' });
@@ -144,6 +150,16 @@ export function createCodexSubscriptionReader(deps: {
         return fail('unavailable', '网络异常或读取超时，暂时无法读取 Codex 额度');
       }
     }, options.forceRefresh);
+    if (!snapshot.hasAccount) return snapshot;
+    try {
+      if (await deps.readAuth() === raw) return snapshot;
+      return unavailable('unavailable', 'Codex 登录信息已变化，请刷新额度');
+    } catch (error) {
+      cache.clear();
+      return (error as NodeJS.ErrnoException).code === 'ENOENT'
+        ? unavailable('not-signed-in', '请先使用 ChatGPT 账号登录 Codex')
+        : unavailable('access-denied', '无法核实 Codex 当前账号，请检查文件权限');
+    }
   };
 }
 function authPath(): string {
@@ -153,7 +169,7 @@ function authPath(): string {
 }
 /** Read subscription usage with local credentials; never rotate or persist tokens. */
 export function createDefaultCodexSubscriptionReader(fetchImpl: (url: string, init: RequestInit) => Promise<Response> = quotaNodeFetch, directory?: string) {
-  return createCodexSubscriptionReader({ readAuth: () => readFile(directory ? path.join(directory, 'auth.json') : authPath(), 'utf8'), fetch: fetchImpl });
+  return createCodexSubscriptionReader({ installed: async () => Boolean(directory || process.env.CODEX_HOME || await findQuotaCli('codex')), readAuth: () => readFile(directory ? path.join(directory, 'auth.json') : authPath(), 'utf8'), fetch: fetchImpl });
 }
 export const readCodexSubscription = createDefaultCodexSubscriptionReader();
 import { codexQuotaWindows } from '../shared/quota-provider-windows.js';

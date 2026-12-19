@@ -493,6 +493,7 @@ async function cmdDoctor(port?: number): Promise<void> {
 
 async function cmdStop(): Promise<void> {
   quotaRuntime?.dispose();
+  const historyWrite = quotaRuntime?.flushHistory();
   quotaRuntime = null;
   if (pricingRefreshStop) {
     pricingRefreshStop();
@@ -509,6 +510,7 @@ async function cmdStop(): Promise<void> {
     await new Promise<void>((resolve) => server!.close(() => resolve()));
     server = null;
   }
+  await historyWrite;
   const wasObserver = runtimeRole === 'observer';
   if (ownedPid && runtimeDataDir) {
     await releaseRuntimeOwner(runtimeDataDir);

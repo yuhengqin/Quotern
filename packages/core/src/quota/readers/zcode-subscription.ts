@@ -1,3 +1,4 @@
+import { hasDesktopApp } from './cli-runtime.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
 import { markQuotaIdentity } from './quota-identity.js';
 import { createDecipheriv, createHash } from 'node:crypto';
@@ -150,11 +151,8 @@ async function readZcodeCredentials(readText: ZcodeReadFile = defaultReadTextFil
     const active = decryptZcodeCredential(root?.['oauth:active_provider']);
     if (active !== 'zai' && active !== 'bigmodel') return null;
     const token = decryptZcodeCredential(root?.zcodejwttoken);
-    // Each provider stores its platform token under `oauth:<provider>:*`;
-    // fall back to the BigModel key for older single-provider layouts.
-    const quotaToken = [`oauth:${active}:access_token`, 'oauth:bigmodel:access_token']
-      .map((key) => decryptZcodeCredential(root?.[key]))
-      .find((value) => typeof value === 'string' && value.length > 20) ?? undefined;
+    const currentToken = decryptZcodeCredential(root?.['oauth:' + active + ':access_token']);
+    const quotaToken = currentToken && currentToken.length > 20 ? currentToken : undefined;
     const primary = token && token.length > 20
       ? token
       : quotaToken && quotaToken.length > 20
@@ -253,22 +251,21 @@ async function fetchFreshZcodeSubscription(
 ): Promise<ZcodeSubscriptionSnapshot> {
   try {
     const [billing, quota] = await Promise.all([
-      fetchJson(ZCODE_BILLING_URL, credentials.token, fetchImpl),
+      fetchJson(ZCODE_BILLING_URL, credentials.token, fetchImpl).catch(() => null),
       fetchJson(quotaUrl(credentials.provider), credentials.quotaToken ?? credentials.token, fetchImpl),
     ]);
     const verified = await verifyZcodeCredentials(key, generation, readText);
     if (!verified.ok) return verified.snapshot;
     // BigModel wraps auth failures in an HTTP 200 body (`code: 401`), so the
     // body-level signal has to participate in the expiry decision.
-    const billingAuthFailed =
-      billing.status === 401 || billing.status === 403 || zcodeResponseAuthFailed(billing.value);
     const quotaAuthFailed =
       quota.status === 401 || quota.status === 403 || zcodeResponseAuthFailed(quota.value);
-    if (billingAuthFailed && quotaAuthFailed) {
+    if (quotaAuthFailed) {
       if (generation === cacheGeneration && key === lastCredentialKey) lastSuccess = null;
+      if (quota.status === 403 || Number(asRecord(quota.value)?.code) === 403) return unavailable('access-denied', '此账号无权查询 ZCode 配额');
       return unavailable('expired', 'ZCode 登录已过期，请重新登录');
     }
-    if (billing.status === 429 || quota.status === 429) {
+    if (quota.status === 429) {
       return staleFallback(key, 'ZCode 配额请求过于频繁，请稍后重试');
     }
     const mapped = quota.status >= 200 && quota.status < 300 ? mapZcodeQuota(quota.value) : {
@@ -280,7 +277,7 @@ async function fetchFreshZcodeSubscription(
     }
     const snapshot: ZcodeSubscriptionSnapshot = {
       status: 'ready',
-      planLabel: extractBillingPlan(billing.value) ?? mapped.planLabel,
+      planLabel: extractBillingPlan(billing?.value) ?? mapped.planLabel,
       provider: credentials.provider,
       limits: mapped.limits,
       fetchedAt: Math.floor(Date.now() / 1_000),
@@ -319,7 +316,7 @@ export async function readZcodeSubscription(
 ): Promise<ZcodeSubscriptionSnapshot> {
   const readOrder = ++credentialReadSeq;
   const readText = options.readFile ?? defaultReadTextFile;
-  if (!existsSync(zcodeHome())) {
+  if (!existsSync(zcodeHome()) && (process.env.ZCODE_HOME || !await hasDesktopApp('ZCode'))) {
     return recordNegativeZcodeRead(readOrder, unavailable('not-installed', '未检测到本机 ZCode'));
   }
   const credentials = await readZcodeCredentials(readText);

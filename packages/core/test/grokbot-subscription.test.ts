@@ -125,7 +125,7 @@ test('network, authentication, malformed store and missing store return sanitize
   for (const status of [401, 403, 500]) {
     const reader = createGrokBotSubscriptionReader({ authPath: file, fetch: async () => new Response('sensitive vendor body', { status }) });
     const result = await reader();
-    assert.equal(result.status, status === 500 ? 'unavailable' : 'not-signed-in');
+    assert.equal(result.status, status === 500 ? 'unavailable' : status === 403 ? 'access-denied' : 'expired');
     assert.equal(JSON.stringify(result).includes('sensitive'), false);
   }
   const reader = createGrokBotSubscriptionReader({ authPath: file, fetch: async () => { throw new Error('secret-token'); } });

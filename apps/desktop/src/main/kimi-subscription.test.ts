@@ -79,6 +79,7 @@ test('parses only the Kimi Code OAuth fields needed for quota', () => {
 
 test('accepts only the official Kimi Code API domains', () => {
   assert.equal(hasCustomKimiConfiguration({}), false);
+  assert.equal(hasCustomKimiConfiguration({ KIMI_MODEL_NAME: 'temporary-provider' }), true);
   assert.equal(hasCustomKimiConfiguration({ KIMI_CODE_BASE_URL: 'https://api.kimi.ai/coding/v1/' }), false);
   assert.equal(hasCustomKimiConfiguration({ KIMI_CODE_BASE_URL: 'https://proxy.example/v1' }), true);
 });

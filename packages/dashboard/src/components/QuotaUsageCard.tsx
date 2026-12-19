@@ -9,6 +9,7 @@ import { ChevronDown, Copy, RefreshCw } from 'lucide-react';
 import type { QuotaAnalysis, QuotaPreferences, QuotaPreferencePatch, QuotaProviderState, QuotaSample, QuotaServiceStatus, QuotaWindow } from 'quotern-core/quota/shared/quota';
 import type { SubscriptionChannelId } from 'quotern-core/quota/shared/subscription-channels';
 import { SubscriptionBrandIcon } from './SubscriptionBrandIcon';
+import { formatCost } from 'quotern-i18n/usage-numbers';
 import { formatSubscriptionResetTime, formatSubscriptionCountdown } from '../lib/subscription-time';
 import { commonQuotaResetAt, isQuotaStatusOnly, quotaDisplayDetails, quotaForecasts, quotaTrendWindows, sortQuotaWindows, primaryQuotaWindow } from 'quotern-core/quota/shared/quota-presentation';
 import { QuotaServiceDetails } from './QuotaServiceDetails';
@@ -235,9 +236,16 @@ export function QuotaUsageCard({ provider, preferences, statusRow = false, summa
   const automatic = automaticCli || access?.method === 'local-session';
   const firstRead = automatic && provider.queriedAt === null && !hasReading;
   const message = firstRead ? (provider.refreshing ? t('usage.quota.refreshing') : null)
-    : automaticCli && provider.status === 'not-installed' ? t('quotaAccess.cliMissing')
+    : automaticCli && provider.id === 'copilot' && provider.status === 'not-installed' ? t('quotaAccess.copilotMissing')
+    : (automaticCli || providerType === 'gemini') && provider.status === 'not-installed' ? t('quotaAccess.cliMissing')
+    : provider.status === 'not-installed' ? t('quotaAccess.clientMissing')
+    : provider.status === 'unsupported-account' && locale !== 'zh-CN' ? t('quotaAccess.unsupported')
+    : proof?.observer === 'Antigravity Cloud Code · Gemini OAuth' && provider.status === 'ready' && !provider.stale ? t('quotaAccess.geminiSource')
+    : provider.status === 'unsupported-plan' ? t(providerType === 'minimax' ? 'quotaAccess.noTokenPlan' : 'quotaAccess.noSubscription')
+    : provider.status === 'access-denied' && locale !== 'zh-CN' ? t('quotaAccess.denied')
     : automaticCli && provider.status === 'not-signed-in' ? t('quotaAccess.cliSignIn')
-    : access && !automatic && !hasReading && ['expired', 'not-signed-in'].includes(provider.status) && !access.connected ? null
+    : access && !automatic && !hasReading && ['authorization-required', 'expired', 'not-signed-in'].includes(provider.status) && !access.connected ? null
+    : provider.status === 'not-signed-in' && locale !== 'zh-CN' ? t('quotaAccess.missingLogin')
     : provider.status === 'custom-provider' ? t('usage.quota.customProvider')
     : provider.status === 'expired' ? t('usage.quota.expired')
       : provider.stale ? t('usage.quota.stale')
@@ -424,7 +432,7 @@ function QuotaConnectionActions({ provider, onAuthorize, onDisconnect, onOpenExt
   const { t } = useTranslation();
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<'failed' | 'done' | null>(null);
+  const [result, setResult] = useState<'failed' | 'done' | 'denied' | 'invalidKey' | 'noSubscription' | null>(null);
   const busyRef = useRef(false);
   const inputId = useId();
   const access = provider.access!;
@@ -436,12 +444,16 @@ function QuotaConnectionActions({ provider, onAuthorize, onDisconnect, onOpenExt
       if (disconnect) await onDisconnect!(provider.id);
       else await onAuthorize!(provider.id, secret);
       setSecret(''); setResult('done');
-    } catch { setResult('failed'); }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setResult(reason.endsWith('NO_SUBSCRIPTION') ? 'noSubscription' : reason.endsWith('ACCESS_DENIED') ? 'denied'
+        : reason.endsWith('INVALID_KEY') ? 'invalidKey' : 'failed');
+    }
     finally { busyRef.current = false; setBusy(false); }
   };
   const providerId = provider.providerId ?? provider.id;
   const connectionNote = providerId === 'kimi' ? 'quotaAccess.kimiNote'
-    : providerId === 'opencode' ? 'quotaAccess.opencodeNote' : 'quotaAccess.sessionNote';
+    : providerId === 'opencode' ? 'quotaAccess.opencodeNote' : providerId === 'deepseek' ? 'quotaAccess.deepseekNote' : 'quotaAccess.sessionNote';
   return <div className="flex flex-col items-start gap-2" data-quota-access>
     {access.url && <Button size="sm" variant="tertiary" className="w-fit" onPress={() => void onOpenExternal(access.url!)}>{t(access.destination === 'guide' ? 'quotaAccess.guide' : 'quotaAccess.usage')} ↗</Button>}
     {access.method === 'api-key' && (access.connected
@@ -452,7 +464,7 @@ function QuotaConnectionActions({ provider, onAuthorize, onDisconnect, onOpenExt
         <Input id={inputId} name="api-key" type="password" autoComplete="off" spellCheck={false} required value={secret} onChange={event => setSecret(event.target.value)} />
         <Button type="submit" size="sm" variant="secondary" isDisabled={busy}>{busy ? t('quotaAccess.working') : t('quotaAccess.save')}</Button>
       </form>)}
-    {result && <p role="status" className="text-xs text-muted">{t(result === 'failed' ? 'quotaAccess.failed' : 'quotaAccess.done')}</p>}
+    {result && <p role="status" className="text-xs text-muted">{t(('quotaAccess.' + result) as `quotaAccess.${typeof result}`)}</p>}
   </div>;
 }
 
@@ -501,8 +513,9 @@ function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = f
   const reset = hideReset ? null : dateMode ? formatSubscriptionResetTime(window.resetsAt, now, false, locale) : formatSubscriptionCountdown(window.resetsAt, now, locale);
   const paceText = analysis ? localizeQuotaPaceLabel(locale, analysis) : null;
   const remaining = 100 - window.usedPercent;
-  const amount = window.valueText ? localizeQuotaValueText(locale, window.valueText) : `${Math.round(remaining)}%`;
-  const value = window.valueText ? amount : t('usage.quota.remaining', { percent: Math.round(remaining) });
+  const amount = window.balance ? formatCost(window.balance.remaining, window.balance.currency, locale)
+    : window.valueText ? localizeQuotaValueText(locale, window.valueText) : `${Math.round(remaining)}%`;
+  const value = window.balance || window.valueText ? amount : t('usage.quota.remaining', { percent: Math.round(remaining) });
   const [prefix, suffix] = value.split(amount);
   const color = window.usedPercent >= 90 ? 'light-dark(#c32232, #ff6974)'
     : window.usedPercent >= 70 ? 'light-dark(#a55200, #ffb347)'
@@ -522,7 +535,7 @@ function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = f
       {creditBadge}
       {resetControl && <div className="ml-auto min-w-0 max-w-full text-end">{resetControl}</div>}
     </div>
-    <div className="flex min-w-0 items-center gap-3">
+    {!window.balance && <div className="flex min-w-0 items-center gap-3">
       <ProgressBar aria-label={`${label}: ${value}`} className="min-w-0 flex-1" value={remaining} size="sm"
         style={{ color, gap: 0, gridTemplateAreas: '"track"', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto' }}>
         <ProgressBar.Track className="grid h-1.5 grid-cols-12 gap-0.5 rounded-none bg-transparent">
@@ -534,7 +547,7 @@ function QuotaWindowRow({ providerId, window, analysis, etaAt, showSparkline = f
           })}
         </ProgressBar.Track>
       </ProgressBar>
-    </div>
+    </div>}
     {detailed && window.used !== undefined && window.limit !== undefined && <p className="text-[10px] text-muted">{window.used.toLocaleString(locale)} / {window.limit.toLocaleString(locale)} {window.unit === 'requests' ? t('usage.quota.requestUnit') : window.unit === 'credits' ? t('usage.quota.creditUnit') : window.unit === 'USD' ? 'USD' : 'Token'}</p>}
     {detailed && !stale && paceText && <p className="text-xs text-muted" title={localizeQuotaPaceDescription(locale, window, analysis!) ?? undefined}>{paceText}</p>}
     {detailed && !stale && etaAt && <p data-quota-forecast className="text-xs text-amber-700 dark:text-amber-400">{t('usage.quota.forecast', { duration: duration(etaAt, locale) })}</p>}

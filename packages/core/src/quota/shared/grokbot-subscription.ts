@@ -1,7 +1,7 @@
 import { mapCursorGrokBotUsage, type CursorRateLimitWindow } from './cursor-subscription.js';
 
 export interface GrokBotSubscriptionSnapshot {
-  status: 'ready' | 'not-installed' | 'not-signed-in' | 'unavailable';
+  status: 'ready' | 'not-installed' | 'expired' | 'access-denied' | 'not-signed-in' | 'unavailable';
   /** True when a local Grok Bot session exists, even if Keychain unlock is pending. */
   hasAccount?: boolean;
   planLabel: string | null;

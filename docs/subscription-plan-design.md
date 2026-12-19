@@ -23,16 +23,35 @@ CLI 使用 Core 订阅读取器。Tauri Desktop 通过 Node 辅助进程的 `off
 
 ## 读取方式
 
-| 方式 | 当前例子 | 注意事项 |
-| --- | --- | --- |
-| 本地认证文件加固定官方接口 | Codex | 只读 `CODEX_HOME/auth.json`，请求 wham usage，无需启动 Codex CLI |
-| Gemini CLI 明文 OAuth 缓存加固定 Cloud Code 接口 | Gemini CLI | 只复用仍有效的 access token；不刷新令牌、不写认证文件、不 onboarding |
-| Agent CLI | Claude | 在临时目录调用 `/usage`，限制工具、MCP、settings 和会话保存，并控制时间与输出大小 |
-| 本地登录数据库或认证文件加官方接口 | Cursor、Copilot 等 | 路径、账号匹配和失效状态按 reader 分别处理 |
-| 正在运行的 Agent 客户端提供本地 IPC | Kimi 桌面版 | 先取得当前账号与有效令牌，再访问对应区域接口 |
-| 本地服务或只读缓存 | 其他适配器的具体分支 | 只读取所需范围；快照可能不具备实时性 |
+安装信号只用于判断下一步需要安装、启动还是登录。可执行文件、历史会话、插件和账号目录都不能单独证明有订阅。未检测到安装表示在受支持的位置没有发现对应产品。描述符列出两个宿主的能力并集，实际凭据按下表选择。
 
-GUI 进程的 PATH 可能与终端不同。需要 CLI 的读取器应使用已有的 [cli-runtime.ts](../apps/desktop/src/main/cli-runtime.ts) 辅助逻辑，并覆盖 Windows shim、无 Node、超时与非零退出结果。第三方 CLI 自身如何处理认证由原 Agent 决定，不能从本应用没有写文件推断子进程绝无认证副作用。
+| 渠道 | CLI 服务 | Tauri Desktop 与边界 |
+| --- | --- | --- |
+| Codex | 只读当前目录的 `auth.json`，查询 wham usage，发布前复核凭据 | [App Server](https://developers.openai.com/codex/app-server/) 在 `account/rateLimits/read` 前后执行 `account/read`，明确不请求刷新令牌。API Key 和 Bedrock 不当作 ChatGPT 订阅。 |
+| Claude Code | [auth status](https://code.claude.com/docs/en/cli-reference) 确认第一方 OAuth 后才读 `/usage` | 同左，复核邮箱、组织及认证方式。自定义地址和按量 API 不查订阅。上游未承诺所有版本的非交互命令行为一致。 |
+| Gemini CLI | 仅受支持的 Google OAuth 明文缓存，详见下节 | 同左。只有 Antigravity 数据目录时不提示 Gemini 已安装。 |
+| Muse Code | [muse usage](https://dev.meta.ai/docs/muse-code/changelog) 的 JSON 输出 | 同左。缺少观测时间或过时的缓存不作为新读数。 |
+| Cursor | IDE 登录库及账号用量，按套餐查询周窗口 | 同左。组织共享的 Grok Bot 池不列入个人额度。 |
+| Copilot | Copilot 专用令牌或匹配 GitHub.com 账号的 Copilot OAuth 缓存，VS Code 仅提供账号线索 | 独立 CLI 的 `auth.getStatus` 与 [account.getQuota](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing)。扩展和会话目录不能代替 CLI。 |
+| Grok | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) 用缓存登录执行 ACP 账单查询 | 同左。自定义密钥和不兼容的账单协议不提供读数。 |
+| Kimi | 独立核对桌面 IPC 与 Code 托管登录。尊重[临时模型覆盖](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/env-vars) | 仅使用本次连接的本地服务令牌，读取回环端口 58627 的用量。 |
+| ZCode | 使用[当前区域](https://zcode.z.ai/en/docs/configuration)的凭据查询限额 | 同左。套餐查询可单独失败，不用 BigModel 凭据填补 Z.ai 缺项。 |
+| Antigravity | 先核实本地引擎和账号，旧版云端来源见下文 | 同左。模型窗口分别读取，不能推断同一重置时间代表多个独立额度池。 |
+| Qoder | App 优先，CLI 支持 [QODER_CONFIG_DIR](https://docs.qoder.com/cli/authentication)。PAT 或服务账号覆盖时不借用 CLI 缓存 | 同左。不用缺少当前账号归属的历史日志恢复额度。 |
+| MiniMax | 读取明确的 Coding Plan 密钥或单一 mcode 登录，按地区、凭据类型和身份隔离 | [mmx quota show](https://github.com/MiniMax-AI/cli) 读模型剩余百分比。按量余额单独提示。 |
+| OpenCode Go | 仅 OpenCode 数据目录里的 Go 专用登录项 | 会话内 Go 密钥。仅明确的订阅缺失错误判无订阅，普通 403 表示权限不足。 |
+| DeepSeek | 依次识别 `DEEPSEEK_API_KEY`、本地 API 密钥文件、OpenCode 的 DeepSeek API 项 | 会话内 API 密钥。两端按币种展示[余额接口](https://api-docs.deepseek.com/api/get-user-balance/)的总余额。[Harness 账号授权](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/account/deepseek-account/README.md) 属于另一套协议，不发送至余额接口。 |
+| Trae Global | 国际版存储，按当前地区查询美元金额包 | 同左。存储不可读、地区不匹配、登录失效分别提示。 |
+| Trae CN | 国内版存储及积分接口 | 同左。保留无限量权益，不跨区借用登录。 |
+| Grok Bot | 当前 Bot 账号和团队上下文，读[个人周额度或试用权益](https://docs.grok.com/grok-bot/settings-and-notifications) | 同左。共享池不重复计入，钥匙串可能需要手动刷新授权。 |
+
+CLI 查找使用 [cli-runtime.ts](../packages/core/src/quota/readers/cli-runtime.ts)。GUI 环境补齐 Homebrew、用户安装、pnpm 和常见 Node 版本目录，忽略相对 PATH 和项目内 shim。macOS 只在查找 Codex 时追加系统及用户 Applications 目录下 ChatGPT、Codex 应用的内置 CLI，不向其他命令注入应用私有路径。Node sidecar 通过异步探测合并并发版本目录读取。外部 CLI 自身如何管理认证仍由上游决定。
+
+### Antigravity 本地引擎
+
+macOS 与 Linux 从 `~/.gemini/antigravity/daemon/hub_<端口>.json` 读取实际 HTTP 端口。校验文件归属、进程、引擎路径及回环监听者，拒绝多个活动实例。旧 IDE 只对匹配的进程查启动参数，同样核实监听者。仅读取本机 `GetUserStatus`，复查服务和账号。身份字段只在进程内用于一致性核验及隔离。身份未知时要求两次结果一致，仅展示当前值，不建立账号历史。
+
+本地引擎不依赖 Gemini OAuth。发现独立桌面服务目录但服务已停、实例切换、权限失败或响应无额度时，不换用另一个 Google 登录。兼容旧版 Cloud Code 读取路径时明确标注 Gemini OAuth 来源。本地引擎和各 IDE 的内部接口可能随版本变化。[官方 CLI](https://antigravity.google/docs/cli/commands/usage/) 另提供 `agy usage --json`，本实现没有把它当作桌面登录。
 
 ## 实际响应字段
 
@@ -79,7 +98,7 @@ GUI 进程的 PATH 可能与终端不同。需要 CLI 的读取器应使用已�
 
 Tauri Desktop 通过卡片接收本次会话授权的 OpenCode Go API 密钥，调用 [OpenCode Go 官方用量 API](https://opencode.ai/docs/console/go/#usage) 查询五小时、周、月额度。官方响应给出 0–100 的已用百分比和重置时间，`1` 表示已用 1%。月周期时长与套餐档位在响应缺失时保留未知。CLI 使用同一官方用量接口，从 OpenCode 数据目录的 `auth.json` 读取 `opencode-go` 的 API 登录项，保留旧 `go` 项兼容，忽略其他渠道的密钥。按 `OPENCODE_HOME`、`XDG_DATA_HOME/opencode`、`~/.local/share/opencode` 确定目录，无显式路径且缺少默认认证文件时兼容原有 macOS 和 Windows 目录。请求期间切换账号或退出登录会废弃旧响应。解析仍兼容 [v1.19.0 usage 路由](https://github.com/anomalyco/opencode/blob/v1.19.0/packages/console/app/src/routes/zen/go/v1/usage.ts)和[早期响应结构](https://github.com/anomalyco/opencode/blob/2b8a596/packages/console/app/src/routes/zen/go/v1/usage.ts)。
 
-Kimi 桌面版与 Code 是独立来源，卡片选择有效读数，不拼接不同来源的套餐和额度、不把共享池相加。Code 只登录时无需启动桌面版。路径与账号要求见 [Desktop README](../apps/desktop/README.md#kimi-桌面版与-kimi-code)。
+CLI 中 Kimi 桌面版与 Code 是独立来源，卡片选择有效读数，不拼接不同来源的套餐和额度、不把共享池相加。Code 只登录时无需启动桌面版。路径与账号要求见 [Desktop README](../apps/desktop/README.md#kimi-桌面版与-kimi-code)。
 
 ## 缓存和失败处理
 
@@ -97,9 +116,9 @@ Kimi 桌面版与 Code 是独立来源，卡片选择有效读数，不拼接不
 
 当前读取器提供 `forceRefresh`，通常合并进行中的请求；绕过缓存不等于取消进行中的请求，也不保证上游提供新数据。各适配器的缓存语义不同：
 
-- Codex / Claude / Gemini 使用 [subscription-cache.ts](../packages/core/src/quota/readers/subscription-cache.ts)，按身份键区分，返回状态缓存 60 秒。只有临时失败才沿用最近成功数据并标记 `stale`；账号变化或认证等状态会清除当前成功展示，generation 防止旧请求回填缓存。
+- CLI 的 Codex、Claude、Gemini、DeepSeek、MiniMax 和 OpenCode 使用 [subscription-cache.ts](../packages/core/src/quota/readers/subscription-cache.ts)，按身份键区分，返回状态缓存 60 秒。只有临时失败才沿用最近成功数据并标记 `stale`；账号变化或认证等状态会清除当前成功展示，generation 防止旧请求回填缓存。
 - Copilot、Kimi 的 reader 有各自的身份与来源检查，行为以相应测试为准。
-- Cursor、ZCode、MiniMax 等 reader 使用各自的 `lastSuccess`，可能先命中 TTL 再读取凭据；不能声称它们都已具备与 Codex / Claude 相同的身份隔离机制。
+- Cursor、ZCode 等读取器单独维护成功缓存，在发布结果前核对当前登录信息。
 
 统一调度强制尝试刷新，并在主进程中以不可序列化的身份标记检查缓存归属。只有确认同账号时才沿用旧值；没有身份标记的旧快照不会进入当前账号卡片、历史或提醒。本地 Antigravity 引擎无法确认其账号时只显示实时读数，不采集账号历史。
 
@@ -119,6 +138,6 @@ Kimi 桌面版与 Code 是独立来源，卡片选择有效读数，不拼接不
 
 ## 展示与验证
 
-订阅额度卡片位于主面板概览卡下方，macOS / Windows 托盘复用相同状态。设置中的通道开关默认开启，保存在 Electron `userData/quota/preferences.json`；关闭后停止该来源的后台读取和提醒。首次启动可迁移旧 `localStorage` 的通道选择。是否显示还取决于账号与数据状态，读取失败并不总是隐藏。趋势、节奏、提醒阈值与验证范围见 [Desktop 额度管理](quota-management.md)。
+订阅额度卡片位于主面板概览卡下方，macOS / Windows 托盘复用相同状态。设置中的通道开关默认开启，保存在 Desktop 用户配置目录的 `quota/preferences.json`；关闭后停止该来源的后台读取和提醒。首次启动可迁移旧 `localStorage` 的通道选择。是否显示还取决于账号与数据状态，读取失败并不总是隐藏。趋势、节奏、提醒阈值与验证范围见 [Desktop 额度管理](quota-management.md)。
 
 修改时覆盖以下场景：未安装、未登录、过期、读取失败、未知套餐、缺失窗口、无限额、账号切换、并发返回、强制刷新及暂存旧读数。以各 reader 和 shared mapper 的 `*.test.ts` 为入口，运行方式见 [Desktop 测试说明](../apps/desktop/README.md#测试)。

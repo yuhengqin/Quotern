@@ -39,7 +39,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function boundedPercent(value: unknown, allowFraction = true): number | null {
   if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) return null;
   const number = Number(value);
-  if (!Number.isFinite(number)) return null;
+  if (!Number.isFinite(number) || number < 0 || number > 100) return null;
   const normalized = allowFraction && number <= 1 ? number * 100 : number;
   return Math.round(Math.min(100, Math.max(0, normalized)) * 100) / 100;
 }

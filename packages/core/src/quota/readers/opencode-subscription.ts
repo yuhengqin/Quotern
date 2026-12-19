@@ -1,3 +1,4 @@
+import { findQuotaCli, hasDesktopApp } from './cli-runtime.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -23,7 +24,7 @@ interface OpenCodeCredentials {
   token: string;
 }
 
-function openCodeHome(): string {
+export function openCodeHome(): string {
   const primary = opencodeDataDir();
   if (process.env.OPENCODE_HOME?.trim() || process.env.XDG_DATA_HOME?.trim() || existsSync(path.join(primary, 'auth.json'))) return primary;
   const legacy = process.platform === 'darwin'
@@ -79,21 +80,27 @@ export function hasCustomOpenCodeConfiguration(env: NodeJS.ProcessEnv): boolean 
 
 async function fetchUsage(token: string): Promise<{ ok: boolean; status: number; value: unknown }> {
   const response = await quotaNodeFetch('https://opencode.ai/inference/go/v1/usage', {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error',
   });
   return {
     ok: response.ok,
     status: response.status,
-    value: response.ok ? await response.json() : null,
+    value: response.ok ? await response.json() : response.status === 403 ? await response.json().catch(() => null) : null,
   };
 }
 
-async function fetchFreshOpenCodeSubscription(credentials: OpenCodeCredentials): Promise<OpenCodeSubscriptionSnapshot> {
+export async function fetchFreshOpenCodeSubscription(credentials: OpenCodeCredentials): Promise<OpenCodeSubscriptionSnapshot> {
   const failed = (message: string) => unavailable('temporarily-unavailable', message);
   try {
     const response = await fetchUsage(credentials.token);
-    if (response.status === 403) return unavailable('access-denied', '此密钥无法查询 OpenCode Go 订阅额度');
+    if (response.status === 403) {
+      const error = asRecord(asRecord(response.value)?.error);
+      if (error?.type === 'EntitlementError' && error.message === 'OpenCode Go subscription required.') {
+        return unavailable('unsupported-plan', '此工作区未开通 OpenCode Go 订阅');
+      }
+      return unavailable('access-denied', '此密钥无法查询 OpenCode Go 订阅额度');
+    }
     if (response.status === 401) {
       return unavailable('expired', 'OpenCode Go 登录已过期，请重新登录');
     }
@@ -130,7 +137,7 @@ async function readOpenCodeAuth(): Promise<OpenCodeCredentials | OpenCodeSubscri
     return unavailable('custom-provider', '自定义模型无法获取配额');
   }
   const home = openCodeHome();
-  if (!existsSync(home)) return unavailable('not-installed', '未检测到本机 OpenCode');
+  if (!existsSync(home) && !await findQuotaCli('opencode', undefined, [path.join(homedir(), '.opencode', 'bin')]) && !await hasDesktopApp('OpenCode')) return unavailable('not-installed', '未检测到本机 OpenCode');
   try {
     return parseOpenCodeCredentials(await readFile(path.join(home, 'auth.json'), 'utf8'))
       ?? unavailable('not-signed-in', '请先登录 OpenCode Go');

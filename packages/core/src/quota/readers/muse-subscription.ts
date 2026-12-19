@@ -1,9 +1,8 @@
-import { existsSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { guiCliEnvironment } from './cli-runtime.js';
-import { isCliNotInstalled, runClaudeCommand } from './claude-subscription.js';
+import { findQuotaCli, discoverCliEnvironment } from './cli-runtime.js';
+import { isCliNotInstalled, missingCli, runClaudeCommand } from './claude-subscription.js';
 import { recordQuotaAttempt } from './quota-fetch-state.js';
 
 type Window = { usedPercent: number; resetsAt: number | null };
@@ -43,11 +42,8 @@ export function createMuseSubscriptionReader(deps: { execute(args: readonly stri
 }
 export function createDefaultMuseSubscriptionReader() {
   return createMuseSubscriptionReader({ execute: async args => {
-    const env = guiCliEnvironment();
-    const candidates = process.platform === 'win32'
-      ? [join(homedir(), '.local', 'bin', 'muse.exe'), join(env.APPDATA ?? '', 'npm', 'muse.cmd')]
-      : [join(homedir(), '.local', 'bin', 'muse'), '/usr/local/bin/muse', '/opt/homebrew/bin/muse'];
-    const command = env.MUSE_CLI_PATH?.trim() || candidates.find(path => existsSync(path)) || 'muse';
+    const env = await discoverCliEnvironment();
+    const command = await findQuotaCli('muse', env) ?? missingCli();
     const cwd = await mkdtemp(join(tmpdir(), 'quotern-muse-usage-'));
     try { return await runClaudeCommand(command, [...args], cwd, env, 10000); }
     finally { await rm(cwd, { recursive: true, force: true }); }

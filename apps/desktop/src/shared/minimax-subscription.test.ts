@@ -111,3 +111,11 @@ test('detects account API auth failures wrapped in HTTP 200 bodies', () => {
   assert.equal(miniMaxResponseAuthFailed({ base_resp: { status_code: 0 } }), false);
   assert.equal(miniMaxResponseAuthFailed(null), false);
 });
+
+test('model_remains uses remaining percent points and preserves valid zero balances', () => {
+  const result = mapMiniMaxQuota({ model_remains: [
+    { model_name: 'general', current_interval_remaining_percent: 1, current_weekly_remaining_percent: 0 },
+    { model_name: 'other', current_interval_remaining_percent: null },
+  ] });
+  assert.deepEqual(result.limits.map(limit => [limit.id, limit.usedPercent]), [['general-interval', 99], ['general-weekly', 100]]);
+});

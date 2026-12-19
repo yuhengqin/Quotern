@@ -284,7 +284,7 @@ test('Antigravity rejects late 2nd-probe responses on IDE switch and reports 503
   assert.match(transient503.message ?? '', /暂时无法读取/);
 });
 
-test('Antigravity discards local IDE 75% quota when concurrent logout completes during final findLocalLanguageServer check', async (t) => {
+test('Antigravity discards local IDE quota when the hub disappears during the final identity check', async (t) => {
   const fakeHome = mkdtempSync(join(tmpdir(), 'antigravity-final-server-logout-'));
   const geminiDir = join(fakeHome, '.gemini');
   mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
@@ -337,8 +337,7 @@ test('Antigravity discards local IDE 75% quota when concurrent logout completes 
     fetch: mockFetch,
     findLocalLanguageServer: async () => {
       call1FindCount++;
-      // Call sequence inside call1: entry(1), serverBefore(2), serverAfterFirst(3), serverAfterConfirm(4), finalServer(5).
-      if (call1FindCount === 5) {
+      if (call1FindCount === 3) {
         notifyPausedOnFinalCheck();
         await finalServerGate;
       }
@@ -348,18 +347,54 @@ test('Antigravity discards local IDE 75% quota when concurrent logout completes 
 
   await pausedOnFinalCheck;
 
-  // Sign out and let Call 2 confirm not-signed-in while Call 1 is paused on finalServer.
+  // The IDE is no longer running, and the cloud account has signed out too.
   rmSync(credsPath, { force: true });
   const call2 = await readAntigravitySubscription({
     fetch: mockFetch,
-    findLocalLanguageServer: async () => ideServer,
+    findLocalLanguageServer: async () => null,
   });
-  assert.equal(call2.status, 'not-signed-in');
+  assert.equal(call2.status, 'temporarily-unavailable');
   assert.deepEqual(call2.limits, []);
 
   // Release Call 1: it must NOT return ready / 75% quota.
   releaseFinalServerCheck();
   const res1 = await call1;
-  assert.equal(res1.status, 'not-signed-in');
+  assert.equal(res1.status, 'temporarily-unavailable');
   assert.deepEqual(res1.limits, []);
+});
+
+test('reads a standalone hub without Gemini OAuth and never falls back after local failure', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'quotern-hub-'));
+  const old = { ...process.env };
+  process.env.HOME = process.env.USERPROFILE = home;
+  t.after(() => { process.env = old; rmSync(home, { recursive: true, force: true }); });
+  const server = { baseUrl: 'http://127.0.0.1:45678', csrfToken: 'local-test' };
+  const calls: string[] = [];
+  let status = 200;
+  const read = () => readAntigravitySubscription({
+    findLocalLanguageServer: async () => server,
+    fetch: async (input, init) => {
+      calls.push(String(input));
+      assert.equal(new Headers(init?.headers).get('authorization'), null);
+      assert.equal(init?.redirect, 'error');
+      return status !== 200 ? new Response('', { status }) : Response.json({
+        userStatus: { email: 'sample@example.test', cascadeModelConfigData: { clientModelConfigs: [
+          { label: 'test model', quotaInfo: { remainingFraction: 0.5 } },
+        ] } },
+      });
+    },
+  });
+  const snapshot = await read();
+  assert.equal(snapshot.status, 'ready');
+  assert.equal(snapshot.limits[0]?.usedPercent, 50);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(snapshot), /example.test|local-test/);
+  mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
+  writeFileSync(join(home, '.gemini', 'oauth_creds.json'), JSON.stringify({ access_token: 'different-account' }));
+  for (status of [403, 503]) {
+    const failed = await read();
+    assert.equal(failed.status, status === 403 ? 'access-denied' : 'temporarily-unavailable');
+    assert.deepEqual(failed.limits, []);
+  }
+  assert.ok(calls.every(url => url.startsWith(server.baseUrl + '/')));
 });

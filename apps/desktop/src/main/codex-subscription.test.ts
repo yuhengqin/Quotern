@@ -116,7 +116,7 @@ test('a late reading from the previous account cannot overwrite the current cach
   await new Promise(resolve => setImmediate(resolve));
   raw = auth('two');
   const second = await read();
-  release?.(); await first;
+  release?.(); assert.equal((await first).status, 'unavailable');
   assert.equal(await read(), second);
 });
 

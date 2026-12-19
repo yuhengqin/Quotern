@@ -7,11 +7,12 @@ export type MiniMaxSubscriptionStatus =
   | 'not-installed'
   | 'not-signed-in'
   | 'unsupported-account'
+  | 'unsupported-plan'
   | 'expired'
-  | 'temporarily-unavailable';
+  | 'access-denied' | 'temporarily-unavailable';
 
 export interface MiniMaxRateLimitWindow {
-  id: 'five-hour' | 'weekly';
+  id: 'five-hour' | 'weekly' | `${string}-interval` | `${string}-weekly`;
   label: string;
   usedPercent: number;
   /** Unix timestamp in seconds. */
@@ -37,6 +38,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function boundedPercent(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim() || value.trim() === '%')) return null;
   // The account API reports percentages as strings like "4%"; those are
   // already 0..100 and must not go through the fraction heuristic below.
   if (typeof value === 'string' && value.trim().endsWith('%')) {
@@ -91,6 +93,29 @@ function pickWindow(raw: RawMiniMaxWindow | null): MiniMaxRateLimitWindow | null
   return null;
 }
 
+export function miniMaxModelRemains(value: unknown) {
+  const root = asRecord(value);
+  const base = asRecord(root?.base_resp);
+  if (!Array.isArray(root?.model_remains) || (base && base.status_code !== 0)) return [];
+  const ids = new Set<string>();
+  const limits = [];
+  for (const item of root.model_remains) {
+    const row = asRecord(item);
+    if (typeof row?.model_name !== 'string') continue;
+    const model = row.model_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (!model) continue;
+    for (const suffix of ['interval', 'weekly'] as const) {
+      const remainingPercent = row['current_' + suffix + '_remaining_percent'];
+      const id = `${model}-${suffix}` as const;
+      if (typeof remainingPercent !== 'number' || !Number.isFinite(remainingPercent) || remainingPercent < 0 || remainingPercent > 100 || ids.has(id)) continue;
+      ids.add(id);
+      limits.push({ id, label: row.model_name, remainingPercent,
+        resetsAt: resetAt(suffix === 'interval' ? row.end_time : row.weekly_end_time) });
+    }
+  }
+  return limits;
+}
+
 /** Normalize MiniMax Code's Coding Plan `token_plan/remains` response. */
 export function mapMiniMaxQuota(value: unknown): Pick<
   MiniMaxSubscriptionSnapshot,
@@ -103,6 +128,9 @@ export function mapMiniMaxQuota(value: unknown): Pick<
   const planLabel = miniMaxPlanLabel(
     data.plan ?? data.planType ?? data.level ?? data.plan_name ?? data.planName,
   );
+
+  const models = miniMaxModelRemains(data);
+  if (models.length) return { planLabel, limits: models.map(({ remainingPercent, ...row }) => ({ ...row, usedPercent: 100 - remainingPercent })) };
 
   let fiveHour: MiniMaxRateLimitWindow | null = null;
   let weekly: MiniMaxRateLimitWindow | null = null;

@@ -5,7 +5,7 @@ export type QoderSubscriptionStatus =
   | 'ready'
   | 'custom-provider'
   | 'not-installed'
-  | 'not-signed-in'
+  | 'access-denied' | 'not-signed-in'
   | 'expired'
   | 'temporarily-unavailable';
 

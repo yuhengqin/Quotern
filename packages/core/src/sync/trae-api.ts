@@ -106,6 +106,7 @@ export async function syncTraeApi(dataDir: string, statsSince: string, minInterv
     if (publishing) throw error;
     const code = error instanceof Error ? error.message : '';
     result.error = code === 'TRAE_STORAGE_UNREADABLE' ? '无法读取 Trae 登录状态，已保留官网用量。请检查客户端后重新同步。'
+      : code === 'TRAE_ACCESS_DENIED' ? '当前账号无权读取 Trae 国际版用量。'
       : code === 'TRAE_AUTH_EXPIRED' ? 'Trae 国际版登录已过期，请在 Trae 中重新登录。'
       : code === 'TRAE_CACHE_WRITE_UNVERIFIED' ? 'Trae 返回了尚未验证的缓存 Token 口径，已保留上次用量。'
       : '暂时无法读取 Trae 国际版官网用量，已保留上次数据。请检查网络及 Trae 登录状态。';

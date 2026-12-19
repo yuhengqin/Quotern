@@ -1,3 +1,4 @@
+import { findQuotaCli, hasDesktopApp } from './cli-runtime.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -126,7 +127,7 @@ async function codeConfiguration(home: string): Promise<'managed' | 'custom' | '
 }
 
 export function hasCustomKimiConfiguration(env: NodeJS.ProcessEnv): boolean {
-  return !OFFICIAL_BASE_URLS.has(kimiBaseUrl(env));
+  return Boolean(env.KIMI_MODEL_NAME?.trim()) || !OFFICIAL_BASE_URLS.has(kimiBaseUrl(env));
 }
 
 /** Match the desktop bridge's platform header, including its Linux/web fallback. */
@@ -147,7 +148,7 @@ export async function loadKimiAccount(options: {
   const env = options.env ?? process.env;
   if (options.source === 'code') {
     const home = options.codeHome ?? kimiCodeHome(env);
-    if (!existsSync(home)) return unavailable('not-installed', '未检测到本机 Kimi Code', 'code');
+    if (!existsSync(home) && !await findQuotaCli('kimi')) return unavailable('not-installed', '未检测到本机 Kimi Code', 'code');
     const configuration = await codeConfiguration(home);
     if (hasCustomKimiConfiguration(env) || configuration === 'custom') {
       return unavailable('custom-provider', '自定义模型无法获取配额', 'code');
@@ -189,6 +190,7 @@ export async function loadKimiAccount(options: {
       'desktop',
     );
   }
+  if (!options.desktopDataDir && await hasDesktopApp('Kimi')) return unavailable('not-signed-in', '请打开 Kimi 桌面版并确认登录状态', 'desktop');
   return unavailable('not-installed', '未检测到本机 Kimi 桌面版', 'desktop');
 }
 
@@ -206,10 +208,11 @@ async function fetchKimiCodeSubscription(
     });
     return { status: response.status, value: response.ok ? await response.json() as unknown : null };
   }));
-  if (results.some((result) => result.status === 'fulfilled' && (result.value.status === 401 || result.value.status === 403))) {
+  const [usage, profile] = results;
+  if (usage?.status === 'fulfilled' && usage.value.status === 403) return unavailable('access-denied', '此账号无权查询 Kimi Code 额度', 'code');
+  if (results.some(result => result.status === 'fulfilled' && result.value.status === 401)) {
     return unavailable('expired', 'Kimi Code 登录已过期，请重新登录', 'code');
   }
-  const [usage, profile] = results;
   const limits = usage?.status === 'fulfilled' ? mapKimiUsage(usage.value.value) : [];
   const currentPlan = profile?.status === 'fulfilled' ? mapKimiCodePlan(profile.value.value) : null;
   const planLabel = currentPlan ?? previous?.planLabel ?? null;
@@ -351,7 +354,7 @@ export function createKimiSubscriptionReader(
         return switched();
       }
       if (snapshot) {
-        if (snapshot.status === 'ready' && !snapshot.stale) markQuotaIdentity(snapshot, {
+        if (snapshot.status === 'ready') markQuotaIdentity(snapshot, {
           provider: 'kimi', source: selected.source, region: selected.origin,
           userId: selected.source === 'code' && selected.userId === 'kimi-code' ? undefined : selected.userId,
           accessToken: selected.accessToken,
@@ -361,7 +364,7 @@ export function createKimiSubscriptionReader(
       }
       const message = '暂时无法读取 Kimi 订阅额度';
       if (lastSuccess) {
-        lastSuccess = { ...lastSuccess, stale: true, message };
+        lastSuccess = copyQuotaIdentity(lastSuccess, { ...lastSuccess, stale: true, message });
         return lastSuccess;
       }
       return {

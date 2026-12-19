@@ -6,7 +6,7 @@ export type ZcodeSubscriptionStatus =
   | 'not-installed'
   | 'not-signed-in'
   | 'expired'
-  | 'temporarily-unavailable';
+  | 'access-denied' | 'temporarily-unavailable';
 
 export interface ZcodeRateLimitWindow {
   id: 'five-hour' | 'weekly' | 'mcp';
@@ -38,6 +38,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function boundedPercent(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(100, Math.max(0, number)) : null;
 }

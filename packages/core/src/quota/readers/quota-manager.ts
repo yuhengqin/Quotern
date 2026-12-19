@@ -53,6 +53,8 @@ export class QuotaManager {
   private statusPending: Promise<void> | null = null;
   private settingsQueue = Promise.resolve();
   private lastMaintenance: number | null = null;
+  private historyWrite: Promise<void> | null = null;
+  private historyDirty = false;
   private readonly sentAlerts = new Set<string>();
   private readonly serviceBaselines = new Map<string, QuotaServiceStatus['level']>();
   constructor(private readonly deps: {
@@ -146,14 +148,31 @@ export class QuotaManager {
     if (!this.disposed && !this.paused && (this.lastMaintenance === null || this.mono() - this.lastMaintenance >= 86400000)) {
       this.lastMaintenance = this.mono();
       if (pruneQuotaHistory(this.deps.store.history, this.now())) {
-        try { await this.deps.store.saveHistory(this.deps.store.history); }
-        catch { this.notice = '过期额度历史暂未能清理，请检查目录权限。'; }
+        this.persistHistory();
       }
     }
     this.emit();
     if (reason === 'manual') await this.refreshStatus(true);
     return this.getState();
   }
+  // A full history import can hold the data lock for minutes. Publish fresh readings
+  // immediately and coalesce further samples while the store waits for that lock.
+  private persistHistory(): void {
+    this.historyDirty = true;
+    if (this.historyWrite) return;
+    this.historyWrite = (async () => {
+      do {
+        this.historyDirty = false;
+        try { await this.deps.store.saveHistory(this.deps.store.history); }
+        catch {
+          this.notice = '额度历史保存失败，当前额度仍可查看。';
+          this.emit();
+        }
+      } while (this.historyDirty);
+      this.historyWrite = null;
+    })();
+  }
+  async flushHistory(): Promise<void> { await this.historyWrite; }
   private refreshSlot(slot: Slot, reason: string): Promise<void> {
     if (slot.pending) return slot.pending;
     const mono = this.mono();
@@ -188,14 +207,14 @@ export class QuotaManager {
       const temporary = ['unavailable', 'temporarily-unavailable'].includes(normalized.status) || normalized.stale;
       const metadata = raw as { retryAfterSeconds?: unknown } | null;
       const declaredRetry = quotaReadRetryAfter(raw) ?? (typeof metadata?.retryAfterSeconds === 'number' && Number.isFinite(metadata.retryAfterSeconds) ? metadata.retryAfterSeconds : null);
-      const statusCodes: Record<string, QuotaDiagnosticCode> = { 'not-signed-in': 'NOT_SIGNED_IN', expired: 'AUTH_EXPIRED', 'access-denied': 'ACCESS_DENIED', 'unsupported-account': 'UNSUPPORTED_AUTH', 'custom-provider': 'UNSUPPORTED_AUTH', 'not-installed': 'NOT_INSTALLED' };
+      const statusCodes: Record<string, QuotaDiagnosticCode> = { 'authorization-required': 'AUTHORIZATION_REQUIRED', 'not-signed-in': 'NOT_SIGNED_IN', expired: 'AUTH_EXPIRED', 'access-denied': 'ACCESS_DENIED', 'unsupported-account': 'UNSUPPORTED_AUTH', 'unsupported-plan': 'NO_SUBSCRIPTION', 'custom-provider': 'UNSUPPORTED_AUTH', 'not-installed': 'NOT_INSTALLED' };
       const attempts = quotaReadAttempts(raw);
       const retainedFrom = normalized.provenance?.source === 'omp' ? 'omp' : normalized.stale && identity || attempts.some(a => a.stage === 'cache') ? 'cache' : null;
       if (retainedFrom === 'omp') { attempts.push({ stage: 'observation', outcome: 'retained', code: null }); if (attempts.length > 24) attempts.shift(); }
       normalized.diagnostic = { source: normalized.provenance?.source ?? 'native', queriedAt: normalized.queriedAt,
         durationMs: Math.max(0, Math.round(this.mono() - mono)), retainedFrom,
         retryAt: declaredRetry === null ? null : this.now() + Math.max(1, Math.min(3600, declaredRetry)),
-        code: [...attempts].reverse().find(attempt => attempt.code !== null)?.code ?? (normalized.status === 'ready' && !normalized.stale ? null : statusCodes[normalized.status] ?? 'UNAVAILABLE'), attempts };
+        code: normalized.status === 'unsupported-plan' ? 'NO_SUBSCRIPTION' : [...attempts].reverse().find(attempt => attempt.code !== null)?.code ?? (normalized.status === 'ready' && !normalized.stale ? null : statusCodes[normalized.status] ?? 'UNAVAILABLE'), attempts };
       if (declaredRetry !== null) slot.serverBlockedUntil = Math.max(slot.serverBlockedUntil, this.mono() + Math.max(1, Math.min(3600, declaredRetry)) * 1000);
       if (temporary) {
         slot.failures++;
@@ -266,8 +285,7 @@ export class QuotaManager {
       }
       for (const id of slot.observations.keys()) if (!present.has(id)) slot.observations.delete(id);
       pruneQuotaHistory(this.deps.store.history, this.now());
-      try { await this.deps.store.saveHistory(this.deps.store.history); }
-      catch { this.notice = '额度历史保存失败，当前额度仍可查看。'; }
+      this.persistHistory();
     })().finally(() => {
       if (slot.pending === pending) slot.pending = null;
       if (!this.disposed && generation === this.generation) { slot.state.refreshing = false; this.emit(); }

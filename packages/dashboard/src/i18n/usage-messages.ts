@@ -670,7 +670,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'usage.quota.resetCredits': ['可重置 {{count}} 次', '{{count}} resets available', 'リセット可能回数：{{count}} 回', '재설정 가능 {{count}}회'],
   'usage.quota.forecast': ['按近期用量，预计 {{duration}}后耗尽', 'At the recent rate, estimated to run out in about {{duration}}', '最近のペースでは、約 {{duration}} 後に使い切る見込み', '최근 속도라면 약 {{duration}} 후 소진 예상'],
   'usage.quota.trendSixHours': ['最近 6 小时额度趋势', 'Quota trend over the past 6 hours', '過去6時間の使用枠の推移', '최근 6시간 한도 추이'],
-  'usage.quota.customProvider': ['自定义模型无法获取配额', 'Quota is unavailable for custom models', 'カスタムモデルの使用枠は取得できません', '사용자 지정 모델의 한도를 가져올 수 없습니다'],
+  'usage.quota.customProvider': ['当前自定义服务无法查询官方订阅额度', 'The configured provider cannot report official subscription quota', '現在のカスタムサービスでは公式の使用枠を取得できません', '사용자 지정 서비스에서는 공식 구독 할당량을 조회할 수 없습니다'],
   'usage.quota.expired': ['登录已过期，请重新登录', 'Sign-in expired. Sign in again.', 'ログインの有効期限が切れました。再度ログインしてください。', '로그인이 만료되었습니다. 다시 로그인하세요.'],
   'usage.quota.stale': ['读数可能已过期', 'Reading may be outdated', 'データが古い可能性があります', '측정값이 오래되었을 수 있습니다'],
   'usage.quota.noReading': ['暂未提供可展示的额度读数', 'No quota reading is available yet', '表示できる使用枠のデータはまだありません', '표시할 수 있는 한도 측정값이 아직 없습니다'],

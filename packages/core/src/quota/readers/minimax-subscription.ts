@@ -1,6 +1,10 @@
+import { findQuotaCli } from './cli-runtime.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createSubscriptionCache } from './subscription-cache.js';
+import { openCodeHome } from './opencode-subscription.js';
+import { readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { markQuotaIdentity } from './quota-identity.js';
@@ -12,7 +16,7 @@ import {
 } from '../shared/minimax-subscription.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
-const CACHE_TTL_MS = 60_000;
+const cache = createSubscriptionCache<MiniMaxSubscriptionSnapshot>();
 
 const OFFICIAL_GLOBAL_ORIGIN = 'https://api.minimax.io';
 const OFFICIAL_MAINLAND_ORIGIN = 'https://api.minimaxi.com';
@@ -28,9 +32,6 @@ interface MiniMaxCredentials {
   region: 'global' | 'mainland';
   kind: 'oauth' | 'api-key';
 }
-
-let lastSuccess: MiniMaxSubscriptionSnapshot | null = null;
-let requestInFlight: Promise<MiniMaxSubscriptionSnapshot> | null = null;
 
 function expandHome(value: string): string {
   if (value === '~') return homedir();
@@ -48,25 +49,9 @@ function minimaxDataHomes(): string[] {
     const trimmed = value?.trim();
     if (trimmed) homes.push(expandHome(trimmed));
   }
+  if (homes.length) return [homes[0]!];
   homes.push(path.join(homedir(), '.minimax'), path.join(homedir(), '.minimax-code'));
   return [...new Set(homes)];
-}
-
-function openCodeHomeCandidates(): string[] {
-  const configured = process.env.OPENCODE_HOME?.trim();
-  if (configured) return [expandHome(configured)];
-  if (process.platform === 'darwin') {
-    return [
-      path.join(homedir(), 'Library', 'Application Support', 'opencode'),
-      path.join(homedir(), '.local', 'share', 'opencode'),
-    ];
-  }
-  if (process.platform === 'win32') {
-    const appData = process.env.APPDATA?.trim() || path.join(homedir(), 'AppData', 'Roaming');
-    return [path.join(appData, 'opencode')];
-  }
-  const xdg = process.env.XDG_DATA_HOME?.trim() || path.join(homedir(), '.local', 'share');
-  return [path.join(xdg, 'opencode')];
 }
 
 function unavailable(
@@ -84,9 +69,8 @@ function unavailable(
   };
 }
 
-function staleFallback(message: string): MiniMaxSubscriptionSnapshot {
-  if (!lastSuccess) return unavailable('temporarily-unavailable', message);
-  return { ...lastSuccess, stale: true, message };
+function temporaryFailure(message: string): MiniMaxSubscriptionSnapshot {
+  return unavailable('temporarily-unavailable', message);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -105,6 +89,7 @@ export function parseMiniMaxCredentials(value: unknown): { token: string; region
   const root = asRecord(value);
   if (!root) return null;
   const candidates = [
+    root.type === 'api' ? root.key : null,
     root.api_key,
     root.apiKey,
     root.token,
@@ -122,7 +107,8 @@ export function parseMiniMaxCredentials(value: unknown): { token: string; region
 }
 
 function detectRegion(token: string): 'global' | 'mainland' {
-  if (token.includes('cn') || token.includes('CN')) return 'mainland';
+  const base = process.env.MINIMAX_CODE_BASE_URL?.trim().replace(/\/+$/, '');
+  if (base === OFFICIAL_MAINLAND_ORIGIN || !base && /^sk-cp-cn-/i.test(token)) return 'mainland';
   return 'global';
 }
 
@@ -141,10 +127,10 @@ async function readLocalCredentials(
       let text: string | null = null;
       try {
         text = await readFile(path.join(home, name), 'utf8');
-      } catch {
-        continue;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
       }
-      if (text === null) continue;
       try {
         const credentials = parseMiniMaxCredentials(JSON.parse(text));
         if (credentials) return { ...credentials, kind: 'api-key' };
@@ -157,75 +143,55 @@ async function readLocalCredentials(
   return null;
 }
 
+async function directories(root: string) {
+  try {
+    const entries = await readdir(root, { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 /**
  * Desktop mcode 3.x stores its OAuth login under
  * `auth/<env>/<region>/<client>/auth.json`; each record carries an
  * `accessToken` (the `mmoat_` bearer the account API accepts).
  */
-function readMcodeOAuthCredentials(
-  homes: string[] = minimaxDataHomes(),
-): MiniMaxCredentials | null {
+async function readMcodeOAuthCredentials(homes = minimaxDataHomes()): Promise<MiniMaxCredentials | null> {
+  let selected: MiniMaxCredentials | null = null;
   for (const home of homes) {
     const authRoot = path.join(home, 'auth');
-    let envs: string[] = [];
-    try {
-      envs = readdirSync(authRoot);
-    } catch {
-      continue;
-    }
-    for (const envName of envs) {
-      let regions: string[] = [];
-      try {
-        regions = readdirSync(path.join(authRoot, envName));
-      } catch {
-        continue;
-      }
-      for (const regionName of regions) {
-        let clients: string[] = [];
-        try {
-          clients = readdirSync(path.join(authRoot, envName, regionName));
-        } catch {
-          continue;
-        }
-        for (const client of clients) {
-          try {
-            const root = asRecord(JSON.parse(readFileSync(
-              path.join(authRoot, envName, regionName, client, 'auth.json'),
-              'utf8',
-            )));
-            const records = asRecord(root?.records);
-            if (!records) continue;
-            for (const entry of Object.values(records)) {
-              const item = asRecord(entry);
-              const token = typeof item?.accessToken === 'string' ? item.accessToken.trim() : '';
-              if (token.length > 20) {
-                return { token, region: detectRegionName(regionName), kind: 'oauth' };
-              }
-            }
-          } catch {
-            // Keep scanning sibling client directories.
+    for (const envName of await directories(authRoot)) {
+      for (const regionName of await directories(path.join(authRoot, envName))) {
+        const region = detectRegionName(regionName);
+        const base = path.join(authRoot, envName, regionName);
+        for (const client of await directories(base)) {
+          let root;
+          try { root = asRecord(JSON.parse(await readFile(path.join(base, client, 'auth.json'), 'utf8'))); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+          for (const entry of Object.values(asRecord(root?.records) ?? {})) {
+            const token = asRecord(entry)?.accessToken;
+            if (typeof token !== 'string' || token.trim().length <= 20) continue;
+            if (selected && (selected.token !== token.trim() || selected.region !== region)) throw Error('Ambiguous MiniMax account');
+            selected = { token: token.trim(), region, kind: 'oauth' };
           }
         }
       }
     }
   }
-  return null;
+  return selected;
 }
 
 async function readOpenCodeAuth(): Promise<MiniMaxCredentials | null> {
-  for (const openCodeHome of openCodeHomeCandidates()) {
-    try {
-      const text = await readFile(path.join(openCodeHome, 'auth.json'), 'utf8');
-      const root = JSON.parse(text) as unknown;
-      const record = asRecord(root);
-      const minimaxEntry = asRecord(record?.minimax) ?? asRecord(record?.['minimax-code']);
-      const credentials = parseMiniMaxCredentials(minimaxEntry);
-      if (credentials) return { ...credentials, kind: 'api-key' };
-    } catch {
-      // Try the next OpenCode data directory.
-    }
+  try {
+    const record = asRecord(JSON.parse(await readFile(path.join(openCodeHome(), 'auth.json'), 'utf8')));
+    const credentials = parseMiniMaxCredentials(record?.minimax ?? record?.['minimax-code']);
+    return credentials ? { ...credentials, kind: 'api-key' } : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
   }
-  return null;
 }
 
 export function hasCustomMiniMaxConfiguration(env: NodeJS.ProcessEnv): boolean {
@@ -250,7 +216,7 @@ async function fetchJson(
       ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
     },
     body: method === 'POST' ? '{}' : undefined,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return {
     ok: response.ok,
@@ -265,20 +231,27 @@ function responseAuthFailed(response: { status: number; value: unknown }): boole
     || miniMaxResponseAuthFailed(response.value);
 }
 
-async function fetchFreshMiniMaxSubscription(): Promise<MiniMaxSubscriptionSnapshot> {
+async function currentAccount(): Promise<MiniMaxCredentials | MiniMaxSubscriptionSnapshot> {
+  if (hasCustomMiniMaxConfiguration(process.env)) return unavailable('custom-provider', '自定义模型无法获取配额');
   const homes = minimaxDataHomes();
   const installed = homes.some((home) => existsSync(home));
-  const credentials = (await readLocalCredentials(homes))
-    ?? readMcodeOAuthCredentials(homes)
-    ?? (await readOpenCodeAuth());
+  let credentials;
+  try {
+    const local = await readLocalCredentials(homes);
+    const oauth = await readMcodeOAuthCredentials(homes);
+    if (local && oauth) throw Error('Ambiguous MiniMax account');
+    credentials = local ?? oauth ?? await readOpenCodeAuth();
+  } catch (error) {
+    return (error as Error).message === 'Ambiguous MiniMax account'
+      ? unavailable('unsupported-account', '检测到多个 MiniMax 登录，无法确认当前账号')
+      : unavailable('access-denied', '无法读取 MiniMax 登录信息，请检查文件和权限');
+  }
   if (!credentials) {
-    return installed
+    return installed || await findQuotaCli('mcode') || await findQuotaCli('mmx')
       ? unavailable('not-signed-in', '请先登录 MiniMax Code')
       : unavailable('not-installed', '未检测到本机 MiniMax Code');
   }
-  return credentials.kind === 'oauth'
-    ? fetchAccountQuota(credentials)
-    : fetchQuota(credentials);
+  return credentials;
 }
 
 /** Coding Plan `sk-cp-` keys use the open-platform `token_plan/remains` quota. */
@@ -286,21 +259,22 @@ async function fetchQuota(credentials: MiniMaxCredentials): Promise<MiniMaxSubsc
   const origin = originForRegion(credentials.region);
   try {
     const response = await fetchJson(`${origin}/v1/token_plan/remains`, credentials.token);
+    if (response.status === 403) return unavailable('access-denied', '此密钥无权查询 MiniMax Token Plan');
     if (responseAuthFailed(response)) {
       return unavailable('expired', 'MiniMax Code 登录已过期，请重新登录');
     }
     if (response.status === 429) {
-      return staleFallback('MiniMax Code 配额请求过于频繁，请稍后重试');
+      return temporaryFailure('MiniMax Code 配额请求过于频繁，请稍后重试');
     }
     if (response.status >= 500) {
-      return staleFallback('MiniMax 配额服务暂时不可用，请稍后重试');
+      return temporaryFailure('MiniMax 配额服务暂时不可用，请稍后重试');
     }
     if (!response.ok || response.status >= 400) {
-      return staleFallback('暂时无法读取 MiniMax Code 订阅配额');
+      return temporaryFailure('暂时无法读取 MiniMax Code 订阅配额');
     }
     const mapped = mapMiniMaxQuota(response.value);
     if (mapped.limits.length === 0) {
-      return staleFallback('MiniMax Code 暂未返回可用的订阅配额');
+      return temporaryFailure('MiniMax Code 暂未返回可用的订阅配额');
     }
     const snapshot: MiniMaxSubscriptionSnapshot = {
       status: 'ready',
@@ -312,10 +286,9 @@ async function fetchQuota(credentials: MiniMaxCredentials): Promise<MiniMaxSubsc
       message: null,
     };
     markQuotaIdentity(snapshot, credentials);
-    lastSuccess = snapshot;
     return snapshot;
   } catch {
-    return staleFallback('网络异常，暂时无法读取 MiniMax Code 配额');
+    return temporaryFailure('网络异常，暂时无法读取 MiniMax Code 配额');
   }
 }
 
@@ -329,16 +302,17 @@ async function fetchAccountQuota(credentials: MiniMaxCredentials): Promise<MiniM
   try {
     const [remains, membership] = await Promise.all([
       fetchJson(`${apiOrigin}/backend/account/token_plan/remains_percent`, credentials.token),
-      fetchJson(`${agentOrigin}/matrix/api/v1/commerce/get_membership_info`, credentials.token, 'POST'),
+      fetchJson(`${agentOrigin}/matrix/api/v1/commerce/get_membership_info`, credentials.token, 'POST').catch(() => ({ status: 0, value: null })),
     ]);
-    if (responseAuthFailed(remains) && responseAuthFailed(membership)) {
+    if (remains.status === 403) return unavailable('access-denied', '此账号无权查询 MiniMax Token Plan');
+    if (responseAuthFailed(remains)) {
       return unavailable('expired', 'MiniMax Code 登录已过期，请重新登录');
     }
-    if (remains.status === 429 || membership.status === 429) {
-      return staleFallback('MiniMax Code 配额请求过于频繁，请稍后重试');
+    if (remains.status === 429) {
+      return temporaryFailure('MiniMax Code 配额请求过于频繁，请稍后重试');
     }
-    if (remains.status >= 500 || membership.status >= 500) {
-      return staleFallback('MiniMax 配额服务暂时不可用，请稍后重试');
+    if (remains.status >= 500) {
+      return temporaryFailure('MiniMax 配额服务暂时不可用，请稍后重试');
     }
 
     const memberRecord = asRecord(membership.value);
@@ -346,7 +320,7 @@ async function fetchAccountQuota(credentials: MiniMaxCredentials): Promise<MiniM
     const memberOk = membership.status >= 200 && membership.status < 300
       && (!memberBase || Number(memberBase.status_code) === 0);
     if (memberOk && memberRecord?.has_token_plan === false) {
-      return unavailable('unsupported-account', '当前 MiniMax 账号未开通 Token Plan 订阅');
+      return unavailable('unsupported-plan', '当前 MiniMax 账号未开通 Token Plan 订阅');
     }
     const remainsOk = remains.status >= 200 && remains.status < 300;
     const mapped = mapMiniMaxAccountQuota(
@@ -354,7 +328,7 @@ async function fetchAccountQuota(credentials: MiniMaxCredentials): Promise<MiniM
       remainsOk ? remains.value : null,
     );
     if (mapped.limits.length === 0) {
-      return staleFallback('MiniMax Code 暂未返回可用的订阅配额');
+      return temporaryFailure('MiniMax Code 暂未返回可用的订阅配额');
     }
     const snapshot: MiniMaxSubscriptionSnapshot = {
       status: 'ready',
@@ -366,10 +340,9 @@ async function fetchAccountQuota(credentials: MiniMaxCredentials): Promise<MiniM
       message: null,
     };
     markQuotaIdentity(snapshot, credentials);
-    lastSuccess = snapshot;
     return snapshot;
   } catch {
-    return staleFallback('网络异常，暂时无法读取 MiniMax Code 配额');
+    return temporaryFailure('网络异常，暂时无法读取 MiniMax Code 配额');
   }
 }
 
@@ -377,20 +350,16 @@ async function fetchAccountQuota(credentials: MiniMaxCredentials): Promise<MiniM
 export async function readMiniMaxSubscription(
   options: { forceRefresh?: boolean } = {},
 ): Promise<MiniMaxSubscriptionSnapshot> {
-  if (hasCustomMiniMaxConfiguration(process.env)) {
-    return unavailable('custom-provider', '自定义模型无法获取配额');
-  }
-  const cacheAge = lastSuccess?.fetchedAt
-    ? Date.now() - lastSuccess.fetchedAt * 1_000
-    : Number.POSITIVE_INFINITY;
-  if (!options.forceRefresh && lastSuccess && cacheAge <= CACHE_TTL_MS) return lastSuccess;
-  if (requestInFlight) return requestInFlight;
-  requestInFlight = fetchFreshMiniMaxSubscription();
-  try {
-    return await requestInFlight;
-  } finally {
-    requestInFlight = null;
-  }
+  const credentials = await currentAccount();
+  if ('status' in credentials) { cache.clear(); return credentials; }
+  const fingerprint = (account: MiniMaxCredentials) => createHash('sha256').update(JSON.stringify(account)).digest('hex');
+  const key = fingerprint(credentials);
+  const snapshot = await cache(key, () => credentials.kind === 'oauth'
+    ? fetchAccountQuota(credentials) : fetchQuota(credentials), options.forceRefresh);
+  const current = await currentAccount();
+  if ('status' in current) { cache.clear(); return current; }
+  if (fingerprint(current) !== key) return temporaryFailure('MiniMax 账号已变化，请刷新额度');
+  return snapshot;
 }
 
 export {

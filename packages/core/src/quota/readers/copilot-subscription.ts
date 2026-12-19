@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { queryDbJson } from '../../parsers/sqlite.js';
-import { markQuotaIdentity } from './quota-identity.js';
+import { copyQuotaIdentity, markQuotaIdentity } from './quota-identity.js';
 import { mapCopilotSubscription, type CopilotSubscriptionSnapshot } from '../shared/copilot-subscription.js';
 
 const COPILOT_USER_URL = 'https://api.github.com/copilot_internal/user';
@@ -63,7 +63,7 @@ export function readCopilotVscodeUser(dbPath: string): string | null {
 
 async function readCopilotCredentials(): Promise<CopilotCredentials | null> {
   // These are the explicit token overrides supported by the official language server.
-  const token = [process.env.GH_COPILOT_TOKEN, process.env.GITHUB_COPILOT_TOKEN]
+  const token = [process.env.COPILOT_GITHUB_TOKEN, process.env.GH_COPILOT_TOKEN, process.env.GITHUB_COPILOT_TOKEN]
     .find((value) => value?.trim() && !value.includes('=') && !/[\r\n]/.test(value))?.trim();
   if (token) return { user: 'environment', tokens: [token] };
   const xdg = process.env.XDG_CONFIG_HOME;
@@ -98,7 +98,8 @@ export async function fetchCopilotSubscription(
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     });
-    if (response.status === 401 || response.status === 403) continue;
+    if (response.status === 403) return unavailable('access-denied', '当前账号无权查询 Copilot 额度');
+    if (response.status === 401) continue;
     if (!response.ok) throw new Error(`Copilot quota API returned ${response.status}`);
     const mapped = mapCopilotSubscription(await response.json());
     if (!mapped.limits.some((limit) => limit.unlimited || limit.remainingPercent !== null)) {
@@ -106,7 +107,7 @@ export async function fetchCopilotSubscription(
     }
     return { status: 'ready', ...mapped, fetchedAt: Math.floor(Date.now() / 1_000), stale: false, message: null };
   }
-  return unavailable('not-signed-in', 'Copilot 登录已过期，请重新登录');
+  return unavailable('expired', 'Copilot 登录已过期，请重新登录');
 }
 
 /** Cache is scoped to the selected account and session, including in-flight requests. */
@@ -140,18 +141,22 @@ export function createCopilotSubscriptionReader(
     }
     if (requestInFlight) return requestInFlight;
 
+    const stillCurrent = async () => {
+      try { return JSON.stringify(await loadCredentials()) === key && key === credentialKey; }
+      catch { return false; }
+    };
     const pending = (async () => {
       try {
         const snapshot = await fetchCopilotSubscription(credentials, fetchImpl);
-        if (key !== credentialKey) return unavailable('temporarily-unavailable', 'Copilot 账号已切换，请刷新额度');
+        if (!await stillCurrent()) return unavailable('temporarily-unavailable', 'Copilot 账号已切换，请刷新额度');
         if (snapshot.status === 'ready') markQuotaIdentity(snapshot, credentials.user === 'environment'
           ? { source: 'environment', tokens: credentials.tokens } : credentials);
         lastSuccess = snapshot.status === 'ready' ? snapshot : null;
         return snapshot;
       } catch {
         const message = '暂时无法读取 Copilot 订阅额度';
-        return key === credentialKey && lastSuccess
-          ? { ...lastSuccess, stale: true, message }
+        return await stillCurrent() && lastSuccess
+          ? copyQuotaIdentity(lastSuccess, { ...lastSuccess, stale: true, message })
           : unavailable('temporarily-unavailable', message);
       }
     })();

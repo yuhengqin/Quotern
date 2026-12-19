@@ -1,3 +1,4 @@
+import { hasDesktopApp } from './cli-runtime.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -112,7 +113,8 @@ export function createGrokBotSubscriptionReader(options: ReaderOptions = {}) {
     try { raw = await readFile(file, 'utf8'); }
     catch (error) {
       cache = undefined;
-      return unavailable((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not-installed' : 'unavailable', '请先打开并登录 Grok Bot');
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return unavailable('unavailable', '无法读取 Grok Bot 登录信息，请检查文件权限');
+      return unavailable(!options.authPath && await hasDesktopApp('Grok Bot') ? 'not-signed-in' : 'not-installed', '请先打开并登录 Grok Bot');
     }
     const identity = createHash('sha256').update(raw).digest('hex');
     if (cache?.identity !== identity) cache = undefined;
@@ -148,7 +150,8 @@ export function createGrokBotSubscriptionReader(options: ReaderOptions = {}) {
         });
         if (response.status === 401 || response.status === 403) {
           cache = undefined;
-          return unavailable('not-signed-in', 'Grok Bot 登录已失效或没有访问权限，请在客户端确认', true);
+          return response.status === 401 ? unavailable('expired', 'Grok Bot 登录已失效，请重新登录', true)
+            : unavailable('access-denied', '当前账号无权查询 Grok Bot 额度', true);
         }
         if (!response.ok) throw new Error('Usage request failed');
         const mapped = mapGrokBotUsage(await response.json());

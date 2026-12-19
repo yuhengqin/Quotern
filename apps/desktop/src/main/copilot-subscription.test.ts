@@ -86,7 +86,7 @@ test('tries another session only for the same selected account after auth failur
   assert.equal(snapshot.status, 'ready');
   assert.equal(requests, 2);
   const expired = await fetchCopilotSubscription(credentials, async () => new Response(null, { status: 403 }));
-  assert.equal(expired.status, 'not-signed-in');
+  assert.equal(expired.status, 'access-denied');
   assert.deepEqual(expired.limits, []);
 });
 
@@ -109,7 +109,7 @@ test('caches successful requests, marks network failures stale, and clears expir
   status = 429;
   assert.equal((await read({ forceRefresh: true })).stale, true);
   status = 401;
-  assert.equal((await read({ forceRefresh: true })).status, 'not-signed-in');
+  assert.equal((await read({ forceRefresh: true })).status, 'expired');
   status = 500;
   assert.equal((await read()).status, 'temporarily-unavailable');
   assert.equal((await read()).stale, false);

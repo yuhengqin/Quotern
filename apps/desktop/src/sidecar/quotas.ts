@@ -40,7 +40,8 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
       }
       const access = { ...source, connected: connections.has(id) };
       if (access.connected) return { ...provider, access };
-      const empty = normalizeQuotaSnapshot(id, provider.label, {status:'not-signed-in'});
+      if (provider.status === 'authorization-required') return { ...provider, access };
+      const empty = normalizeQuotaSnapshot(id, provider.label, {status:'authorization-required'});
       return { ...empty, id: provider.id, providerId: id, profileLabel: provider.profileLabel, service: provider.service, access };
     }) };
   }
@@ -50,7 +51,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
       async read(options) {
         if (isAutomaticMethod(officialProviders[provider.id].method)) return read(provider.id, undefined, profile?.directory, options);
         const connection = connections.get(provider.id);
-        if (!connection) return { status: 'not-signed-in' };
+        if (!connection) return { status: 'authorization-required' };
         if (connection.first !== undefined) {
           const first = connection.first;
           delete connection.first;
@@ -148,7 +149,10 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
         const first = await read(id, secret, undefined);
         if (connecting.get(id) !== attempt) throw Error('Authorization cancelled');
         if (!first || typeof first!=='object' || !('status' in first) || first.status!=='ready') {
-          throw Error('Official usage authorization failed');
+          const status = first && typeof first === 'object' && 'status' in first ? first.status : null;
+          const reason = status === 'unsupported-plan' ? 'NO_SUBSCRIPTION'
+            : status === 'access-denied' ? 'ACCESS_DENIED' : status === 'expired' ? 'INVALID_KEY' : 'UNAVAILABLE';
+          throw Error('Official usage authorization failed ' + reason);
         }
         connections.set(id, { secret, first });
         await refreshConnection(id);
@@ -165,7 +169,7 @@ export async function desktopQuotas(profile: string, emit: Emit, checkSessionUnl
       connections.clear();
       manager.dispose();
       flush();
-      await publication;
+      await Promise.all([publication, manager.flushHistory()]);
     },
     wake() { invalidateSystemProxyCache(); manager.resumed(); },
   };

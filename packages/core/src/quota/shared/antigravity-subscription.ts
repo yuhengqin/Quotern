@@ -3,6 +3,7 @@ export type AntigravitySubscriptionStatus =
   | 'custom-provider'
   | 'not-installed'
   | 'not-signed-in'
+  | 'access-denied'
   | 'expired'
   | 'temporarily-unavailable';
 
@@ -28,10 +29,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function percent(value: unknown): number | null {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.min(100, Math.max(0, number <= 1 ? number * 100 : number));
+function percent(value: unknown, maximum: 1 | 100): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > maximum) return null;
+  return maximum === 1 ? value * 100 : value;
 }
 
 function resetAt(value: unknown): number | null {
@@ -50,7 +50,7 @@ export function mapAntigravityModels(value: unknown): AntigravityRateLimitWindow
   for (const [id, item] of Object.entries(models)) {
     const model = asRecord(item);
     const quota = asRecord(model?.quotaInfo) ?? asRecord(model?.quota);
-    const remaining = percent(quota?.remainingFraction ?? quota?.remainingPercentage);
+    const remaining = quota?.remainingFraction != null ? percent(quota.remainingFraction, 1) : percent(quota?.remainingPercentage, 100);
     if (!quota || remaining === null) continue;
     const label = String(model?.displayName ?? model?.label ?? model?.model ?? id).trim();
     if (!label) continue;

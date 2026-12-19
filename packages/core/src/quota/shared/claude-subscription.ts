@@ -5,6 +5,7 @@ import type { QuotaWindow } from './quota.js';
 export type ClaudeSubscriptionStatus =
   | 'ready'
   | 'authorization-required'
+  | 'unsupported-account'
   | 'custom-provider'
   | 'not-installed'
   | 'not-signed-in'

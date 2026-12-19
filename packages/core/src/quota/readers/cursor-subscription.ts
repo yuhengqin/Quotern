@@ -1,3 +1,4 @@
+import { hasDesktopApp } from './cli-runtime.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -194,7 +195,10 @@ async function readCursorCredentials(
   options: CursorSubscriptionReadOptions = {},
 ): Promise<CursorCredentials> {
   const dbPath = cursorStateDatabasePath();
-  if (!existsSync(dbPath)) throw new CursorCredentialError('not-installed');
+  if (!existsSync(dbPath)) {
+    const installed = !process.env.CURSOR_STATE_DB_PATH && await hasDesktopApp('Cursor');
+    throw new CursorCredentialError(installed ? 'not-signed-in' : 'not-installed');
+  }
 
   let rawToken: string | null = null;
   try {
@@ -246,7 +250,7 @@ async function maybeApplyWeeklyPlanUsage(
   baseUrl: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
-): Promise<ReturnType<typeof mapCursorUsageSummary> | 'not-signed-in'> {
+): Promise<ReturnType<typeof mapCursorUsageSummary> | 'access-denied' | 'expired'> {
   const planInfoResponse = await fetchImpl(`${baseUrl}/api/dashboard/get-plan-info`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
@@ -255,7 +259,7 @@ async function maybeApplyWeeklyPlanUsage(
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (planInfoResponse.status === 401 || planInfoResponse.status === 403) {
-    return 'not-signed-in';
+    return planInfoResponse.status === 403 ? 'access-denied' : 'expired';
   }
   if (!planInfoResponse.ok) {
     throw new Error(`Cursor plan info API returned ${planInfoResponse.status}`);
@@ -271,7 +275,7 @@ async function maybeApplyWeeklyPlanUsage(
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (periodResponse.status === 401 || periodResponse.status === 403) {
-    return 'not-signed-in';
+    return periodResponse.status === 403 ? 'access-denied' : 'expired';
   }
   if (!periodResponse.ok) {
     throw new Error(`Cursor period usage API returned ${periodResponse.status}`);
@@ -325,13 +329,13 @@ export async function fetchCursorSubscription(
       .catch(() => null),
   ]);
   if (response.status === 401 || response.status === 403) {
-    return unavailable('not-signed-in', '请先登录 Cursor');
+    return response.status === 403 ? unavailable('access-denied', '当前账号无权查询 Cursor 额度') : unavailable('expired', 'Cursor 登录已失效，请重新登录');
   }
   if (!response.ok) throw new Error(`Cursor usage API returned ${response.status}`);
   const rawMapped = mapCursorUsageSummary(await response.json());
   const resolved = await maybeApplyWeeklyPlanUsage(rawMapped, baseUrl, headers, fetchImpl);
-  if (resolved === 'not-signed-in') {
-    return unavailable('not-signed-in', '请先登录 Cursor', true);
+  if (typeof resolved === 'string') {
+    return unavailable(resolved, resolved === 'expired' ? 'Cursor 登录已失效，请重新登录' : '当前账号无权查询 Cursor 额度', true);
   }
   const mapped = resolved;
   if (!mapped.cursorModels && !mapped.otherModels && !mapped.plan && !grokBot) {
@@ -431,7 +435,7 @@ async function fetchFreshCursorSubscription(
       if (generation === cacheGeneration && key === lastCredentialKey && tokenHash === lastTokenHash) {
         lastSuccess = { key, tokenHash, snapshot };
       }
-    } else if (snapshot.status === 'not-signed-in') {
+    } else {
       if (generation === cacheGeneration && key === lastCredentialKey && tokenHash === lastTokenHash) {
         lastSuccess = null;
       }

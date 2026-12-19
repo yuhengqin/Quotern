@@ -119,7 +119,7 @@ test('Trae pagination continues without total, authenticates only to the billing
   await assert.rejects(fetchTraeUsage(account, since, { now, pageDelayMs: 0, fetcher: async () => Response.json({ total: 5, user_usage_group_by_sessions: [] }) }), /INCOMPLETE/);
   await assert.rejects(fetchTraeUsage(account, since, { now, pageDelayMs: 0, fetcher: async () => Response.json({ user_usage_group_by_sessions: [session()] }) }), /STALLED/);
   await assert.rejects(traeAccountRequest(account, 'user_current_entitlement_list', {}, async () => new Response('', { status: 401 })), /AUTH_EXPIRED/);
-  await assert.rejects(traeAccountRequest(account, 'user_current_entitlement_list', {}, async () => Response.json({ code: 403 })), /AUTH_EXPIRED/);
+  await assert.rejects(traeAccountRequest(account, 'user_current_entitlement_list', {}, async () => Response.json({ code: 403 })), /ACCESS_DENIED/);
 });
 
 test('Trae usage bisects oversized windows instead of permanently failing', async () => {

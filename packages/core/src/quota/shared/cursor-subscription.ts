@@ -3,7 +3,7 @@ import { canonicalSubscriptionPlanLabel } from './subscription-plan.js';
 export type CursorSubscriptionStatus =
   | 'ready'
   | 'not-installed'
-  | 'not-signed-in'
+  | 'expired' | 'access-denied' | 'not-signed-in'
   | 'custom-provider'
   | 'temporarily-unavailable';
 
@@ -132,7 +132,7 @@ export function cursorRemainingPercent(usedPercent: number): number {
 /** Cursor's separate Grok Bot included/trial pool; a missing entitlement is not 0%. */
 export function mapCursorGrokBotUsage(value: unknown, now = Date.now()): CursorRateLimitWindow | null {
   const root = asRecord(value);
-  if (!root) return null;
+  if (!root || root.usesPooledEnterpriseAllowance === true) return null;
   const usedPercent = boundedPercent(root.usagePercent);
   if (usedPercent === null) return null;
   const included = typeof root.includedLimitZero === 'boolean'

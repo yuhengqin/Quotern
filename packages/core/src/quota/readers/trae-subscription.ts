@@ -1,3 +1,4 @@
+import { hasDesktopApp } from './cli-runtime.js';
 import { hasTraeStorage, readTraeAccount, traeAccountRequest, type TraeAccountRegion } from '../../parsers/trae-account.js';
 import { mapTraeGlobalEntitlements, mapTraeCnEntitlements, type TraeGlobalSubscriptionSnapshot, type TraeCnSubscriptionSnapshot, type TraeLocalSubscriptionSnapshot } from '../shared/trae-subscription.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
@@ -14,8 +15,18 @@ export function createTraeSubscriptionReader(region: TraeAccountRegion, fetcher:
   return async (options: { forceRefresh?: boolean } = {}): Promise<TraeLocalSubscriptionSnapshot> => {
     let account;
     try { account = await readTraeAccount(region); }
-    catch { return cache('unreadable', async () => unavailable('not-signed-in', `无法读取 ${title} 登录态，请更新并重新登录客户端。`), true); }
-    if (!account) return cache('signed-out', async () => unavailable(hasTraeStorage(region) ? 'not-signed-in' : 'not-installed', `请先安装并登录 ${title}。`), true);
+    catch (error) {
+      cache.clear();
+      return unavailable('access-denied', error instanceof Error && error.message === 'TRAE_REGION_UNSUPPORTED'
+        ? title + ' 不支持当前账号地区' : '无法读取 ' + title + ' 登录信息，请检查客户端和文件权限');
+    }
+    if (!account) {
+      const installed = hasTraeStorage(region) || (region === 'mainland'
+        ? !process.env.TRAE_CN_HOME && await hasDesktopApp('Trae CN', 'TRAECN', 'TRAE CN SOLO')
+        : !process.env.TRAE_HOME && await hasDesktopApp('Trae', 'TRAE SOLO'));
+      return cache('signed-out', async () => installed ? unavailable('not-signed-in', '请先登录 ' + title)
+        : unavailable('not-installed', '未检测到本机 ' + title), true);
+    }
     return cache(account.identity, async () => {
       try {
         const mainland = region === 'mainland';
@@ -36,7 +47,8 @@ export function createTraeSubscriptionReader(region: TraeAccountRegion, fetcher:
         // A failed request must not restore the previous account's cached quota after sign-out.
         try {
           if ((await readTraeAccount(region))?.identity !== account.identity) return unavailable('not-signed-in', `${title} 账号已变化，请刷新。`);
-        } catch { return unavailable('not-signed-in', `无法读取 ${title} 登录态，请重新登录客户端。`); }
+        } catch { cache.clear(); return unavailable('access-denied', `无法读取 ${title} 登录态，请重新登录客户端。`); }
+        if (error instanceof Error && error.message === 'TRAE_ACCESS_DENIED') return unavailable('access-denied', '当前账号无权查询 ' + title + ' 额度');
         return error instanceof Error && error.message === 'TRAE_AUTH_EXPIRED'
           ? unavailable('expired', `${title} 登录已过期，请在客户端重新登录。`)
           : unavailable('temporarily-unavailable', `暂时无法读取 ${title} 额度，请稍后重试。`);

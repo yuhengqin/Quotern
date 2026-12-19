@@ -360,3 +360,31 @@ test('ZCode suppresses network calls when an older read resumes after a newer re
   assert.equal(fetchCalls, 0);
 });
 
+
+test('ZCode never substitutes a different region and treats billing as optional', async t => {
+  const home = mkdtempSync(path.join(tmpdir(), 'zcode-region-'));
+  const old = { ...process.env };
+  t.after(() => { process.env = old; rmSync(home, { recursive: true, force: true }); });
+  process.env.ZCODE_HOME = home;
+  process.env.ZCODE_CREDENTIAL_SECRET = 'fixture';
+  mkdirSync(path.join(home, 'v2'));
+  writeFileSync(path.join(home, 'v2', 'config.json'), JSON.stringify({ provider: { 'builtin:zai': { enabled: true } } }));
+  const file = path.join(home, 'v2', 'credentials.json');
+  const base = { 'oauth:active_provider': 'zai', 'oauth:bigmodel:access_token': encrypt('foreign-credential-fixture', 'fixture') };
+  writeFileSync(file, JSON.stringify(base));
+  let requests = 0;
+  const read = (status: number) => readZcodeSubscription({ forceRefresh: true, fetch: async (url, init) => {
+    requests++;
+    assert.doesNotMatch(new Headers(init?.headers).get('authorization') ?? '', /foreign/);
+    if (String(url).includes('/billing/')) throw Error('offline');
+    return Response.json({ data: { limits: [
+      { type: 'TOKENS_LIMIT', unit: 3, percentage: 42 }, { type: 'TOKENS_LIMIT', unit: 6, percentage: null },
+    ] } }, { status });
+  } });
+  assert.equal((await read(200)).status, 'not-signed-in');
+  assert.equal(requests, 0);
+  writeFileSync(file, JSON.stringify({ ...base, 'oauth:zai:access_token': encrypt('current-credential-fixture', 'fixture') }));
+  assert.deepEqual((await read(200)).limits.map(limit => limit.usedPercent), [42]);
+  assert.equal((await read(401)).status, 'expired');
+  assert.equal((await read(403)).status, 'access-denied');
+});

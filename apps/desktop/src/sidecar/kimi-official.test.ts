@@ -33,12 +33,12 @@ test('uses only the fixed authenticated GET and maps official windows', async ()
   assert.equal(JSON.stringify(result).includes('secret-token'), false);
 });
 
-test('does not request without a token and marks authorization failures expired', async () => {
+test('does not request without a token and distinguishes expiry from denied access', async () => {
   const never: typeof fetch = async () => { throw new Error('unexpected request'); };
   assert.equal((await readKimiOfficial('  ', never)).status, 'not-signed-in');
   for (const status of [401, 403]) {
-    assert.equal((await readKimiOfficial('secret-token', reply({ message: 'secret-token' }, status))).status, 'expired');
-    assert.equal((await readKimiOfficial('secret-token', reply({ code: 0, data: { kind: 'error', status, message: 'secret-token' } }))).status, 'expired');
+    assert.equal((await readKimiOfficial('secret-token', reply({ message: 'secret-token' }, status))).status, status === 403 ? 'access-denied' : 'expired');
+    assert.equal((await readKimiOfficial('secret-token', reply({ code: 0, data: { kind: 'error', status, message: 'secret-token' } }))).status, status === 403 ? 'access-denied' : 'expired');
   }
 });
 

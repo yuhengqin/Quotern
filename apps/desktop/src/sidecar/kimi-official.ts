@@ -1,7 +1,7 @@
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
-const unavailable = (status: 'not-signed-in' | 'expired' | 'temporarily-unavailable', message: string) =>
+const unavailable = (status: 'not-signed-in' | 'access-denied' | 'expired' | 'temporarily-unavailable', message: string) =>
   ({ status, message, limits: [], planLabel: null, fetchedAt: null, stale: false });
 
 function resetTimestamp(value: unknown): number | null {
@@ -26,12 +26,14 @@ export async function readKimiOfficial(token?: string, request: typeof fetch = f
     const response = await request('http://127.0.0.1:58627/api/v1/oauth/usage', {
       method: 'GET', headers: { Authorization: `Bearer ${token.trim()}` }, redirect: 'error', signal: AbortSignal.timeout(8_000),
     });
-    if (!response.ok) return response.status === 401 || response.status === 403
+    if (response.status === 403) return unavailable('access-denied', '无权查询 Kimi 本地服务额度');
+    if (!response.ok) return response.status === 401
       ? unavailable('expired', 'Kimi 本地服务授权已失效')
       : unavailable('temporarily-unavailable', 'Kimi 用量查询失败');
     const root = record(await response.json()), data = record(root?.data);
     if (root?.code !== 0) throw new Error('Invalid envelope');
-    if (data?.kind === 'error' && (data.status === 401 || data.status === 403)) return unavailable('expired', 'Kimi 授权已失效');
+    if (data?.kind === 'error' && data.status === 403) return unavailable('access-denied', '当前账号无权查询 Kimi 额度');
+    if (data?.kind === 'error' && data.status === 401) return unavailable('expired', 'Kimi 授权已失效');
     const quota = record(data?.quota), usages = record(quota?.usages);
     if (data?.kind !== 'ok' || !quota || !usages) throw new Error('Invalid quota');
     const limits: Limit[] = [];

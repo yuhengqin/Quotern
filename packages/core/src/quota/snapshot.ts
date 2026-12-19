@@ -51,7 +51,13 @@ export function createQuotaSnapshotPublisher(directory: string, runtime: QuotaRu
       await mkdir(path.dirname(snapshotPath(directory, runtime)), { recursive: true });
       while (queued) {
         const value = queued; queued = null;
-        const body = JSON.stringify(value);
+        // Older v1 clients reject the whole snapshot on any unknown status/code.
+        // Keep the wire fallback until the next schema version.
+        const body = JSON.stringify({ ...value, providers: value.providers.map(provider => {
+          if (provider.status !== 'authorization-required' && provider.status !== 'unsupported-plan') return provider;
+          return { ...provider, status: 'unavailable', accessIssue: provider.status,
+            diagnostic: provider.diagnostic && { ...provider.diagnostic, code: 'UNAVAILABLE' } };
+        }) });
         if (Buffer.byteLength(body) > MAX_BYTES) throw new Error('quota snapshot too large');
         await writeFileAtomicReplacing(snapshotPath(directory, runtime), body, { mode: 0o600 });
       }

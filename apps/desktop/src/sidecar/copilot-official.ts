@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process';
 import { access, readFile } from 'node:fs/promises';
-import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node';
-import { guiCliEnvironment } from 'quotern-core/quota/readers/cli-runtime';
+import { findQuotaCli, discoverCliEnvironment } from 'quotern-core/quota/readers/cli-runtime';
 
-const unavailable = (status: string) => ({ status, limits: [], fetchedAt: null, stale: false, message: null });
+const unavailable = (status: string, message: string | null = null) => ({ status, limits: [], fetchedAt: null, stale: false, message });
 const object = (v: unknown): Record<string, unknown> | undefined =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : undefined;
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -31,28 +30,27 @@ export function mapCopilotQuota(result: unknown) {
 }
 
 async function findCommand(env:NodeJS.ProcessEnv) {
-  for (const dir of (env.PATH || env.Path || '').split(delimiter).filter(isAbsolute)) {
-    const executable = join(dir, process.platform === 'win32' ? 'copilot.exe' : 'copilot');
-    try { await access(executable,constants.X_OK); return [executable] as const; } catch {}
-    if (process.platform !== 'win32') continue;
-    const pkg = join(dir,'node_modules','@github','copilot');
-    try {
-      const meta=JSON.parse(await readFile(join(pkg,'package.json'),'utf8'));
-      if (meta.name !== '@github/copilot') continue;
-      const bin = typeof meta.bin === 'string' ? meta.bin : meta.bin?.copilot;
-      if (typeof bin !== 'string') continue;
-      const entry=resolve(pkg,bin);
-      if (!entry.startsWith(pkg+sep) || !/\.[cm]?js$/i.test(entry)) continue;
-      await access(entry);
-      return [process.execPath,entry] as const;
-    } catch {}
-  }
+  const executable = await findQuotaCli('copilot', env);
+  if (!executable) return;
+  if (process.platform !== 'win32' || executable.toLowerCase().endsWith('.exe')) return [executable] as const;
+  const dir = dirname(executable);
+  const pkg = join(dir,'node_modules','@github','copilot');
+  try {
+    const meta=JSON.parse(await readFile(join(pkg,'package.json'),'utf8'));
+    if (meta.name !== '@github/copilot') return;
+    const bin = typeof meta.bin === 'string' ? meta.bin : meta.bin?.copilot;
+    if (typeof bin !== 'string') return;
+    const entry=resolve(pkg,bin);
+    if (!entry.startsWith(pkg+sep) || !/\.[cm]?js$/i.test(entry)) return;
+    await access(entry);
+    return [process.execPath,entry] as const;
+  } catch { return; }
 }
 
 export async function readCopilotOfficial() {
-  const env=guiCliEnvironment();
+  const env=await discoverCliEnvironment();
   const command=await findCommand(env);
-  if (!command) return unavailable('not-installed');
+  if (!command) return unavailable('not-installed', '未找到独立的 Copilot CLI，VS Code 扩展不能替代它');
   const [exe,...base] = command;
   const proc=spawn(exe,[...base,'--headless','--no-auto-update','--stdio'],{cwd:tmpdir(),env,windowsHide:true,stdio:['pipe','pipe','ignore']});
   const conn=createMessageConnection(new StreamMessageReader(proc.stdout),new StreamMessageWriter(proc.stdin));
@@ -69,7 +67,16 @@ export async function readCopilotOfficial() {
     const request=async()=>{
       const hello = object(await conn.sendRequest('connect',{}));
       if (!Number.isSafeInteger(hello?.protocolVersion)) throw Error('Unsupported CLI');
-      return mapCopilotQuota(await conn.sendRequest('account.getQuota',{}));
+      const status = async () => object(await conn.sendRequest('auth.getStatus', {}));
+      const before = await status();
+      if (before?.isAuthenticated === false) return unavailable('not-signed-in', '请先登录 Copilot CLI');
+      if (before?.isAuthenticated !== true) throw Error('Unknown CLI login status');
+      const quota = await conn.sendRequest('account.getQuota', {});
+      const after = await status();
+      if (!after?.isAuthenticated || after.login !== before.login || after.host !== before.host) {
+        return unavailable('temporarily-unavailable', 'Copilot 账号已变化，请刷新额度');
+      }
+      return mapCopilotQuota(quota);
     };
     return await Promise.race([stopped,request()]);
   } catch { return unavailable('temporarily-unavailable'); }

@@ -6,9 +6,8 @@ import { dirname, extname, join } from 'node:path';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
-import { findSessionExecutable } from 'quotern-core/session-actions';
 import { profileLaunchBindings } from 'quotern-core/quota/account-launch';
-import { guiCliEnvironment } from 'quotern-core/quota/readers/cli-runtime';
+import { findQuotaCli, discoverCliEnvironment } from 'quotern-core/quota/readers/cli-runtime';
 import { markQuotaEvidence, markQuotaIdentity } from 'quotern-core/quota/readers/quota-identity';
 import { codexPlanLabel, mapCodexRateLimitWindows } from 'quotern-core/quota/shared/codex-subscription';
 import { codexQuotaWindows } from 'quotern-core/quota/shared/quota-provider-windows';
@@ -16,13 +15,13 @@ import { codexQuotaWindows } from 'quotern-core/quota/shared/quota-provider-wind
 type Child = EventEmitter & { stdin: Writable; stdout: Readable; stderr: Readable; kill(): boolean };
 type Dependencies = { find(): Promise<string | null>; spawn(executable: string): Child; timeoutMs: number };
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const failure = (status: 'not-installed' | 'not-signed-in' | 'unavailable', message: string) => ({
+const failure = (status: 'not-installed' | 'not-signed-in' | 'unavailable' | 'unsupported-account' | 'access-denied' | 'expired', message: string) => ({
   status, message, windows: [], planType: null, planLabel: null, rateLimitResetCredits: null, resetCredits: null, resetCreditExpirations: null,
   fiveHour: null, weekly: null, hasAccount: false, fetchedAt: null, stale: false,
 });
 
-async function findCodex(): Promise<string | null> {
-  const found = await findSessionExecutable('codex', tmpdir(), guiCliEnvironment());
+async function findCodex(env: NodeJS.ProcessEnv): Promise<string | null> {
+  const found = await findQuotaCli('codex', env);
   if (!found) return null;
   if (process.platform !== 'win32' || extname(found).toLowerCase() === '.exe') return found;
   if (process.arch !== 'x64' && process.arch !== 'arm64') return null;
@@ -69,12 +68,14 @@ function mapResponse(value: unknown) {
 export function createCodexOfficialReader(deps: Dependencies) {
   return async () => {
     let executable: string | null;
-    try { executable = await deps.find(); } catch { executable = null; }
+    try { executable = await deps.find(); } catch { return failure('unavailable', '无法检查 Codex CLI 安装位置'); }
     if (!executable) return failure('not-installed', '未找到 Codex 官方 CLI');
     return new Promise<ReturnType<typeof mapResponse>>(resolve => {
       let child: Child;
       try { child = deps.spawn(executable!); } catch { resolve(failure('unavailable', '无法启动 Codex 官方 CLI')); return; }
       let finished = false, phase = 1, bytes = 0, buffer = '';
+      let accountKey: string | undefined;
+      let usage: ReturnType<typeof mapResponse> | undefined;
       const decoder = new StringDecoder('utf8');
       const timer = setTimeout(() => finish(failure('unavailable', 'Codex 官方 CLI 查询超时')), deps.timeoutMs);
       const finish = (result: ReturnType<typeof mapResponse>) => {
@@ -105,12 +106,36 @@ export function createCodexOfficialReader(deps: Dependencies) {
           if (message.id !== phase) continue;
           if (message.error) {
             const error = record(message.error);
-            const isAuth = typeof error.message === 'string' && /auth|login|sign.?in|unauthorized/i.test(error.message);
-            finish(failure(isAuth ? 'not-signed-in' : 'unavailable', isAuth ? '请先登录 Codex 官方 CLI' : 'Codex 官方 CLI 查询失败')); return;
+            const reason = typeof error.message === 'string' ? error.message : '';
+            if (/api[ _-]?key/i.test(reason)) finish(failure('unsupported-account', 'Codex API 密钥不提供 ChatGPT 订阅额度'));
+            else if (/403|forbidden|permission denied/i.test(reason)) finish(failure('access-denied', 'Codex 额度访问受限，请检查账号权限'));
+            else if (/401|expired|unauthorized/i.test(reason)) finish(failure('expired', 'Codex 登录已过期，请重新登录'));
+            else if (/not authenticated|login|sign.?in|requires.*auth/i.test(reason)) finish(failure('not-signed-in', '请先登录 Codex 官方 CLI'));
+            else finish(failure('unavailable', 'Codex 官方 CLI 查询失败'));
+            return;
           }
           if (!('result' in message)) { finish(failure('unavailable', 'Codex 官方 CLI 响应无效')); return; }
-          if (phase === 1) { phase = 2; send({ method: 'initialized', params: {} }); send({ id: 2, method: 'account/rateLimits/read' }); }
-          else { finish(mapResponse(message.result)); return; }
+          if (phase === 1) {
+            send({ method: 'initialized', params: {} });
+            send({ id: ++phase, method: 'account/read', params: { refreshToken: false } });
+          } else if (phase === 3) {
+            usage = mapResponse(message.result);
+            send({ id: ++phase, method: 'account/read', params: { refreshToken: false } });
+          } else {
+            const result = record(message.result), account = record(result.account);
+            if (result.account === null) { finish(failure('not-signed-in', '请先使用 ChatGPT 账号登录 Codex')); return; }
+            if (account.type === 'apiKey' || account.type === 'amazonBedrock') {
+              finish(failure('unsupported-account', '当前 Codex 认证方式不提供 ChatGPT 订阅额度')); return;
+            }
+            if (account.type !== 'chatgpt') { finish(failure('unavailable', '无法确认 Codex 账号类型')); return; }
+            const current = JSON.stringify([result.userId, account.email, account.workspaceName, account.planType]);
+            if (phase === 4) {
+              finish(current === accountKey && usage ? usage : failure('unavailable', 'Codex 账号已变化，请刷新额度'));
+              return;
+            }
+            accountKey = current;
+            send({ id: ++phase, method: 'account/rateLimits/read' });
+          }
         }
       });
       send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'quotern', version: '1.0.0' } } });
@@ -118,17 +143,19 @@ export function createCodexOfficialReader(deps: Dependencies) {
   };
 }
 
-export const readCodexOfficial = (directory?: string) => createCodexOfficialReader({
-  find: findCodex,
-  spawn: executable => {
-    const env = { ...guiCliEnvironment() };
-    if (directory) for (const [key, value] of Object.entries(profileLaunchBindings('codex', directory))) {
-      if (value === null) delete env[key];
-      else env[key] = value;
-    }
-    return spawnProcess(executable, [
-      '-c', 'chatgpt_base_url="https://chatgpt.com/backend-api/"', 'app-server', '--listen', 'stdio://',
-    ], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-  },
-  timeoutMs: 15_000,
-})();
+export async function readCodexOfficial(directory?: string) {
+  const env = await discoverCliEnvironment();
+  return createCodexOfficialReader({
+    find: () => findCodex(env),
+    spawn: executable => {
+      if (directory) for (const [key, value] of Object.entries(profileLaunchBindings('codex', directory))) {
+        if (value === null) delete env[key];
+        else env[key] = value;
+      }
+      return spawnProcess(executable, [
+        '-c', 'chatgpt_base_url="https://chatgpt.com/backend-api/"', 'app-server', '--listen', 'stdio://',
+      ], { env, cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    },
+    timeoutMs: 15_000,
+  })();
+}

@@ -1,5 +1,6 @@
+import { findQuotaCli, hasDesktopApp } from './cli-runtime.js';
 import { quotaNodeFetch } from './quota-fetch-state.js';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -21,7 +22,14 @@ export interface QoderAccount extends QoderCredentials {
 }
 interface ReadOptions { forceRefresh?: boolean; }
 
-function qoderHome(): string { return path.join(homedir(), '.qoder'); }
+function qoderHome(): string {
+  const configured = process.env.QODER_CONFIG_DIR?.trim();
+  return configured?.startsWith('~/') ? path.join(homedir(), configured.slice(2))
+    : configured ? path.resolve(configured) : path.join(homedir(), '.qoder');
+}
+function hasQoderOverride() {
+  return Boolean(process.env.QODER_PERSONAL_ACCESS_TOKEN?.trim() || process.env.QODER_SERVICE_ACCOUNT_KEY?.trim());
+}
 function unavailable(status: Exclude<QoderSubscriptionSnapshot['status'], 'ready'>, message: string): QoderSubscriptionSnapshot {
   return { status, planLabel: null, limits: [], fetchedAt: null, stale: false, message };
 }
@@ -65,65 +73,29 @@ async function readQoderCredentials(home = qoderHome()): Promise<QoderCredential
   } catch { return null; }
 }
 
-interface CachedQoderQuota { value: unknown; fetchedAt: number; }
-
-/**
- * Recent official CLI logs contain the normalized quota response but never need
- * a token to read. This is the safe fallback for Qoder's encrypted auth file.
- */
-async function readCachedQoderQuota(home = qoderHome()): Promise<CachedQoderQuota | null> {
-  const runsDirectory = path.join(home, 'logs', 'runs');
-  if (!existsSync(runsDirectory)) return null;
-  let latest: CachedQoderQuota | null = null;
-  try {
-    for (const entry of readdirSync(runsDirectory, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const logPath = path.join(runsDirectory, entry.name, 'qodercli.log');
-      if (!existsSync(logPath) || statSync(logPath).size > 2_000_000) continue;
-      const content = await readFile(logPath, 'utf8');
-      for (const line of content.split(/\r?\n/)) {
-        const marker = '/api/v2/quota/usage response:';
-        const index = line.indexOf(marker);
-        if (index < 0) continue;
-        try {
-          const value = JSON.parse(line.slice(index + marker.length).trim());
-          const fetchedAt = Math.floor(statSync(logPath).mtimeMs / 1_000);
-          if (!latest || fetchedAt > latest.fetchedAt) latest = { value, fetchedAt };
-        } catch { /* Ignore malformed or partially written log lines. */ }
-      }
-    }
-  } catch { return latest; }
-  return latest;
-}
-
 export async function loadQoderAccount(options: ReadOptions & {
   decryptString?: (value: Buffer) => string;
   home?: string;
   readAppAuth?: typeof readQoderAppAuth;
 } = {}): Promise<QoderAccount | QoderSubscriptionSnapshot> {
   const home = options.home ?? qoderHome();
-  if (!existsSync(home)) return unavailable('not-installed', '未检测到本机 Qoder');
   const app = await (options.readAppAuth ?? readQoderAppAuth)({ allowKeychainPrompt: options.forceRefresh === true, decryptString: options.decryptString });
   if (app?.kind === 'account') return { ...app, source: 'app' };
   if (app?.kind === 'unavailable') return unavailable('temporarily-unavailable', app.message);
+  if (hasQoderOverride()) return unavailable('custom-provider', '暂不支持通过 Qoder PAT 或服务账号查询订阅额度');
+  if (!existsSync(home) && !app && !await hasDesktopApp('Qoder') && !await findQuotaCli('qodercli')) return unavailable('not-installed', '未检测到本机 Qoder');
   const credentials = await readQoderCredentials(home);
   if (credentials) {
     return {
       ...credentials, source: 'cli', expiresAt: null,
       identity: `cli:${createHash('sha256').update(credentials.token).digest('hex')}`,
-      validateIdentity: async () => (await readQoderCredentials(home))?.token === credentials.token
+      validateIdentity: async () => !hasQoderOverride() && (await readQoderCredentials(home))?.token === credentials.token
         && await readQoderAppLoginStatus(home) !== true,
     };
   }
   if (app?.kind === 'signed-out') return unavailable('not-signed-in', '请先登录 Qoder');
   // A CLI cache has no verifiable App identity; never use it for a known App account.
   if (await readQoderAppLoginStatus(home)) return unavailable('temporarily-unavailable', '已登录 Qoder，但暂时无法读取订阅额度');
-  const cached = await readCachedQoderQuota(home);
-  const mapped = cached ? mapQoderQuota(cached.value, null) : null;
-  if (cached && mapped?.limits.length) return {
-    status: 'ready', ...mapped, fetchedAt: cached.fetchedAt, stale: true,
-    message: '使用 Qoder CLI 最近同步的额度',
-  };
   return unavailable('not-signed-in', '请先登录 Qoder');
 }
 
@@ -168,7 +140,8 @@ export function createQoderSubscriptionReader(
           request('/api/v2/user/plan').catch(() => null),
           request(selected.source === 'app' ? '/sash/api/v2/me/usage' : '/api/v2/quota/usage'),
         ]);
-        if (quota.status === 401 || quota.status === 403) snapshot = unavailable('expired', 'Qoder 登录已过期，请重新登录');
+        if (quota.status === 403) snapshot = unavailable('access-denied', '此账号无权查询 Qoder 额度');
+        else if (quota.status === 401) snapshot = unavailable('expired', 'Qoder 登录已过期，请重新登录');
         else if (quota.status === 429) snapshot = unavailable('temporarily-unavailable', 'Qoder 配额请求过于频繁，请稍后重试');
         else {
           const mapped = quota.status >= 200 && quota.status < 300 ? mapQoderQuota(quota.value, plan?.value) : null;

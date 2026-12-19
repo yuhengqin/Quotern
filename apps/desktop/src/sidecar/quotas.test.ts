@@ -72,6 +72,7 @@ test('startup queries official CLIs and local-session channels with no saved con
     assert.equal(provider('claude')?.access?.connected, false);
     assert.equal(provider('copilot')?.status, 'not-installed');
     assert.equal(provider('deepseek')?.access?.connected, false);
+    assert.equal(provider('deepseek')?.diagnostic?.code, 'AUTHORIZATION_REQUIRED');
     assert.equal(provider('kimi')?.access?.connected, false);
     assert.equal(provider('opencode')?.access?.connected, false);
   });
@@ -196,7 +197,7 @@ test('DeepSeek secret stays with the reader and disconnect hides its data immedi
     const disconnecting = manager.disconnect('deepseek');
     const disconnected = manager.getState().providers.find(row => row.id === 'deepseek');
     assert.equal(disconnected?.access?.connected, false);
-    assert.equal(disconnected?.status, 'not-signed-in');
+    assert.equal(disconnected?.status, 'authorization-required');
     assert.deepEqual(disconnected?.windows, []);
     assert.ok(!JSON.stringify(disconnected).includes('synthetic-window'));
     await disconnecting;
@@ -214,7 +215,7 @@ test('disconnect cancels an authorization that finishes later', async () => {
     await assert.rejects(pending, /cancelled/i);
     const provider = manager.getState().providers.find(row => row.id === 'deepseek');
     assert.equal(provider?.access?.connected, false);
-    assert.equal(provider?.status, 'not-signed-in');
+    assert.equal(provider?.status, 'authorization-required');
     assert.deepEqual(provider?.windows, []);
   });
 });

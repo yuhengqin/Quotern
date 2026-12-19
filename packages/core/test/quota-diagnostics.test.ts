@@ -54,3 +54,29 @@ test('same-account stale retention uses the new diagnosis and new account clears
   assert.equal(changed.diagnostic.retainedFrom, null);
   manager.dispose();
 });
+
+test('a slow history transaction cannot keep current allowances refreshing', { timeout: 3000 }, async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const sizes: number[] = [];
+  let now = 1792800000;
+  const manager = new QuotaManager({ now: () => now, notify() {},
+    store: { preferences: structuredClone(DEFAULT_QUOTA_PREFERENCES), history: {}, notice: null,
+      async savePreferences() {}, async saveHistory(history) {
+        sizes.push(Object.values(history).flat().length);
+        await pending;
+      } },
+    readers: [{ id: 'codex', label: 'Codex', interval: 180, read: async () => markQuotaIdentity({
+      status: 'ready', fetchedAt: ++now, weekly: { usedPercent: 30 },
+    }, 'fixture') }],
+  });
+  try {
+    for (let i = 0; i < 3; i++) {
+      const state = await manager.refresh('manual');
+      assert.equal(state.providers[0]?.refreshing, false);
+      assert.equal(state.providers[0]?.windows[0]?.usedPercent, 30);
+    }
+  } finally { release(); manager.dispose(); }
+  await manager.flushHistory();
+  assert.deepEqual(sizes, [1, 3]);
+});

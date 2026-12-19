@@ -5,6 +5,8 @@ import test from 'node:test';
 import { markQuotaIdentity, quotaEvidence, quotaIdentity } from 'quotern-core/quota/readers/quota-identity';
 import { createCodexOfficialReader } from './codex-official';
 
+const chatgpt = { account: { type: 'chatgpt', email: 'fixture@example.test' } };
+
 function fakeProcess() {
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
@@ -33,8 +35,10 @@ test('performs only the fixed handshake and maps multi-bucket usage', async () =
   assert.deepEqual(fixture.sent, [{ id: 1, method: 'initialize', params: { clientInfo: { name: 'quotern', version: '1.0.0' } } }]);
   fixture.reply({ method: 'ignored/notification', params: {} });
   fixture.reply({ id: 1, result: {} });
-  assert.deepEqual(fixture.sent.slice(1), [{ method: 'initialized', params: {} }, { id: 2, method: 'account/rateLimits/read' }]);
-  fixture.reply({ id: 2, result: {
+  fixture.reply({ id: 2, result: chatgpt });
+  assert.deepEqual(fixture.sent.slice(1), [{ method: 'initialized', params: {} },
+    { id: 2, method: 'account/read', params: { refreshToken: false } }, { id: 3, method: 'account/rateLimits/read' }]);
+  fixture.reply({ id: 3, result: {
     accountId: 'synthetic-codex-workspace',
     rateLimitsByLimitId: {
       codex: { limitId: 'codex', planType: 'plus', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1900100000 } },
@@ -42,6 +46,8 @@ test('performs only the fixed handshake and maps multi-bucket usage', async () =
     },
     rateLimitResetCredits: { availableCount: 1, credits: [{ status: 'available', expiresAt: 1900200000 }] },
   } });
+  assert.deepEqual(fixture.sent.at(-1), { id: 4, method: 'account/read', params: { refreshToken: false } });
+  fixture.reply({ id: 4, result: chatgpt });
   const result = await resultPromise;
   assert.equal(fixture.child.killed, true);
   assert.equal(result.status, 'ready');
@@ -88,10 +94,12 @@ test('reads the legacy single bucket across UTF-8 chunk boundaries', async () =>
   const pending = read();
   await new Promise(resolve => setImmediate(resolve));
   fixture.reply({ id: 1, result: {} });
-  const payload = Buffer.from(`${JSON.stringify({ id: 2, result: { rateLimits: { planType: 'team', limitName: '额度', primary: { usedPercent: 5, windowDurationMins: 300 } } } })}\n`);
+  fixture.reply({ id: 2, result: chatgpt });
+  const payload = Buffer.from(`${JSON.stringify({ id: 3, result: { rateLimits: { planType: 'team', limitName: '额度', primary: { usedPercent: 5, windowDurationMins: 300 } } } })}\n`);
   const split = payload.indexOf(Buffer.from('额度')) + 1;
   fixture.child.stdout.write(payload.subarray(0, split));
   fixture.child.stdout.write(payload.subarray(split));
+  fixture.reply({ id: 4, result: chatgpt });
   const result = await pending;
   assert.equal(result.status, 'ready');
   assert.equal(result.windows[0].id, 'account:18000');
@@ -103,4 +111,21 @@ test('reads the legacy single bucket across UTF-8 chunk boundaries', async () =>
 test('reports a missing CLI without starting a process', async () => {
   const read = createCodexOfficialReader({ find: async () => null, spawn: () => { throw new Error('must not start'); }, timeoutMs: 1000 });
   assert.equal((await read()).status, 'not-installed');
+});
+
+test('Codex separates API keys, sign-out and a changed workspace without returning old windows', async () => {
+  for (const [account, expected] of [[null, 'not-signed-in'], [{ type: 'apiKey' }, 'unsupported-account'], [chatgpt.account, 'unavailable']] as const) {
+    const fixture = fakeProcess();
+    const pending = createCodexOfficialReader({ find: async () => 'fixture', spawn: () => fixture.child, timeoutMs: 1000 })();
+    await new Promise(resolve => setImmediate(resolve));
+    fixture.reply({ id: 1, result: {} });
+    fixture.reply({ id: 2, result: { account } });
+    if (account === chatgpt.account) {
+      fixture.reply({ id: 3, result: { rateLimits: { primary: { usedPercent: 50, windowDurationMins: 300 } } } });
+      fixture.reply({ id: 4, result: { account: { ...account, workspaceName: 'different' } } });
+    } else assert.equal(fixture.sent.length, 3);
+    const result = await pending;
+    assert.equal(result.status, expected);
+    assert.deepEqual(result.windows, []);
+  }
 });

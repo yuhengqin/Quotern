@@ -4,7 +4,7 @@ import { QUOTA_DIAGNOSTIC_CODES, QUOTA_DIAGNOSTIC_STAGES, type QuotaReadDiagnost
 
 export type QuotaRuntimeSource = 'cli' | 'desktop';
 export const QUOTA_REPORT_MAX_AGE = 1800;
-const statuses = ['ready', 'unavailable', 'temporarily-unavailable', 'not-signed-in', 'expired', 'access-denied', 'unsupported-account', 'custom-provider', 'not-installed'];
+const statuses = ['ready', 'authorization-required', 'unavailable', 'temporarily-unavailable', 'not-signed-in', 'expired', 'access-denied', 'unsupported-account', 'unsupported-plan', 'custom-provider', 'not-installed'];
 export interface QuotaReportWindow {
   id: string; kind: 'percentage' | 'balance'; usedPercent: number | null;
   balance: { currency: 'CNY' | 'USD'; remaining: number | null } | null;
@@ -108,7 +108,12 @@ export function parseQuotaReport(value: unknown, runtime: QuotaRuntimeSource, no
     if (!isSubscriptionChannelId(p.provider) || typeof p.id !== 'string' || !new RegExp(`^${p.provider}(?:@[a-zA-Z0-9_-]{1,80})?$`).test(p.id) || !Array.isArray(p.windows) || p.windows.length > 128 || !Array.isArray(p.details) || p.details.length > 128) throw new Error('invalid quota snapshot');
     const fetchedAt = nullableStamp(p.fetchedAt), queriedAt = nullableStamp(p.queriedAt);
     const providerStale = stale || p.stale === true || fetchedAt === null || fetchedAt < now - QUOTA_REPORT_MAX_AGE || fetchedAt > now + 300;
-    const status = enumValue(p.status, statuses);
+    const fallback = enumValue(p.status, statuses);
+    const status = fallback === 'unavailable' && (p.accessIssue === 'authorization-required' || p.accessIssue === 'unsupported-plan')
+      ? p.accessIssue : fallback;
+    const diagnostic = diagnosis(p.diagnostic);
+    if (diagnostic && status === 'authorization-required') diagnostic.code = 'AUTHORIZATION_REQUIRED';
+    if (diagnostic && status === 'unsupported-plan') diagnostic.code = 'NO_SUBSCRIPTION';
     const canonicalId = typeof p.canonicalId === 'string' && new RegExp(`^${p.provider}(?:@[a-zA-Z0-9_-]{1,80})?$`).test(p.canonicalId) ? p.canonicalId : null;
     return { id: p.id, provider: p.provider, label: SUBSCRIPTION_CHANNELS.find(c => c.id === p.provider)!.label, status,
       fetchedAt, queriedAt, stale: providerStale, source: enumValue(p.source, ['native', 'omp']), identityVerified: p.identityVerified === true, canonicalId,
@@ -118,7 +123,7 @@ export function parseQuotaReport(value: unknown, runtime: QuotaRuntimeSource, no
         return { id: d.id, valueKind: enumValue(d.valueKind, ['unlimited', 'exhausted']), resetsAt,
           stale: providerStale || d.stale === true || resetsAt !== null && resetsAt <= now };
       }),
-      diagnostic: diagnosis(p.diagnostic), windows: p.windows.map(item => {
+      diagnostic, windows: p.windows.map(item => {
         const w = record(item);
         const kind = enumValue(w.kind, ['percentage', 'balance']);
         if (!windowId(w.id) || (kind === 'percentage' ? !number(w.usedPercent) || w.usedPercent < 0 || w.usedPercent > 100 : w.usedPercent !== null)) throw new Error('invalid quota snapshot');

@@ -182,3 +182,16 @@ test('quota publication survives transient Windows destination locks and still r
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('v1 snapshots preserve connection issues without breaking readers with a closed status list', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'quotern-access-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const state = fixture();
+  state.providers = ['authorization-required', 'unsupported-plan'].map((status, i) =>
+    normalizeQuotaSnapshot(i ? 'opencode' : 'deepseek', 'fixture', { status }));
+  await createQuotaSnapshotPublisher(directory, 'desktop').publish(projectQuotaReport(state, 'desktop', now));
+  const stored = JSON.parse(await readFile(path.join(directory, 'quota-snapshots', 'desktop.json'), 'utf8'));
+  assert.ok(stored.providers.every((row: { status: string }) => row.status === 'unavailable'));
+  const report = await readQuotaReport(directory, { runtime: 'desktop', now });
+  assert.deepEqual(report.providers.map(p => p.status), ['authorization-required', 'unsupported-plan']);
+});

@@ -25,7 +25,7 @@ export function SubscriptionUsageGrid({ className = '', summaryOnly = false, car
   const [handledId, setHandledId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const cards = quotaCards(state?.providers ?? []);
-  const editor = useQuotaLayout(cards, state?.preferences, save, summaryOnly);
+  const editor = useQuotaLayout(cards, state?.preferences, save);
   const target = request ? resolveQuotaNavigation(request, cards) : null;
   const navigation = request ? { ...request, handled: handledId === request.requestId } : undefined;
   const handled = (id: string) => { setHandledId(id); void window.tud.acknowledgeQuotaNavigation?.(id).catch(() => {}); };

@@ -45,7 +45,7 @@ export function QuotaLayoutControl({ editor }: { editor: QuotaLayoutEditor }) {
       <Checkbox isSelected={editor.compact} isDisabled={editor.busy} onChange={editor.setCompact} className="shrink-0 text-xs"><Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>{t('quota.compact')}</Checkbox.Content></Checkbox>
       <Button size="sm" variant="tertiary" className="pressable-control" isDisabled={editor.busy} onPress={editor.cancel}>{t('quota.cancel')}</Button>
       <Button size="sm" className="pressable-control" isPending={editor.busy} isDisabled={editor.busy} onPress={() => void editor.finish()}>{t(editor.busy ? 'quota.saving' : editor.error ? 'quota.retrySave' : 'quota.done')}</Button>
-    </> : (editor.expanded || editor.primary?.size !== 0) && <Button ref={editor.triggerRef} size="sm" variant="tertiary" className="pressable-control" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
+    </> : (editor.expanded || editor.primary.size !== 0) && <Button ref={editor.triggerRef} size="sm" variant="tertiary" className="pressable-control" onPress={editor.start}><Pencil size={14} aria-hidden="true" />{t('quota.layout')}</Button>}
     {editor.error && <p role="alert" className="panel-arrival w-full text-right text-xs text-danger">{t('quota.layoutFailed')}</p>}
     <span role="status" className="sr-only">{editor.announcement}</span>
   </>;
@@ -73,16 +73,19 @@ export function QuotaLayoutCards({ editor, navigationId, children }: { editor: Q
   }, []);
   const previousGroup = openId === null ? undefined : previousGroups.current.get(openId);
   const { primary, expanded, setExpanded } = editor;
+  // Mount only the notification target for its portaled dialog. Keep the user's disclosure state.
+  const foldedTarget = navigationId && !expanded && !primary.has(navigationId) ? navigationId : null;
   useEffect(() => {
-    if (navigationId && primary && !primary.has(navigationId)) setExpanded(true);
-  }, [navigationId, primary, setExpanded]);
+    if (foldedTarget) setOpenId(foldedTarget);
+  }, [foldedTarget]);
   const main: QuotaProviderState[] = [], others: QuotaProviderState[] = [];
   for (const provider of editor.ordered) {
     const folded = provider.id === openId && previousGroup
       ? previousGroup.key === 'others'
-      : !editor.editing && primary && !primary.has(provider.id);
+      : !editor.editing && !primary.has(provider.id);
     (folded ? others : main).push(provider);
   }
+  const mountedOthers = expanded ? others : others.filter(provider => provider.id === openId);
   // Keep the same React parent while details are open or layout editing is active.
   const groups = quotaLayoutGroups(main, provider => {
     const prev = previousGroups.current.get(provider.id);
@@ -107,7 +110,7 @@ export function QuotaLayoutCards({ editor, navigationId, children }: { editor: Q
     const oldGroup = closedId && previousGroups.current.get(closedId);
     previousGroups.current = new Map(stableGroups.flatMap(group =>
       group.providers.map(provider => [provider.id, { key: group.key, statusOnly: group.statusOnly }] as const)));
-    if (expanded) for (const provider of others) previousGroups.current.set(provider.id, { key: 'others', statusOnly: true });
+    for (const provider of mountedOthers) previousGroups.current.set(provider.id, { key: 'others', statusOnly: true });
     // Moving between groups replaces the dialog's original focus target.
     if (closedId && oldGroup && oldGroup.key !== previousGroups.current.get(closedId)?.key) {
       requestAnimationFrame(() => {
@@ -170,9 +173,9 @@ export function QuotaLayoutCards({ editor, navigationId, children }: { editor: Q
         </Button>
       </div>
       <div id={panelId} hidden={!expanded} className={expanded ? 'contents' : undefined}>
-        {expanded && <Card data-quota-status-group="others" role="group" aria-label={t('quota.others', { count: others.length })}
+        {mountedOthers.length > 0 && <Card data-quota-status-group="others" role="group" aria-label={t('quota.others', { count: others.length })}
           variant="secondary" className="panel-arrival col-span-full grid min-w-0 grid-cols-subgrid self-start gap-1 overflow-visible p-1">
-          {others.map(provider => render(provider, true))}
+          {mountedOthers.map(provider => render(provider, true))}
         </Card>}
       </div>
     </>}

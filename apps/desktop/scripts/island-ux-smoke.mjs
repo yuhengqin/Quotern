@@ -373,6 +373,43 @@ async function main() {
   await closeDetails(client);
   assert.ok(panel.isVisible(), 'closing a service notification drawer keeps the tray visible');
   checks.push('windows-native-tray-summary-only-legacy-preference-navigation-identity-deduplication-open-main-and-escape');
+  const channelSettings = structuredClone(quota.preferences.channels);
+  const idle = { windows: [], details: [], resetCredits: null, planLabel: null, fetchedAt: null, queriedAt: now,
+    stale: false, refreshing: false, nextRefreshAt: null, message: null, analyses: {}, service: null };
+  const manual = { ...idle, id: 'deepseek', label: 'DeepSeek', status: 'authorization-required', access: { method: 'api-key', connected: false } };
+  quota.providers.push(
+    { ...idle, id: 'claude', label: 'Claude', status: 'custom-provider' },
+    { ...idle, id: 'cursor', label: 'Cursor', status: 'not-installed', service: provider.service },
+    manual,
+  );
+  publish();
+  const disclosure = 'document.querySelector("[data-quota-others]")';
+  const visibleCards = () => client.evaluate(`[...document.querySelectorAll('.tray-popover [data-quota-card]')].filter(el => el.getClientRects().length).map(el => el.dataset.quotaCard)`);
+  const foldedService = { providerId: 'cursor', providerType: 'cursor' };
+  await until(() => client.evaluate('Boolean(document.querySelector(\'[data-quota-card="claude"]\'))'), 'tray receives channel updates');
+  assert.deepEqual(await visibleCards(), [target.providerId, 'claude'], 'tray folds unused channels like the home page');
+  assert.match(await client.evaluate(`${disclosure}.textContent`), /其他渠道（2）/);
+  await client.evaluate(`${disclosure}.focus(); true`);
+  await client.key('Enter');
+  await until(() => client.evaluate('Boolean(document.querySelector(\'[data-quota-card="deepseek"] [data-quota-action]\'))'), 'tray reveals manual connection');
+  assert.deepEqual(await visibleCards(), [target.providerId, 'claude', 'cursor', 'deepseek']);
+  await client.click('document.querySelector(\'[data-quota-card="deepseek"] [data-quota-action]\')');
+  await until(() => client.evaluate('Boolean(document.querySelector(\'[role=dialog] input[type="password"]\'))'), 'tray opens the connection form');
+  await closeDetails(client);
+  assert.equal(await client.evaluate(`${disclosure}.getAttribute('aria-expanded')`), 'true');
+  await client.click(disclosure);
+  await until(() => client.evaluate(`${disclosure}.getAttribute('aria-expanded') === 'false'`), 'tray collapsed');
+  await trayController.showQuotaPopover(foldedService);
+  await until(() => client.evaluate('document.querySelector("[data-slot=drawer-dialog]")?.textContent.includes("Cursor")'), 'service notification targets a folded channel');
+  assert.deepEqual(await visibleCards(), [target.providerId, 'claude'], 'notification does not expand other cards');
+  await closeDetails(client);
+  await until(() => client.evaluate(`${disclosure}.getAttribute('aria-expanded') === 'false' && !document.querySelector('[data-quota-card="cursor"]')`), 'notification closes back to the folded tray');
+  manual.access.connected = true; manual.status = 'temporarily-unavailable'; publish();
+  await until(async () => (await visibleCards()).includes('deepseek'), 'configured channel appears during a background failure');
+  manual.access.connected = false; manual.status = 'authorization-required'; publish();
+  await until(async () => !(await visibleCards()).includes('deepseek'), 'disconnected channel folds again');
+  assert.deepEqual(quota.preferences.channels, channelSettings);
+  checks.push('tray-folded-channels-connection-background-and-service-navigation');
   for (const client of clients) assert.deepEqual(client.errors, []);
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ ok: true, checks, output }, null, 2));
   console.log(JSON.stringify({ ok: true, checks, output }));

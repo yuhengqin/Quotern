@@ -181,6 +181,10 @@ async function main() {
       if (syncResult === 'error') return { status: 500, body: { success: false, message: 'STATUS_FAILURE' } };
       if (syncResult === 'never') return { status: 200, body: { success: true, data: { lastSyncAt: null } } };
     }
+    // The hourly request is only made on the older runtime's dataset fallback.
+    if (failHourly && pathname === '/functions/tud-usage-dataset') {
+      return { status: 404, body: { success: false, data: null } };
+    }
     if (failHourly && pathname === '/functions/tud-usage-hourly') {
       return { status: 500, body: { success: false, message: 'HOURLY_ERROR', data: null } };
     }

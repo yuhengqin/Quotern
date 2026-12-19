@@ -238,7 +238,7 @@ async function main() {
   await snapshot('desktop-quota-details-narrow');
   await client.key('Escape');
   await until(() => client.evaluate(`${dialog}.length === 0`), 'one Escape closes quota details');
-  assert.equal(await client.evaluate('document.activeElement.getAttribute("aria-label")'), '查看 Codex 额度详情');
+  await until(() => client.evaluate('document.activeElement.getAttribute("aria-label") === "查看 Codex 额度详情"'), 'quota detail restores trigger focus');
   checks.push('desktop-quota-details-click-narrow-escape-and-focus');
 
   window.setSize(1000, 920);
@@ -299,7 +299,7 @@ async function main() {
   assert.equal(await client.evaluate(`Boolean([...${dialog}].at(-1).querySelector('[role=tablist]'))`), false, 'reopened quota details have no tabs');
   await client.key('Escape');
   await until(() => client.evaluate(`${dialog}.length === 0`), 'keyboard-opened quota details closed');
-  assert.equal(await client.evaluate('document.activeElement.getAttribute("aria-label")'), '查看 Codex 额度详情');
+  await until(() => client.evaluate('document.activeElement.getAttribute("aria-label") === "查看 Codex 额度详情"'), 'keyboard quota detail restores trigger focus');
   for (const [value, heading] of [['en', 'Performance'], ['ja', 'パフォーマンス分析'], ['ko', '성능 분석']]) {
     await client.evaluate('window.dispatchEvent(new CustomEvent("tud:open-settings", { detail: { tab: "appearance" } })); true');
     await client.click(`document.querySelector('input[name="locale-preference"][value="${value}"]').closest('label')`);

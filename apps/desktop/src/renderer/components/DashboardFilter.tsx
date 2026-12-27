@@ -2,7 +2,6 @@ import type { DashboardToolUsageRow } from '../../../../../packages/dashboard/sr
 import { useMemo } from 'react';
 import { useTranslation } from 'quotern-i18n/react';
 import { FilterChromeActions } from '@/components/FilterChromeActions';
-import type { SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
 import { ToolChannelSelect } from '../../../../../packages/dashboard/src/components/DashboardFilter';
 import { DashboardTimeRangeControl } from '../../../../../packages/dashboard/src/components/DashboardTimeRangeControl';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -23,7 +22,6 @@ export function DashboardFilter({
   customRange = null,
   onCustomRangeChange,
   disabled = false,
-  sessionScope,
 }: {
   value: DashboardRange;
   onChange: (value: DashboardRange) => void;
@@ -35,7 +33,6 @@ export function DashboardFilter({
   onCustomRangeChange: (range: DashboardDateRange) => void;
   /** When true, ignore range/tool changes (e.g. while local range sync runs). */
   disabled?: boolean;
-  sessionScope?: SessionScope;
 }) {
   const { t } = useTranslation();
   const availableTools = useMemo(
@@ -62,7 +59,7 @@ export function DashboardFilter({
       </div>
 
       <div className="ml-auto min-w-0 max-w-full max-sm:w-full">
-        <FilterChromeActions sessionScope={sessionScope} />
+        <FilterChromeActions />
       </div>
     </div>
   );

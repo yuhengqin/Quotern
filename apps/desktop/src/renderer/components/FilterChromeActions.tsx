@@ -3,7 +3,6 @@ import { RefreshCw, Settings, Share2 } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
-import { DashboardNavigation } from '../../../../../packages/dashboard/src/components/DashboardNavigation';
 import { AutoUpdateAction } from '@/components/AutoUpdateAction';
 import { useAppToastQueue } from '../../../../../packages/dashboard/src/components/AppToastContext';
 import { CHROME_ICON_BUTTON_CLASS_NAME } from '../../../../../packages/dashboard/src/components/chrome-action-styles';
@@ -14,12 +13,11 @@ import {
   shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '../../../../../packages/dashboard/src/lib/utils';
-import type { SessionScope } from '../../../../../packages/dashboard/src/lib/session-page';
 
 const primaryChromeBtn =
   'inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#1e80ff] px-2.5 text-[12px] font-medium text-white outline-none transition-colors hover:bg-[#1171ee] focus-visible:ring-2 focus-visible:ring-[#1e80ff]/40 disabled:pointer-events-none disabled:opacity-40 dark:bg-[#4b9cff] dark:hover:bg-[#3a8ff0]';
 /** Filter-bar chrome: page actions / refresh / settings. */
-export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionScope }) {
+export function FilterChromeActions() {
   const { t } = useTranslation();
   const cliBackend = isCliBackend();
   const toastQueue = useAppToastQueue();
@@ -65,8 +63,7 @@ export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionSc
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <AutoUpdateAction className={primaryChromeBtn} />
-      <DashboardNavigation local={cliBackend} scope={sessionScope} />
-      <div className="ms-auto flex items-center gap-1 border-s border-separator ps-2">
+      <div className="ms-auto flex items-center gap-1">
         <ChromeAction
           icon={<Share2 className="size-4" aria-hidden />}
           label={t('shell.share')}

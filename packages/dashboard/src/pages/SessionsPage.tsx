@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button } from '@heroui/react';
 import { ArrowLeft, History as RotateCcwClock } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
-import { BackToUsageLink } from '../components/BackToUsageLink';
 import { DashboardTimeRangeControl } from '../components/DashboardTimeRangeControl';
 import { HelpPopover } from '../components/HelpPopover';
 import { FocusedSession, SessionAttributionSummary, SessionBrowser, SessionCoverageNote } from '../components/SessionActivityPanel';
@@ -25,10 +24,10 @@ const backClass = '-ml-2 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-
 function SessionBackLink({ search }: { search: SessionPageSearch }) {
   const { t } = useTranslation();
   const arrow = <ArrowLeft size={14} aria-hidden />;
-  if (search.taskReturn) return <Link to="/tasks" search={search.taskReturn} className={backClass}>{arrow}{t('analysis.back')}</Link>;
-  if (search.subscriptionReturn) return <Link to="/subscriptions" className={backClass}>{arrow}{t('analysis.backQuota')}</Link>;
+  if (search.taskReturn) return <Link to="/tasks" search={search.taskReturn} resetScroll={false} className={backClass}>{arrow}{t('analysis.back')}</Link>;
+  if (search.subscriptionReturn) return <Link to="/subscriptions" resetScroll={false} className={backClass}>{arrow}{t('analysis.backQuota')}</Link>;
   if (search.performanceReturn) return <Link to="/performance" search={search.performanceReturn} resetScroll={false} className={backClass}>{arrow}{t('insights.backToPerformance')}</Link>;
-  return <BackToUsageLink />;
+  return null;
 }
 
 export function SessionsPage() {

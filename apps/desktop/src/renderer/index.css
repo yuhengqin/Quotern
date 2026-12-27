@@ -44,7 +44,6 @@
 @source "../../../../packages/dashboard/src/components/PlatformFilterSelect.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardTimeRangeControl.tsx";
 @source "../../../../packages/dashboard/src/components/DashboardDateRangePicker.tsx";
-@source "../../../../packages/dashboard/src/components/BackToUsageLink.tsx";
 @source "../../../../packages/dashboard/src/pages/SessionsPage.tsx";
 @source "../../../../packages/dashboard/src/pages/TasksPage.tsx";
 @source "../../../../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx";
@@ -237,6 +236,8 @@
   body {
     font-family: var(--font-sans);
   }
+
+  html { scroll-padding-top: calc(var(--desktop-titlebar-height, 32px) + 3rem); }
 
   html:has(.dashboard-page),
   body:has(.dashboard-page) {

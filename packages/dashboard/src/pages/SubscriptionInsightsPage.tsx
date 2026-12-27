@@ -1,3 +1,4 @@
+import { rememberSessionReturnScroll, useSessionReturnScroll } from '../lib/session-return-scroll';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button, Input, Skeleton } from '@heroui/react';
@@ -9,7 +10,6 @@ import { localizeQuotaWindowLabel } from 'quotern-i18n/quota';
 import { useTranslation } from 'quotern-i18n/react';
 import { useQuotaState } from '@/hooks/useQuotaState';
 import { request } from '@/lib/api';
-import { BackToUsageLink } from '../components/BackToUsageLink';
 import { HelpPopover } from '../components/HelpPopover';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { useTokenUnitMode } from '../hooks/useTokenUnitMode';
@@ -104,12 +104,13 @@ export function SubscriptionInsightsPage() {
   }, []);
   const current = local && (!notes.data || local.revision > notes.data.revision) ? local : notes.data;
   const { plans, alternatives, excluded, priced, monthlyTotal, reviewFees } = planSubscriptions(state?.providers ?? [], current?.monthlyUsd ?? {}, now);
+  useSessionReturnScroll('subscriptions', Boolean(usage.data && current && state));
   const money = (value: number | null) => formatUsd(value, i18n.resolvedLanguage);
   const ranges = usage.data?.range;
   const candidates = plans.filter(p => p.canPrioritize);
   const review = plans.filter(p => p.review);
   return <div className="min-w-0 space-y-5 pb-6">
-    <header><BackToUsageLink /><div className="flex items-center gap-2"><Gauge className="size-6 text-accent" aria-hidden />
+    <header><div className="flex items-center gap-2"><Gauge className="size-6 text-accent" aria-hidden />
       <h1 className="text-2xl font-semibold tracking-tight">{t('analysis.quota')}</h1>
       <HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.quotaHelp')}</p></HelpPopover>
     </div></header>
@@ -144,6 +145,7 @@ export function SubscriptionInsightsPage() {
             </header>
             {row && <div className="space-y-1 rounded-xl bg-surface-secondary px-3 py-2 text-sm">
               <Link className="rounded text-xs text-accent hover:underline focus-visible:outline-2" to="/sessions"
+                onClick={() => rememberSessionReturnScroll('subscriptions')}
                 search={parseSessionPageSearch({ days: 30, start: ranges?.fromDate, end: ranges?.toDate,
                   group: JSON.stringify([row.service, 'subscription', row.accountRef]), subscriptionReturn: true })}>
                 {t('analysis.observed')} {ranges?.fromDate} – {ranges?.toDate}

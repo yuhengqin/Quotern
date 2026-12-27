@@ -7,7 +7,6 @@ import { useTranslation } from 'quotern-i18n/react';
 import { registerMessages } from 'quotern-i18n';
 import { PricingList } from '../components/PricingList';
 import { pricingMessages } from '../i18n/pricing-messages';
-import { BackToUsageLink } from '../components/BackToUsageLink';
 import { PricingCalculator, PricingProviderFilter, PricingSortSelect, PricingScenarioSummary } from '../components/PricingTools';
 import { PricingComparison } from '../components/PricingComparison';
 import { FilterSelectPopover } from '../components/FilterMenu';
@@ -190,10 +189,9 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const rateNote = currency === 'CNY' ? t('pricing.summary.rateNote') : '';
 
   return (
-    <section className="flex h-[calc(100dvh-5rem)] min-h-0 min-w-0 flex-col gap-3">
+    <section className="flex h-[calc(100dvh-8rem-var(--desktop-titlebar-height,0px))] min-h-0 min-w-0 flex-col gap-3">
       <Toast.Provider placement="top" queue={toastQueue} width={240} className="top-12 !w-60 !min-w-0 max-w-[calc(100vw-2rem)]" />
       <header className="shrink-0">
-        <BackToUsageLink />
         <h1 className="text-xl font-semibold">{t('pricing.title')}</h1>
       </header>
       <div aria-label={t('pricing.filters.aria')} className="flex shrink-0 flex-wrap items-center gap-2">

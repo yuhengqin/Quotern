@@ -32,6 +32,7 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
 import { scheduleAfterPaint } from '../../../../../packages/dashboard/src/lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
+import { useDashboardNavigationScope } from '../../../../../packages/dashboard/src/components/DashboardNavigation';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '../../../../../packages/dashboard/src/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';
 import { dateRangeDays, formatDashboardDateRange, isDashboardDateRange, type DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -118,6 +119,7 @@ export function DashboardPage() {
   const { data, error, hasReading, loading, refreshing, reload } =
     useDashboardData(rangeDays, selectedDate, queryRange);
   useDashboardReturnState(selectedDate, selectedTools, loading);
+  useDashboardNavigationScope(customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, navigationRange, selectedTools);
   const { metrics: sessionMetrics, loading: sessionMetricsLoading, error: sessionMetricsError } = useSessionMetrics(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing);
   const costExplanation = useCostExplanation(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing && range === dataRange, data);
   const view = useMemo(
@@ -363,7 +365,6 @@ export function DashboardPage() {
         value={range}
         onChange={handleRangeChange}
         onToolsChange={setSelectedTools}
-        sessionScope={{ days: customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, dateRange: navigationRange, sources: selectedTools }}
       />
 
       {selectedDate && (

@@ -34,6 +34,7 @@ import { isCliBackend } from '@/lib/api';
 import { projectDashboardForDate } from '@/lib/dashboard-data';
 import { scheduleAfterPaint } from '../lib/schedule-after-paint';
 import { DATA_SYNCED_EVENT } from '@/lib/shell-events';
+import { useDashboardNavigationScope } from '../components/DashboardNavigation';
 import { getDashboardReturnState, rememberDashboardScroll, useDashboardReturnState } from '@/lib/dashboard-return-state';
 import { localDateNow } from '@/lib/stats-timezone';
 import { isDashboardDateRange } from '@/lib/dashboard-date-range';
@@ -101,6 +102,7 @@ export function DashboardPage() {
   const { data, error, hasReading, loading, refreshing, reload, source } =
     useDashboardData(rangeDays, selectedDate, queryRange);
   useDashboardReturnState(selectedDate, selectedTools, loading);
+  useDashboardNavigationScope(customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, navigationRange, selectedTools);
   const { metrics: sessionMetrics, loading: sessionMetricsLoading, error: sessionMetricsError } = useSessionMetrics(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing);
   const costExplanation = useCostExplanation(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing && range === dataRange && source === 'api', data);
   const view = useMemo(
@@ -341,7 +343,6 @@ export function DashboardPage() {
         value={range}
         onChange={handleRangeChange}
         onToolsChange={setSelectedTools}
-        sessionScope={{ days: customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, dateRange: navigationRange, sources: selectedTools }}
       />
 
       {selectedDate && (

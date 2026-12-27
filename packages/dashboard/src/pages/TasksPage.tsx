@@ -1,3 +1,4 @@
+import { rememberSessionReturnScroll, useSessionReturnScroll } from '../lib/session-return-scroll';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button, Checkbox, Input, Skeleton } from '@heroui/react';
@@ -6,7 +7,6 @@ import type { DevelopmentTask, TaskMember, TaskReport, TaskReview } from 'quoter
 import { formatDashboardDateRange } from 'quotern-core/dashboard-range';
 import { useTranslation } from 'quotern-i18n/react';
 import { request } from '@/lib/api';
-import { BackToUsageLink } from '../components/BackToUsageLink';
 import { HelpPopover } from '../components/HelpPopover';
 import { InsightSelect } from '../components/InsightSelect';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
@@ -137,7 +137,7 @@ function TaskTimeline({ task, search, range }: { task: DevelopmentTask; search: 
         const detail = target.sessionId ? target : parseSessionPageSearch({ ...target, sources: [m.source], q: m.sessionId });
         return <li key={m.ref} className="space-y-2 py-3 text-xs">
           <div className="flex flex-wrap justify-between gap-2">
-            <Link to="/sessions" search={{ ...detail, taskReturn: search }} className="min-w-0 rounded text-sm font-medium text-accent [overflow-wrap:anywhere] hover:underline focus-visible:outline-2">{sourceLabel(m.source)} · {m.title || m.sessionId}</Link>
+            <Link to="/sessions" search={{ ...detail, taskReturn: search }} onClick={() => rememberSessionReturnScroll(search)} className="min-w-0 rounded text-sm font-medium text-accent [overflow-wrap:anywhere] hover:underline focus-visible:outline-2">{sourceLabel(m.source)} · {m.title || m.sessionId}</Link>
             <span className="tabular-nums">{tokens(m.tokens)} Token · {cost(m)}
               {m.execution && ' · ' + (m.execution.estimated ? '≈' : '') + formatSessionDuration(m.execution.seconds)}</span>
           </div>
@@ -178,6 +178,7 @@ export function TasksPage() {
   const query = taskQuery(search);
   const load = useCallback(() => request<TaskReport>(query, { signal: AbortSignal.timeout(30_000) }), [query]);
   const { data, error, loading, retry } = useCachedRangeQuery(query, query, load, true);
+  useSessionReturnScroll(search, Boolean(data) && !loading);
   const [selection, setSelection] = useState<Edit>();
   const [edit, setEdit] = useState<Edit>();
   const [saved, setSaved] = useState(false);
@@ -194,7 +195,7 @@ export function TasksPage() {
   const projects = distinct([...(data?.projects ?? []), ...(search.project ? [search.project] : [])]);
   const period = search.period;
   return <div className="min-w-0 space-y-5 pb-6">
-    <header><BackToUsageLink /><div className="flex items-center gap-2"><ListChecks className="size-6 text-accent" aria-hidden />
+    <header><div className="flex items-center gap-2"><ListChecks className="size-6 text-accent" aria-hidden />
       <h1 className="text-2xl font-semibold tracking-tight">{t('analysis.tasks')}</h1>
       <HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.taskHelp')}</p></HelpPopover>
     </div></header>

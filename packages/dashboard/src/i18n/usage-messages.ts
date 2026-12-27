@@ -291,7 +291,7 @@ const rows: Record<string, readonly [string, string, string, string]> = {
   'usage.page.modelDistribution': ['模型分布', 'Model distribution', 'モデル別の内訳', '모델 분포'],
   'usage.page.modelDistributionDesc': ['按模型查看 Token 与费用占比', 'See token and cost share by model', 'モデル別のトークン数と費用の割合を表示', '모델별 토큰 및 비용 비율 보기'],
   'usage.page.metricTrend': ['{{period}}{{metric}}趋势', '{{metric}} trend for {{period}}', '{{period}}の{{metric}}推移', '{{period}} {{metric}} 추이'],
-  'usage.page.overview': ['用量概览', 'Usage overview', '使用状況の概要', '사용량 개요'],
+  'usage.page.overview': ['用量总览', 'Usage overview', '使用状況の概要', '사용량 개요'],
   'usage.page.loading': ['正在加载用量数据…', 'Loading usage data…', '使用状況データを読み込み中…', '사용량 데이터를 불러오는 중…'],
   'usage.session.overview': ['会话概览', 'Session overview', 'セッションの概要', '세션 개요'],
   'usage.session.taskDuration': ['任务执行时长', 'Task time', 'タスク実行時間', '작업 실행 시간'],

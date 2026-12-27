@@ -463,8 +463,10 @@ async function exerciseCompactFilters(window, client, mode) {
     await until(() => client.evaluate('Boolean(document.querySelector("[role=group][aria-label=时间粒度] .select__trigger"))'), mode + ' dashboard trend filters');
     await assertSelectTextFits(client, allPickers, mode + ' dashboard filters ' + width);
     assert.equal(await client.evaluate('document.querySelectorAll("a[href*=billing], [aria-label=费用与余额]").length'), 0, mode + ' removes the platform billing entry');
+    if (width < 900) await window.page.getByRole('button', { name: '更多', exact: true }).click();
     assert.equal(await client.evaluate('Boolean(document.querySelector("a[href*=pricing]"))'), true, mode + ' keeps model pricing navigation');
     assert.equal(await client.evaluate('Boolean(document.querySelector("a[href*=sessions]"))'), true, mode + ' keeps session navigation');
+    if (width < 900) await client.key('Escape');
     assert.equal(await client.evaluate('Boolean(document.querySelector("button[aria-label=设置]"))'), true, mode + ' keeps settings');
     assert.equal(calls.some(call => call.path.startsWith('/functions/tud-billing')), false, mode + ' does not request removed billing endpoints');
     await captureSettled(window, path.join(output, `${mode}-dashboard-${width}.png`));
@@ -501,6 +503,71 @@ async function exerciseCompactFilters(window, client, mode) {
   assert.equal(client.errors.length, 0, JSON.stringify(client.errors));
   checks.push(mode + '-compact-dashboard-share-pricing-text-wide-narrow');
   checks.push(mode + '-dashboard-navigation-without-platform-billing');
+}
+
+async function exerciseNavigation(window, client, mode) {
+  const page = window.page;
+  page.setDefaultTimeout(8000);
+  const nav = page.locator('[data-dashboard-navigation]');
+  const current = nav.locator('a[aria-current=page]');
+  const more = nav.getByRole('button', { name: '更多', exact: true });
+  const agent = page.locator('[aria-label="筛选条件"] .select__trigger');
+  const range = page.locator('[data-range-key="last-30-days"]');
+  const scroll = 'document.querySelector("[data-dashboard-scroll-container]") ?? window';
+  // Click at the visible position without implicitly scrolling the page.
+  const clickVisible = async target => {
+    await target.waitFor();
+    const box = await target.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await range.click();
+  await agent.click();
+  await page.getByRole('option', { name: 'Claude', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await until(() => client.evaluate('document.querySelector(".dashboard-page")?.getAttribute("aria-busy")==="false"'), 'overview refreshed');
+
+  for (const width of [1120, 375]) {
+    await window.setSize(width, 780);
+    await client.evaluate('(' + scroll + ').scrollTo(0, 480); true');
+    await until(() => client.evaluate('(' + scroll + ').scrollTop === 480 || window.scrollY === 480'), mode + ' scroll overview');
+    const box = await nav.boundingBox();
+    assert.ok(box.y >= 0 && box.y < 64 && box.width <= width, mode + ' navigation stays visible');
+    assert.equal(await current.innerText(), '用量总览');
+    if (width < 900) {
+      await more.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('dialog', { name: '主导航' }).waitFor();
+      await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-menu.png'));
+      await page.keyboard.press('Escape');
+      await until(() => more.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), 'navigation restores focus');
+    }
+    for (const name of ['会话', '模型价格']) {
+      if (width < 900) await clickVisible(more);
+      const menu = width < 900 ? page.getByRole('dialog', { name: '主导航' }) : nav;
+      await clickVisible(menu.getByRole('link', { name, exact: true }));
+      await current.filter({ hasText: name }).waitFor();
+      await page.getByRole('heading', { name, exact: true }).waitFor();
+      await until(async () => await current.count() === 1, mode + ' one active section ' + name);
+      assert.equal(await page.getByText('返回用量', { exact: true }).count(), 0);
+      if (name === '会话') {
+        assert.match(page.url(), /days=30/);
+        assert.match(page.url(), /scopeSources=.*claude/);
+      }
+      await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-' + name + '.png'));
+    }
+    if (width === 1120) {
+      if (mode === 'browser') await page.goBack();
+      else await page.keyboard.press(process.platform === 'darwin' ? 'Meta+[' : 'Alt+ArrowLeft');
+      await current.filter({ hasText: '会话' }).waitFor();
+      assert.match(page.url(), /scopeSources=.*claude/);
+    }
+    await clickVisible(nav.getByRole('link', { name: '用量总览' }));
+    await until(() => client.evaluate('document.querySelector(".dashboard-page")?.getAttribute("aria-busy")==="false" && ((' + scroll + ').scrollTop ?? window.scrollY) === 480'), mode + ' overview restored');
+    assert.equal(await range.getAttribute('aria-pressed'), 'true');
+    assert.equal(await agent.innerText(), 'Claude');
+    await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-overview.png'));
+  }
+  checks.push(mode + '-navigation-wide-narrow-direct-switch-overview-return');
 }
 
 async function exerciseDashboardFixes(window, client, mode) {
@@ -597,6 +664,7 @@ async function exerciseDashboardFixes(window, client, mode) {
   }
   await client.call('Emulation.clearDeviceMetricsOverride');
   assert.equal(client.errors.length, 0, JSON.stringify(client.errors));
+  await exerciseNavigation(window, client, mode);
   checks.push(mode + '-units-without-reload', mode + '-raw-subcent-and-chart-precision', mode + '-model-details-keyboard-focus', mode + '-project-help-and-long-name', mode + '-visible-denominator-restore', mode + '-complete-values-wide-narrow');
 }
 

@@ -11,7 +11,6 @@ import {
 } from '@heroui/react';
 import { FilterChromeActions } from '@/components/FilterChromeActions';
 import { ProviderIcon } from '@/components/ProviderIcon';
-import type { SessionScope } from '../lib/session-page';
 import { sourceLabel } from '../lib/tokens';
 import { DashboardTimeRangeControl } from './DashboardTimeRangeControl';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -29,7 +28,6 @@ export function DashboardFilter({
   customRange = null,
   onCustomRangeChange,
   disabled = false,
-  sessionScope,
 }: {
   value: DashboardRange;
   onChange: (value: DashboardRange) => void;
@@ -41,7 +39,6 @@ export function DashboardFilter({
   onCustomRangeChange: (range: DashboardDateRange) => void;
   /** When true, ignore range/tool changes (e.g. while local range sync runs). */
   disabled?: boolean;
-  sessionScope?: SessionScope;
 }) {
   const { t } = useTranslation();
   const availableTools = useMemo(
@@ -68,7 +65,7 @@ export function DashboardFilter({
       </div>
 
       <div className="ml-auto min-w-0 max-w-full max-sm:w-full">
-        <FilterChromeActions sessionScope={sessionScope} />
+        <FilterChromeActions />
       </div>
     </div>
   );

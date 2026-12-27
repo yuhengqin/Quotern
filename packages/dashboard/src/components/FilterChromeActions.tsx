@@ -3,7 +3,6 @@ import { RefreshCw, Settings, Share2 } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
-import { DashboardNavigation } from '../components/DashboardNavigation';
 import { useAppToastQueue } from './AppToastContext';
 import { CHROME_ICON_BUTTON_CLASS_NAME } from './chrome-action-styles';
 import { isCliBackend, triggerSync } from '@/lib/api';
@@ -13,14 +12,13 @@ import {
   shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '../lib/utils';
-import type { SessionScope } from '../lib/session-page';
 import { isDemoMode } from '../lib/demo-runtime';
 
 /**
  * Page actions and an always-available settings entry for browser preferences.
  * Sync is available only with the local runtime.
  */
-export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionScope }) {
+export function FilterChromeActions() {
   const { t } = useTranslation();
   const toastQueue = useAppToastQueue();
   const cliBackend = isCliBackend();
@@ -66,9 +64,8 @@ export function FilterChromeActions({ sessionScope }: { sessionScope?: SessionSc
   };
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <DashboardNavigation local={cliBackend} scope={sessionScope} />
-      <div className="ms-auto flex items-center gap-1 border-s border-separator ps-2">
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <div className="flex items-center gap-1">
         <ChromeAction
           icon={<Share2 className="size-4" aria-hidden />}
           label={t('shell.share')}

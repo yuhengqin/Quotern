@@ -1,8 +1,9 @@
 import { publishTokenUnit } from '../tauri-bridge';
 import { useTokenUnitMode } from '../../../../../packages/dashboard/src/hooks/useTokenUnitMode';
+import { DashboardNavigation } from '../../../../../packages/dashboard/src/components/DashboardNavigation';
 import { usePageTitle } from '../../../../../packages/dashboard/src/hooks/usePageTitle';
 import { useEffect, useState } from 'react';
-import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { Outlet, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 import { useQuotaNavigation } from '../hooks/useQuotaNavigation';
 import { ToastQueue } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
@@ -38,6 +39,7 @@ import { parseSessionPageSearch } from '../../../../../packages/dashboard/src/li
 export function AppShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { history } = useRouter();
   const quotaNavigation = useQuotaNavigation();
   const pathname = useLocation({ select: (location) => location.pathname });
   // const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
@@ -56,6 +58,22 @@ export function AppShell() {
     setSettingsOpen(false); setAboutOpen(false);
     void navigate({ to: '/dashboard', resetScroll: false });
   }, [quotaNavigation?.requestId, navigate]);
+
+  useEffect(() => {
+    const onBack = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.shiftKey) return;
+      const back = window.tud.platform === 'darwin'
+        ? event.metaKey && !event.altKey && event.key === '['
+        : event.altKey && !event.metaKey && event.key === 'ArrowLeft';
+      if (!back || !history.canGoBack()) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [aria-expanded="true"][aria-haspopup]')) return;
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      history.back();
+    };
+    window.addEventListener('keydown', onBack);
+    return () => window.removeEventListener('keydown', onBack);
+  }, [history]);
 
   // useEffect(() => {
   //   setSidebarCollapsed(readSidebarCollapsed());
@@ -162,12 +180,13 @@ export function AppShell() {
           />
         </aside> */}
 
-        <div className="relative mx-auto w-full max-w-300 px-4 py-5 pb-12 sm:py-6 md:px-8 min-[1040px]:pb-10 2xl:max-w-360">
-          <main className="route-content min-w-0 w-full">
-            <Outlet />
-          </main>
-        </div>
-
+        <DashboardNavigation>
+          <div className="relative mx-auto w-full max-w-300 px-4 py-5 pb-12 sm:py-6 md:px-8 min-[1040px]:pb-10 2xl:max-w-360">
+            <main className="route-content min-w-0 w-full">
+              <Outlet />
+            </main>
+          </div>
+        </DashboardNavigation>
         {/* <MobileActionBubble /> */}
 
         <BackendConfigModal

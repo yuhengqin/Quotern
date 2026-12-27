@@ -1,7 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Button, Label, Spinner, Switch } from '@heroui/react';
 import { ArrowUpRight, Award, Check, Flame, Plus, RefreshCw, Share2, Sparkles, Trophy, X } from 'lucide-react';
-import { BackToUsageLink } from '../components/BackToUsageLink';
 import { HelpPopover } from '../components/HelpPopover';
 import { ACHIEVEMENT_FAMILIES, ACHIEVEMENT_CATEGORY_LABELS, type AchievementCategory, type AchievementFamily } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
@@ -52,7 +51,6 @@ export function AchievementsPage() {
   return <div className="achievement-page min-w-0 pb-6">
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <BackToUsageLink />
         <div className="flex items-center gap-2">
           <Award className="text-accent" size={25} aria-hidden="true"/>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('achievement.page.title')}</h1>

@@ -20,7 +20,7 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
       return request<SessionActivitySnapshot>(fallbackQuery, { signal: AbortSignal.timeout(30_000) });
     }
   }, [query, fallbackQuery]);
-  const state = useCachedRangeQuery(query, query, load, enabled);
+  const state = useCachedRangeQuery(query, query, load, enabled, { loadOnEntry: 'tud' in window });
   const [previous, setPrevious] = useState<{ data: SessionActivitySnapshot | SessionListPage; search: SessionPageSearch }>();
   useEffect(() => {
     if (state.data) setPrevious({ data: state.data, search });

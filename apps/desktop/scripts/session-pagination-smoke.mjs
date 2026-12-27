@@ -623,6 +623,28 @@ async function exerciseNavigation(window, client, mode) {
   await go('用量总览');
   await until(() => at(360), mode + ' overview restored independently');
   assert.equal(await range.getAttribute('aria-pressed'), 'true');
+  if (mode === 'desktop') {
+    // The WebView can become hidden between navigation and the first effect.
+    const listCalls = () => calls.filter(call => call.path.endsWith('/tud-session-list')).length;
+    const before = listCalls();
+    await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, value: true }));
+    try {
+      await go('会话');
+      await page.locator('[data-session-count]').waitFor();
+      assert.equal(listCalls(), before + 1, 'hidden entry loads the requested page once');
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('tud:data-synced'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await wait(150);
+      assert.equal(listCalls(), before + 1, 'hidden refresh events do not trigger new queries');
+    } finally {
+      await page.evaluate(() => { delete document.hidden; });
+    }
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await until(() => listCalls() > before + 1, 'visible session list revalidates');
+    checks.push('desktop-hidden-session-entry-and-visible-refresh');
+  }
   checks.push(mode + '-navigation-wide-narrow-direct-switch-overview-return', mode + '-navigation-section-filters-scroll-and-settings');
 }
 

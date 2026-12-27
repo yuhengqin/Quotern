@@ -12,6 +12,6 @@ export function useCostExplanation(days: number, selectedDate: string | null, da
   const key = `${days}|${start ?? ''}|${end ?? ''}|${fromTime ?? ''}|${toTime ?? ''}|${sourceKey}`;
   const cacheKey = `${dashboardRangeCacheKey(days, start && end ? { start, end, fromTime, toTime } : null)}|${sourceKey}`;
   const load = useCallback(() => fetchUsageReport(days, start && end ? { start, end, fromTime, toTime } : undefined, sourceKey ? sourceKey.split(',') : []), [days, start, end, fromTime, toTime, sourceKey]);
-  const state = useCachedRangeQuery(cacheKey, key, load, enabled && isCliBackend(), snapshot);
+  const state = useCachedRangeQuery(cacheKey, key, load, enabled && isCliBackend(), { snapshot });
   return { report: state.data, error: state.error, loading: state.loading };
 }

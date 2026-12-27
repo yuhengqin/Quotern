@@ -138,7 +138,7 @@ export function useSourceFilteredTrendRows(opts: {
     sourceKey,
   ]);
 
-  const query = useCachedRangeQuery(scopeKey, key, load, active, snapshot);
+  const query = useCachedRangeQuery(scopeKey, key, load, active, { snapshot });
 
   const projected = useMemo(() => {
     if (!active || !query.data) return null;

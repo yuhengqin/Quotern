@@ -1,6 +1,7 @@
+import { useSectionFilter, useSectionVisit } from '../hooks/useSectionHistory';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Button, Label, Spinner, Switch } from '@heroui/react';
-import { ArrowUpRight, Award, Check, Flame, Plus, RefreshCw, Share2, Sparkles, Trophy, X } from 'lucide-react';
+import { ArrowUpRight, Check, Flame, Plus, RefreshCw, Share2, Sparkles, Trophy, X } from 'lucide-react';
 import { HelpPopover } from '../components/HelpPopover';
 import { ACHIEVEMENT_FAMILIES, ACHIEVEMENT_CATEGORY_LABELS, type AchievementCategory, type AchievementFamily } from 'quotern-core/achievements';
 import { normalizeLocale } from 'quotern-i18n';
@@ -19,11 +20,14 @@ export function AchievementsPage() {
   const { snapshot, status: refreshStatus, busy, refresh, updatePreferences, openDetails, openFamily, share, readOnly } = useAchievements();
   const shelfHeadingId = useId();
   const collectionHeading = useRef<HTMLHeadingElement>(null);
-  const [category, setCategory] = useState<AchievementCategory | 'all'>('all');
+  const [category, setCategory] = useSectionFilter<AchievementCategory | 'all'>('achievements.category', 'all');
   const [refreshPending, setRefreshPending] = useState(false);
   const refreshPendingRef = useRef(false);
-  const [family, setFamily] = useState<AchievementFamily | 'all'>('all');
-  const [status, setStatus] = useState('all'), [editing, setEditing] = useState(false), [year, setYear] = useState<number | null>(null);
+  const [family, setFamily] = useSectionFilter<AchievementFamily | 'all'>('achievements.family', 'all');
+  const [status, setStatus] = useSectionFilter('achievements.status', 'all');
+  const [year, setYear] = useSectionFilter<number | null>('achievements.year', null);
+  const [editing, setEditing] = useState(false);
+  useSectionVisit('/achievements', undefined, Boolean(snapshot));
   const groups = useMemo(() => snapshot ? groupAchievements(snapshot) : [], [snapshot]);
   const closest = useMemo(() => snapshot ? closestAchievements(snapshot) : [], [snapshot]);
   const shown = groups.filter(group => (category === 'all' || group.featured.category === category) && (family === 'all' || group.family === family)
@@ -49,11 +53,10 @@ export function AchievementsPage() {
     await updatePreferences({ showcaseIds: next }).catch(() => undefined);
   };
   return <div className="achievement-page min-w-0 pb-6">
-    <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-4">
       <div>
         <div className="flex items-center gap-2">
-          <Award className="text-accent" size={25} aria-hidden="true"/>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('achievement.page.title')}</h1>
+          <h1 className="text-base font-semibold">{t('achievement.page.title')}</h1>
           {snapshot && <HelpPopover title={t('achievement.page.title')}>
             <p>{t(snapshot.coverage.fromDate ? 'achievement.page.coverageFrom' : 'achievement.page.coverageAll', { date: snapshot.coverage.fromDate ? formatAchievementDate(snapshot.coverage.fromDate, locale) : '', timeZone: snapshot.coverage.timeZone })}</p>
             <p>{t('achievement.page.costNote')}</p>
@@ -61,7 +64,7 @@ export function AchievementsPage() {
           </HelpPopover>}
         </div>
       </div>
-      <div className="flex items-center gap-3 pt-1 sm:pt-9">
+      <div className="flex items-center gap-3">
         <Switch aria-label={t('achievement.page.celebrations')} isSelected={snapshot?.preferences.celebrationsEnabled ?? true} isDisabled={readOnly || !snapshot || busy} onChange={selected => void updatePreferences({ celebrationsEnabled: selected }).catch(() => undefined)} size="sm">
           <Switch.Content><Switch.Control><Switch.Thumb/></Switch.Control><Label className="text-xs">{t('achievement.page.celebrations')}</Label></Switch.Content>
         </Switch>

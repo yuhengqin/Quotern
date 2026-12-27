@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { RefreshCw, Settings, Share2 } from 'lucide-react';
+import { RefreshCw, Share2 } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
@@ -8,14 +8,13 @@ import { CHROME_ICON_BUTTON_CLASS_NAME } from './chrome-action-styles';
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {
   dispatchDataSynced,
-  dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '../lib/utils';
 import { isDemoMode } from '../lib/demo-runtime';
 
 /**
- * Page actions and an always-available settings entry for browser preferences.
+ * Overview actions. Settings live in the shared navigation bar.
  * Sync is available only with the local runtime.
  */
 export function FilterChromeActions() {
@@ -88,11 +87,6 @@ export function FilterChromeActions() {
             }}
           />
         ) : null}
-        <ChromeAction
-          icon={<Settings className="size-4" aria-hidden />}
-          label={t('shell.settings')}
-          onPress={() => dispatchOpenSettings()}
-        />
       </div>
     </div>
   );

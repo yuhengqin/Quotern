@@ -1,3 +1,4 @@
+import { onScrollIntent } from './scroll-intent.ts';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 type DashboardReturnState = {
@@ -68,7 +69,7 @@ export function useDashboardReturnState(
   }, []);
 
   useLayoutEffect(() => {
-    if (loading || !restoring.current) return;
+    if (!restoring.current) return;
     const target = pendingScroll.current;
     const container = scrollContainer();
     let frame = 0;
@@ -80,29 +81,23 @@ export function useDashboardReturnState(
     };
     const observer = new ResizeObserver(restore);
     const page = document.querySelector('.dashboard-page');
-    if (page) observer.observe(page);
-    const finish = () => {
+    const cleanup = () => {
       window.clearTimeout(timer);
       observer.disconnect();
       cancelAnimationFrame(frame);
-      container.removeEventListener('wheel', finish);
-      container.removeEventListener('touchstart', finish);
-      document.removeEventListener('keydown', finish);
+      stopListening();
+    };
+    const finish = () => {
+      cleanup();
       restoring.current = false;
       if (returnState) returnState.scrollTop = scrollTop(container);
     };
-    const timer = window.setTimeout(finish, 1500);
-    container.addEventListener('wheel', finish, { passive: true });
-    container.addEventListener('touchstart', finish, { passive: true });
-    document.addEventListener('keydown', finish);
-    restore();
-    return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
-      container.removeEventListener('wheel', finish);
-      container.removeEventListener('touchstart', finish);
-      document.removeEventListener('keydown', finish);
-      cancelAnimationFrame(frame);
-    };
+    const stopListening = onScrollIntent(finish);
+    const timer = loading ? undefined : window.setTimeout(finish, 1500);
+    if (!loading) {
+      if (page) observer.observe(page);
+      restore();
+    }
+    return cleanup;
   }, [loading]);
 }

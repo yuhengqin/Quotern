@@ -1,33 +1,27 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, MouseEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Tooltip } from '@/components/Tooltip';
 import { Award, ArrowUpRight } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { useAchievements } from './AchievementProvider';
-import { CHROME_LINK_CLASS_NAME } from '../components/chrome-action-styles';
 
-export function AchievementEntry({ active, onNavigate }: { active: boolean; onNavigate: () => void }) {
+export function AchievementEntry({ onClick }: { onClick: (event: MouseEvent) => void }) {
   const { t } = useTranslation();
   const { snapshot } = useAchievements();
   const unread = (snapshot?.unreadIds.length ?? 0) > 0;
-  return <Tooltip closeDelay={80} delay={100}>
-    <Tooltip.Trigger
-      aria-label={t(unread ? 'achievement.entry.unreadAria' : 'achievement.page.title')}
-      className={CHROME_LINK_CLASS_NAME}
-      render={props => <Link {...(props as ComponentPropsWithRef<'a'>)} role="link" to="/achievements"
-        activeOptions={{ exact: true, includeSearch: false }}
-        onClick={event => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          if (active) event.preventDefault();
-          else onNavigate();
-        }} />}
-    >
-      <Award className="hidden size-4 sm:block" aria-hidden="true" />{t('achievement.page.title')}
-      {unread && <span aria-hidden="true" className="absolute right-0 top-1 size-1.5 rounded-full bg-accent ring-2 ring-background" />}
-    </Tooltip.Trigger>
-    <Tooltip.Content placement="bottom"><p>{t(unread ? 'achievement.entry.unreadTooltip' : 'achievement.page.title')}</p></Tooltip.Content>
-  </Tooltip>;
+  const label = t('achievement.page.title');
+  const link = (props?: ComponentPropsWithRef<'a'>) => <Link {...props} role="link" to="/achievements"
+    activeOptions={{ exact: true, includeSearch: false }} className="section-link" onClick={onClick}
+    aria-label={unread ? t('achievement.entry.unreadAria') : undefined}>
+    {label}
+    {unread && <span aria-hidden="true" className="absolute right-0.5 top-2 size-1.5 rounded-full bg-accent" />}
+  </Link>;
+  return unread ? <Tooltip>
+    <Tooltip.Trigger render={props => link(props as ComponentPropsWithRef<'a'>)}>{label}</Tooltip.Trigger>
+    <Tooltip.Content>{t('achievement.entry.unreadTooltip')}</Tooltip.Content>
+  </Tooltip> : link();
 }
+
 export function AchievementActivityLink() {
   const { t } = useTranslation();
   const { snapshot } = useAchievements();

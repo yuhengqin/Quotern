@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { RefreshCw, Settings, Share2 } from 'lucide-react';
+import { RefreshCw, Share2 } from 'lucide-react';
 import { Button } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { useTranslation } from 'quotern-i18n/react';
@@ -9,14 +9,13 @@ import { CHROME_ICON_BUTTON_CLASS_NAME } from '../../../../../packages/dashboard
 import { isCliBackend, triggerSync } from '@/lib/api';
 import {
   dispatchDataSynced,
-  dispatchOpenSettings,
   shareCurrentPage,
 } from '@/lib/shell-events';
 import { cn } from '../../../../../packages/dashboard/src/lib/utils';
 
 const primaryChromeBtn =
   'inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-[#1e80ff] px-2.5 text-[12px] font-medium text-white outline-none transition-colors hover:bg-[#1171ee] focus-visible:ring-2 focus-visible:ring-[#1e80ff]/40 disabled:pointer-events-none disabled:opacity-40 dark:bg-[#4b9cff] dark:hover:bg-[#3a8ff0]';
-/** Filter-bar chrome: page actions / refresh / settings. */
+/** Filter-bar chrome: share / refresh / updates. */
 export function FilterChromeActions() {
   const { t } = useTranslation();
   const cliBackend = isCliBackend();
@@ -83,11 +82,6 @@ export function FilterChromeActions() {
           onPress={() => {
             void refreshData();
           }}
-        />
-        <ChromeAction
-          icon={<Settings className="size-4" aria-hidden />}
-          label={t('shell.settings')}
-          onPress={() => dispatchOpenSettings()}
         />
       </div>
     </div>

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button, Checkbox, Skeleton, Table } from '@heroui/react';
-import { Activity } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import type { PerformanceGroup, PerformanceReport } from 'quotern-core';
 import { request } from '@/lib/api';
@@ -15,7 +14,7 @@ import { PerformanceTrend } from '../components/PerformanceTrend';
 import { Tooltip } from '../components/Tooltip';
 import { loadPerformanceReport, parsePerformanceSearch, performanceQuery, sortPerformanceGroups, type PerformanceSearch, type PerformanceSort } from '../lib/performance-page';
 import { parseSessionPageSearch } from '../lib/session-page';
-import { rememberSessionReturnScroll, useSessionReturnScroll } from '../lib/session-return-scroll';
+import { useSectionVisit } from '../hooks/useSectionHistory';
 import '../i18n/insights-messages';
 
 export function PerformancePage() {
@@ -39,7 +38,7 @@ export function PerformancePage() {
   const applied = data ? search : retained?.search ?? search;
   const stale = !data && Boolean(displayData);
   const groupsMatch = Boolean(data) || applied.groupBy === search.groupBy;
-  useSessionReturnScroll(search, Boolean(data && samples) && !loading);
+  useSectionVisit('/performance', search, Boolean(data && samples) && !loading);
   const latest = useRef<HTMLElement>(null);
   const [showSamples, setShowSamples] = useState<string>();
   useEffect(() => {
@@ -70,13 +69,14 @@ export function PerformancePage() {
   const agentOptions = [...new Set([...(displayData?.facets.sources ?? []), ...search.source.split(','), search.source].filter(Boolean))];
   const previousScope = [periodLabel(applied), applied.source && agentLabel(applied.source), applied.model, applied.project, ...applied.compare].filter(Boolean).join(' · ');
   return <div className="min-w-0 space-y-5 pb-6">
-    <header><div className="flex items-center gap-2"><Activity className="size-6 text-accent" aria-hidden /><h1 className="text-2xl font-semibold tracking-tight">{t('insights.performance')}</h1><HelpPopover title={t('insights.basis')} showTitle><p>{t('insights.performanceHelp')}</p></HelpPopover></div></header>
     <div className="flex flex-wrap items-end gap-3">
+      <h1 className="sr-only">{t('insights.performance')}</h1>
       <InsightSelect label={t('insights.period')} value={search.period ? 'period' : String(search.days)} options={[...(search.period ? [{ id: 'period', label: periodLabel(search) }] : []), ...[1, 7, 30, 90].map(days => ({ id: String(days), label: periodLabel({ ...search, days, period: undefined }) }))]} onChange={days => { if (days !== 'period') update({ days: Number(days), period: undefined }); }} />
       <InsightSelect label={t('insights.agent')} value={search.source} options={facets(agentOptions, agentLabel)} onChange={source => update({ source })} />
       <InsightSelect label={t('insights.model')} value={search.model} options={facets(displayData?.facets.models ?? (search.model ? [search.model] : []))} onChange={model => update({ model })} />
       <InsightSelect label={t('insights.project')} value={search.project} options={facets(displayData?.facets.projects ?? (search.project ? [search.project] : []))} onChange={project => update({ project })} />
       {(search.source || search.model || search.project) && <Button variant="tertiary" size="sm" className="pressable-control" onPress={() => update({ source: '', model: '', project: '' })}>{t('insights.clear')}</Button>}
+      <div className="flex h-9 items-center"><HelpPopover title={t('insights.basis')} showTitle><p>{t('insights.performanceHelp')}</p></HelpPopover></div>
     </div>
     {error && <div className="panel-arrival flex items-center gap-3" role="status"><p className="text-sm text-danger">{t('insights.error')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('insights.retry')}</Button></div>}
     {stale && <p role="status" className="text-sm text-warning">{t('usage.activity.staleReading')} {previousScope}</p>}
@@ -118,7 +118,7 @@ export function PerformancePage() {
         {search.sample && <Button size="sm" variant="secondary" className="max-w-full" onPress={() => update({ sample: undefined })} aria-label={t('usage.activity.removeFilter', { label: search.sample })}><span className="truncate">{search.groupBy === 'source' ? sourceLabel(search.sample) : name(search.sample)}</span> ×</Button>}
       </div>
       {drilled && sampleState.error && <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-danger">{t('insights.error')}<Button size="sm" variant="secondary" onPress={sampleState.retry}>{t('insights.retry')}</Button></div>}
-      {samples ? <Table><Table.ScrollContainer data-performance-samples className="max-h-96"><Table.Content aria-label={t('insights.latest')}><Table.Header><Table.Column isRowHeader>{t('insights.session')}</Table.Column><Table.Column>{t('insights.model')}</Table.Column><Table.Column>{t('insights.time')}</Table.Column><Table.Column>{t('insights.ttft')}</Table.Column><Table.Column>{t('insights.speed')}</Table.Column></Table.Header><Table.Body renderEmptyState={() => t('insights.noMetric')}>{samples.samples.map(row => <Table.Row key={JSON.stringify([row.source, row.sessionId, row.id])}><Table.Cell><Link className="block max-w-64 truncate text-accent underline-offset-4 hover:underline" to="/sessions" search={parseSessionPageSearch({ sessionSource: row.source, sessionId: row.sessionId, performanceReturn: search })} onClick={() => rememberSessionReturnScroll(search)}>{row.sessionTitle || t('usage.activity.untitledSession')}</Link><span className="text-xs text-muted">{sourceLabel(row.source)} · {name(row.project)}</span></Table.Cell><Table.Cell className="max-w-48 break-words">{name(row.model)}</Table.Cell><Table.Cell className="whitespace-nowrap text-xs">{new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(row.timestamp))}</Table.Cell><Table.Cell className="whitespace-nowrap tabular-nums">{latency(row.ttftMs)}</Table.Cell><Table.Cell className="whitespace-nowrap tabular-nums">{speed(row.tokensPerSecond)}</Table.Cell></Table.Row>)}</Table.Body></Table.Content></Table.ScrollContainer></Table> : !error && !sampleState.error && <p role="status">{t('insights.loading')}</p>}
+      {samples ? <Table><Table.ScrollContainer data-performance-samples className="max-h-96"><Table.Content aria-label={t('insights.latest')}><Table.Header><Table.Column isRowHeader>{t('insights.session')}</Table.Column><Table.Column>{t('insights.model')}</Table.Column><Table.Column>{t('insights.time')}</Table.Column><Table.Column>{t('insights.ttft')}</Table.Column><Table.Column>{t('insights.speed')}</Table.Column></Table.Header><Table.Body renderEmptyState={() => t('insights.noMetric')}>{samples.samples.map(row => <Table.Row key={JSON.stringify([row.source, row.sessionId, row.id])}><Table.Cell><Link className="block max-w-64 truncate text-accent underline-offset-4 hover:underline" to="/sessions" search={parseSessionPageSearch({ sessionSource: row.source, sessionId: row.sessionId, performanceReturn: search })}>{row.sessionTitle || t('usage.activity.untitledSession')}</Link><span className="text-xs text-muted">{sourceLabel(row.source)} · {name(row.project)}</span></Table.Cell><Table.Cell className="max-w-48 break-words">{name(row.model)}</Table.Cell><Table.Cell className="whitespace-nowrap text-xs">{new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(row.timestamp))}</Table.Cell><Table.Cell className="whitespace-nowrap tabular-nums">{latency(row.ttftMs)}</Table.Cell><Table.Cell className="whitespace-nowrap tabular-nums">{speed(row.tokensPerSecond)}</Table.Cell></Table.Row>)}</Table.Body></Table.Content></Table.ScrollContainer></Table> : !error && !sampleState.error && <p role="status">{t('insights.loading')}</p>}
       </section>
     </div>}
   </div>;

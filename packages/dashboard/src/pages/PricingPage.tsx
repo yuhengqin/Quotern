@@ -1,3 +1,4 @@
+import { useSectionFilter, useSectionVisit } from '../hooks/useSectionHistory';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Xmark } from '@gravity-ui/icons';
@@ -51,17 +52,18 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   const locale = i18n.language;
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const { q: initialQuery, models: sessionModels } = useMemo(() => parsePricingSearch(search), [search]);
+  const pricingSearch = useMemo(() => parsePricingSearch(search), [search]);
+  const { q: initialQuery, models: sessionModels } = pricingSearch;
   const [query, setInput] = useState(initialQuery);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
-  const [providerFilters, setProviderFilters] = useState<string[]>([]);
-  const [advancedFilters, setAdvancedFilters] = useState<PricingAdvancedFilters>(EMPTY_PRICING_FILTERS);
-  const [sort, setSort] = useState<PricingSortDescriptor>(DEFAULT_PRICING_SORT);
-  const [usedOnly, setUsedOnly] = useState(false);
-  const [scenario, setScenario] = useState(DEFAULT_PRICING_SCENARIO);
-  const [estimateEnabled, setEstimateEnabled] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [selectedChannels, setSelectedChannels] = useState<Record<string, string>>({});
+  const [providerFilters, setProviderFilters] = useSectionFilter<string[]>('pricing.providerFilters', []);
+  const [advancedFilters, setAdvancedFilters] = useSectionFilter<PricingAdvancedFilters>('pricing.advancedFilters', EMPTY_PRICING_FILTERS);
+  const [sort, setSort] = useSectionFilter<PricingSortDescriptor>('pricing.sort', DEFAULT_PRICING_SORT);
+  const [usedOnly, setUsedOnly] = useSectionFilter('pricing.usedOnly', false);
+  const [scenario, setScenario] = useSectionFilter('pricing.scenario', DEFAULT_PRICING_SCENARIO);
+  const [estimateEnabled, setEstimateEnabled] = useSectionFilter('pricing.estimateEnabled', false);
+  const [selected, setSelected] = useSectionFilter<string[]>('pricing.selected', []);
+  const [selectedChannels, setSelectedChannels] = useSectionFilter<Record<string, string>>('pricing.selectedChannels', {});
   const [comparisonOpen, setComparisonOpen] = useState(false);
   const comparisonStatusId = useId();
   const [toastQueue] = useState(() => new ToastQueue({ maxVisibleToasts: 1 }));
@@ -168,6 +170,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
     }
     setSelected(current => togglePricingComparison(current, id));
   };
+  useSectionVisit('/pricing', pricingSearch, !loading && usageStatus !== 'loading');
   const channelCount = groups.reduce((sum, group) => sum + group.entries.length, 0);
   const hasFilterChips = Boolean(sessionModels?.length || query.trim() || providerFilters.length > 0 || advancedFilters.minContext || advancedFilters.releasedAfter || advancedFilters.releasedBefore || usedOnly);
   const providerName = (key: string) => {
@@ -191,9 +194,7 @@ export function PricingPage({ loadUsage = fetchModelBreakdown, loadCatalog = fet
   return (
     <section className="flex h-[calc(100dvh-8rem-var(--desktop-titlebar-height,0px))] min-h-0 min-w-0 flex-col gap-3">
       <Toast.Provider placement="top" queue={toastQueue} width={240} className="top-12 !w-60 !min-w-0 max-w-[calc(100vw-2rem)]" />
-      <header className="shrink-0">
-        <h1 className="text-xl font-semibold">{t('pricing.title')}</h1>
-      </header>
+      <h1 className="sr-only">{t('pricing.title')}</h1>
       <div aria-label={t('pricing.filters.aria')} className="flex shrink-0 flex-wrap items-center gap-2">
         <SearchField aria-label={t('pricing.filters.search')} value={query} onChange={setQuery} variant="secondary" className="min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-72">
           <Label className="sr-only">{t('pricing.filters.search')}</Label>

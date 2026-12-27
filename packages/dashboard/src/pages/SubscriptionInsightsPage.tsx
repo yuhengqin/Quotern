@@ -1,8 +1,7 @@
-import { rememberSessionReturnScroll, useSessionReturnScroll } from '../lib/session-return-scroll';
+import { useSectionVisit } from '../hooks/useSectionHistory';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button, Input, Skeleton } from '@heroui/react';
-import { Gauge } from 'lucide-react';
 import type { SubscriptionUsage } from 'quotern-core';
 import { planSubscriptions, type AllowancePlan, type SubscriptionPlan } from 'quotern-core/quota/shared/quota-insights';
 import { normalizeLocale } from 'quotern-i18n';
@@ -104,16 +103,16 @@ export function SubscriptionInsightsPage() {
   }, []);
   const current = local && (!notes.data || local.revision > notes.data.revision) ? local : notes.data;
   const { plans, alternatives, excluded, priced, monthlyTotal, reviewFees } = planSubscriptions(state?.providers ?? [], current?.monthlyUsd ?? {}, now);
-  useSessionReturnScroll('subscriptions', Boolean(usage.data && current && state));
+  useSectionVisit('/subscriptions', undefined, Boolean(current && state && !usage.loading));
   const money = (value: number | null) => formatUsd(value, i18n.resolvedLanguage);
   const ranges = usage.data?.range;
   const candidates = plans.filter(p => p.canPrioritize);
   const review = plans.filter(p => p.review);
   return <div className="min-w-0 space-y-5 pb-6">
-    <header><div className="flex items-center gap-2"><Gauge className="size-6 text-accent" aria-hidden />
-      <h1 className="text-2xl font-semibold tracking-tight">{t('analysis.quota')}</h1>
+    <header className="flex items-center gap-1.5">
+      <h1 className="text-base font-semibold">{t('analysis.quota')}</h1>
       <HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.quotaHelp')}</p></HelpPopover>
-    </div></header>
+    </header>
     {error && <p role="alert" className="text-sm text-danger">{t(error)}</p>}
     {(notes.error || usage.error) && <div className="flex items-center gap-2 text-sm text-danger" role="alert">
       {t(notes.error ? 'analysis.feeError' : 'analysis.usageError')}
@@ -145,7 +144,6 @@ export function SubscriptionInsightsPage() {
             </header>
             {row && <div className="space-y-1 rounded-xl bg-surface-secondary px-3 py-2 text-sm">
               <Link className="rounded text-xs text-accent hover:underline focus-visible:outline-2" to="/sessions"
-                onClick={() => rememberSessionReturnScroll('subscriptions')}
                 search={parseSessionPageSearch({ days: 30, start: ranges?.fromDate, end: ranges?.toDate,
                   group: JSON.stringify([row.service, 'subscription', row.accountRef]), subscriptionReturn: true })}>
                 {t('analysis.observed')} {ranges?.fromDate} – {ranges?.toDate}

@@ -1,7 +1,8 @@
+import { scrollSection, useSectionVisit } from '../hooks/useSectionHistory';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button } from '@heroui/react';
-import { ArrowLeft, History as RotateCcwClock } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { DashboardTimeRangeControl } from '../components/DashboardTimeRangeControl';
 import { HelpPopover } from '../components/HelpPopover';
@@ -71,16 +72,17 @@ export function SessionsPage() {
     void navigate({ to: '/sessions', search: previous => selectSessionPageRange(parseSessionPageSearch(previous), next), resetScroll: false });
   };
 
+  useSectionVisit('/sessions', search, Boolean(list.currentData) && !list.loading);
+  // Desktop notifications may focus a session without resetting the router scroll.
   useLayoutEffect(() => {
-    const container = document.querySelector<HTMLElement>('[data-dashboard-scroll-container]');
-    (container ?? window).scrollTo({ top: 0, behavior: 'instant' });
-  }, []);
+    if (search.sessionFocus) scrollSection({ top: 0 });
+  }, [search.sessionFocus]);
 
   return <div className="session-page min-w-0 pb-6">
-    <header className="mb-5 min-w-0">
+    <header className="min-w-0">
       <SessionBackLink search={search} />
-      <div className="flex items-center gap-2"><RotateCcwClock className="size-6 text-accent" aria-hidden /><h1 className="text-2xl font-semibold tracking-tight">{t('usage.activity.pageTitle')}</h1></div>
-      {!target && (search.scopeSources.length > 1 || (search.scopeSources.length === 1 && (search.sources.length > 0 || !data))) && <Button size="sm" variant="tertiary" className="mt-2 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
+      <h1 className="sr-only">{t('usage.activity.pageTitle')}</h1>
+      {!target && (search.scopeSources.length > 1 || (search.scopeSources.length === 1 && (search.sources.length > 0 || !data))) && <Button size="sm" variant="tertiary" className="mb-3 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
         <span className="truncate">{t('usage.activity.overviewScope', { sources: new Intl.ListFormat(i18n.resolvedLanguage).format(search.scopeSources.map(sourceLabel)) })}</span> ×
       </Button>}
     </header>

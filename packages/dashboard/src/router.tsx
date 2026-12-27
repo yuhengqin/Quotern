@@ -16,6 +16,7 @@ export const router = createRouter({
   ...(basepath ? { basepath } : {}),
   defaultPreload: 'intent',
   scrollRestoration: true,
+  scrollToTopSelectors: ['[data-dashboard-scroll-container]'],
 });
 
 declare module '@tanstack/react-router' {

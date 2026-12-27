@@ -89,9 +89,13 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 正常短指标与元信息 | 活动宽屏最多三列/窄屏两列；会话信息宽屏双列/窄屏单列 | 长标签可换行，长数值在紧凑视口跨列显示，避免拆散数字分组；不能以截断隐藏真实值 |
 | 单档 / 多档模型价格 | 每个模型行默认收起，展开后按未缓存输入、缓存读、缓存写、输出四项汇总；点击单价在相邻非模态 Popover 查看各档条件、用量、单价及费用。同价不同条件保留独立档位，TTL 缓存写在分档中区分；零用量项目保留一行 | 长上下文及 Fast/Flex 必须来自实际生效规则，不按金额反推；缺条件显示未记录。当前参考价仍进入价格页；费用来源、假设与未分配金额保留。仅有记录总额或旧 runtime 时不虚构分项费用 |
 
-两端 AppShell 常驻 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx)，用量总览、会话、开发任务、额度规划、性能分析、模型价格和成就之间可直接切换，当前栏目以 aria-current 标记。宽度低于 900px 时保留总览和当前栏目，其余入口收进「更多」。导航使用实际路由链接，弹层支持键盘打开、Escape 关闭和焦点恢复。开发任务与额度规划仅本机可用，演示模式隐藏这两项。总览操作由各自的 FilterChromeActions 承接。浏览器后退沿访问历史返回，Desktop 使用 macOS 的 Command+[ 或 Windows / Linux 的 Alt+左方向键。编辑控件和打开的弹层优先处理键盘输入。
+两端 AppShell 常驻 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx)。左侧为用量总览、会话、开发任务、额度规划和性能分析，右侧为模型价格、成就和全局设置。开发任务与额度规划仅本机可用，演示模式隐藏这两项。栏目使用真实路由链接、14px 文字和底部短线标记当前位置，保留 `aria-current`。日期选择继续使用胶囊样式。分享、刷新及桌面更新留在总览操作区。
 
-会话、开发任务和性能分析继承最近一次总览的时间与 Agent 范围。点「用量总览」恢复筛选、日期和滚动位置。普通栏目页省去单独的返回链接。从开发任务、额度规划或性能分析进入会话时，保留对应的返回入口，恢复页面位置及原有筛选、任务展开项或样本列表滚动。额度规划使用当前额度和近 30 天账号用量。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
+按导航容器和本地化文字的实际宽度逐项收纳，优先保留当前栏目和总览，设置始终可见。「更多」支持键盘打开、Escape 关闭和焦点恢复。切页后使用导航标明当前页，筛选区不重复放置大标题和图标，保留可访问的一级标题、口径说明和操作。浏览器后退沿访问历史返回，Desktop 使用 macOS 的 Command+[ 或 Windows / Linux 的 Alt+左方向键。编辑控件和打开的弹层优先处理键盘输入。
+
+[栏目访问状态](../packages/dashboard/src/hooks/useSectionHistory.ts) 仅在当前窗口内保存。首次从顶栏进入会话、开发任务和性能分析时继承最近的总览时间与 Agent 范围。首次进入栏目从顶部开始，切回来恢复各自的筛选和位置，重选当前栏目回到顶部并保留筛选。总览仍通过 [dashboard-return-state](../packages/dashboard/src/lib/dashboard-return-state.ts) 恢复日期、筛选、会话视图和滚动。会话详情或关联会话不会覆盖普通会话列表。从开发任务、额度规划或性能分析进入会话时保留专用返回入口，恢复原筛选、任务展开项或样本列表位置。验证从根地址启动、连续切换、页面尚在加载时切走、重选回顶、历史后退和不同语言下的收纳。两端构建后运行 `corepack pnpm test:dashboard-ui` 和 `corepack pnpm test:keeper-insights-ui`。
+
+额度规划使用当前额度和近 30 天账号用量。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
 
 ## 组件清单
 
@@ -104,7 +108,7 @@ Desktop 系统通知由 `apps/desktop/src/main/notifications/` 统一管理。�
 | 能力 | Dashboard 入口与使用点 | 适用边界 | Desktop 方式 |
 | --- | --- | --- | --- |
 | 页面布局 | [AppShell](../packages/dashboard/src/components/AppShell.tsx)，由 `routes/__root.tsx` 注册 | 根路由的宽度、滚动容器、Provider 与全局弹层；页面通过 Outlet 接入 | 独立 `AppShell`，保留窗口/托盘差异 |
-| 总览操作与导航样式 | [FilterChromeActions](../packages/dashboard/src/components/FilterChromeActions.tsx) 与 [AchievementEntry](../packages/dashboard/src/achievements/AchievementEntry.tsx) 共用 [chrome-action-styles](../packages/dashboard/src/components/chrome-action-styles.ts) | 图标按钮为 32×32、16px 图标、圆形 tertiary 背景和居中布局；导航为带文字的圆角链接，当前项使用强调色；保留链接语义、Tooltip、焦点、禁用状态及成就未读点。Desktop 更新文字按钮保留独立状态与样式 | 独立 FilterChromeActions 引用同一样式；AchievementEntry re-export，index.css 登记共享样式 `@source` |
+| 总览操作与导航样式 | [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx) 与 [AchievementEntry](../packages/dashboard/src/achievements/AchievementEntry.tsx) 共用 [dashboard-navigation.css](../packages/dashboard/src/components/dashboard-navigation.css)。[FilterChromeActions](../packages/dashboard/src/components/FilterChromeActions.tsx) 使用 [chrome-action-styles](../packages/dashboard/src/components/chrome-action-styles.ts) | 顶栏统一管理栏目收纳、焦点、未读成就提示与设置。总览图标按钮保持 32×32、16px 图标、圆形 tertiary 背景和禁用状态 | Desktop AppShell 直接引用共享导航，避开原生标题栏。两端各自的 FilterChromeActions 共用图标样式，桌面端保留更新入口 |
 | 筛选菜单浮层 | [FilterMenu](../packages/dashboard/src/components/FilterMenu.tsx)，价格、会话、总览 Agent、趋势、分享范围等使用 | 单选、多选、可搜索列表和自定义选项列表的公共尺寸/滚动外壳；详见下一节 | [本地 re-export](../apps/desktop/src/renderer/components/FilterMenu.tsx)，共用同一实现 |
 | 右侧详情抽屉 | [SideDrawer](../packages/dashboard/src/components/SideDrawer.tsx)，关注的服务使用 | 适合需独立滚动的明细或带选择控件的次级任务。传入受控的 `isOpen`、`onOpenChange`、本地化标题、正文及可选页脚。面板贴视口右侧，最宽 28rem，窄屏占满。标题和页脚固定，正文滚动。HeroUI 管理焦点和遮罩，Esc 从最上层逐级关闭，返回实际入口。少量只读日期使用锚定触发器的 Popover | Desktop 直接共用并登记 `@source`，主窗口为原生标题栏留出空间 |
 | 持续状态提示 | [StatusBanner](../packages/dashboard/src/components/StatusBanner.tsx)，DashboardPage、PricingPage、SettingsPanel 使用 | `info/warn/error/success` 状态与说明、可选就地动作；操作完成的短暂反馈使用 Toast | 直接引用共享组件并登记 CSS `@source` |

@@ -1,8 +1,8 @@
-import { rememberSessionReturnScroll, useSessionReturnScroll } from '../lib/session-return-scroll';
+import { useSectionVisit } from '../hooks/useSectionHistory';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button, Checkbox, Input, Skeleton } from '@heroui/react';
-import { ChevronDown, ListChecks } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { DevelopmentTask, TaskMember, TaskReport, TaskReview } from 'quotern-core';
 import { formatDashboardDateRange } from 'quotern-core/dashboard-range';
 import { useTranslation } from 'quotern-i18n/react';
@@ -137,7 +137,7 @@ function TaskTimeline({ task, search, range }: { task: DevelopmentTask; search: 
         const detail = target.sessionId ? target : parseSessionPageSearch({ ...target, sources: [m.source], q: m.sessionId });
         return <li key={m.ref} className="space-y-2 py-3 text-xs">
           <div className="flex flex-wrap justify-between gap-2">
-            <Link to="/sessions" search={{ ...detail, taskReturn: search }} onClick={() => rememberSessionReturnScroll(search)} className="min-w-0 rounded text-sm font-medium text-accent [overflow-wrap:anywhere] hover:underline focus-visible:outline-2">{sourceLabel(m.source)} · {m.title || m.sessionId}</Link>
+            <Link to="/sessions" search={{ ...detail, taskReturn: search }} className="min-w-0 rounded text-sm font-medium text-accent [overflow-wrap:anywhere] hover:underline focus-visible:outline-2">{sourceLabel(m.source)} · {m.title || m.sessionId}</Link>
             <span className="tabular-nums">{tokens(m.tokens)} Token · {cost(m)}
               {m.execution && ' · ' + (m.execution.estimated ? '≈' : '') + formatSessionDuration(m.execution.seconds)}</span>
           </div>
@@ -178,7 +178,7 @@ export function TasksPage() {
   const query = taskQuery(search);
   const load = useCallback(() => request<TaskReport>(query, { signal: AbortSignal.timeout(30_000) }), [query]);
   const { data, error, loading, retry } = useCachedRangeQuery(query, query, load, true);
-  useSessionReturnScroll(search, Boolean(data) && !loading);
+  useSectionVisit('/tasks', search, Boolean(data) && !loading);
   const [selection, setSelection] = useState<Edit>();
   const [edit, setEdit] = useState<Edit>();
   const [saved, setSaved] = useState(false);
@@ -195,11 +195,8 @@ export function TasksPage() {
   const projects = distinct([...(data?.projects ?? []), ...(search.project ? [search.project] : [])]);
   const period = search.period;
   return <div className="min-w-0 space-y-5 pb-6">
-    <header><div className="flex items-center gap-2"><ListChecks className="size-6 text-accent" aria-hidden />
-      <h1 className="text-2xl font-semibold tracking-tight">{t('analysis.tasks')}</h1>
-      <HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.taskHelp')}</p></HelpPopover>
-    </div></header>
     <div className="flex flex-wrap items-end gap-3">
+      <h1 className="sr-only">{t('analysis.tasks')}</h1>
       <InsightSelect label={t('insights.period')} value={period ? 'period' : String(search.days)}
         options={[...(period ? [{ id: 'period', label: period.fromTime ? t('usage.range.last24Hours') : formatDashboardDateRange(period) }] : []),
           ...[1,7,30,90].map(days => ({ id: String(days), label: t('usage.range.lastDays', { count: days }) }))]}
@@ -210,6 +207,7 @@ export function TasksPage() {
         <label className="grid min-w-36 flex-1 gap-1 text-xs text-muted">{t('analysis.searchHint')}<Input className="h-9 w-full" type="search" name="q" maxLength={256} defaultValue={search.q} /></label>
         <Button size="sm" type="submit" className="pressable-control h-9" variant="secondary">{t('analysis.search')}</Button>
       </form>
+      <div className="flex h-9 items-center"><HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.taskHelp')}</p></HelpPopover></div>
     </div>
     {(search.source || search.project || search.q) && <div className="flex flex-wrap items-center gap-2 text-sm">{search.source && search.source.split(',').map(sourceLabel).join(', ')}
       <Button variant="tertiary" size="sm" className="pressable-control" onPress={() => update({ source: '', project: '', q: '' })}>{t('insights.clear')}</Button>

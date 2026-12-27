@@ -64,7 +64,7 @@ export function DashboardFilter({
         ) : null}
       </div>
 
-      <div className="ml-auto min-w-0 max-w-full max-sm:w-full">
+      <div className="ml-auto min-w-0 max-w-full">
         <FilterChromeActions />
       </div>
     </div>

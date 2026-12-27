@@ -463,10 +463,11 @@ async function exerciseCompactFilters(window, client, mode) {
     await until(() => client.evaluate('Boolean(document.querySelector("[role=group][aria-label=时间粒度] .select__trigger"))'), mode + ' dashboard trend filters');
     await assertSelectTextFits(client, allPickers, mode + ' dashboard filters ' + width);
     assert.equal(await client.evaluate('document.querySelectorAll("a[href*=billing], [aria-label=费用与余额]").length'), 0, mode + ' removes the platform billing entry');
-    if (width < 900) await window.page.getByRole('button', { name: '更多', exact: true }).click();
+    const more = window.page.getByRole('button', { name: '更多', exact: true });
+    if (await more.isVisible()) await more.click();
     assert.equal(await client.evaluate('Boolean(document.querySelector("a[href*=pricing]"))'), true, mode + ' keeps model pricing navigation');
     assert.equal(await client.evaluate('Boolean(document.querySelector("a[href*=sessions]"))'), true, mode + ' keeps session navigation');
-    if (width < 900) await client.key('Escape');
+    if (await more.isVisible()) await client.key('Escape');
     assert.equal(await client.evaluate('Boolean(document.querySelector("button[aria-label=设置]"))'), true, mode + ' keeps settings');
     assert.equal(calls.some(call => call.path.startsWith('/functions/tud-billing')), false, mode + ' does not request removed billing endpoints');
     await captureSettled(window, path.join(output, `${mode}-dashboard-${width}.png`));
@@ -526,14 +527,42 @@ async function exerciseNavigation(window, client, mode) {
   await page.keyboard.press('Escape');
   await until(() => client.evaluate('document.querySelector(".dashboard-page")?.getAttribute("aria-busy")==="false"'), 'overview refreshed');
 
+  const settings = nav.getByRole('button', { name: '设置', exact: true });
+  const at = top => client.evaluate('((' + scroll + ').scrollTop ?? window.scrollY) === ' + top);
+  const go = async name => {
+    const direct = nav.getByRole('link', { name, exact: true });
+    if (await direct.isVisible()) await clickVisible(direct);
+    else {
+      await clickVisible(more);
+      await clickVisible(page.getByRole('dialog', { name: '主导航' }).getByRole('link', { name, exact: true }));
+    }
+    await current.filter({ hasText: name }).waitFor();
+    await until(async () => await current.count() === 1, mode + ' one active section ' + name);
+  };
+  for (const [width, count] of [[899, 7], [520, 5], [375, 3], [320, 2]]) {
+    await window.setSize(width, 780);
+    await until(async () => await nav.getByRole('link').count() === count, mode + ' progressive navigation at ' + width);
+    assert.equal(await settings.isVisible(), true);
+    assert.equal(await more.isVisible(), count < 7);
+    const geometry = await nav.evaluate(el => {
+      const end = el.querySelector('button[aria-label="设置"]').getBoundingClientRect().left;
+      return { overflow: el.scrollWidth > el.clientWidth, clipped: [...el.querySelectorAll('a')].filter(a => {
+        const text = document.createRange();
+        text.selectNodeContents(a);
+        return text.getBoundingClientRect().height > a.clientHeight || a.getBoundingClientRect().right > end;
+      }).map(a => a.innerText) };
+    });
+    assert.deepEqual(geometry, { overflow: false, clipped: [] }, mode + ' labels fit at ' + width);
+  }
   for (const width of [1120, 375]) {
     await window.setSize(width, 780);
+    await until(async () => await more.isVisible() === (width === 375), 'navigation layout settles');
     await client.evaluate('(' + scroll + ').scrollTo(0, 480); true');
     await until(() => client.evaluate('(' + scroll + ').scrollTop === 480 || window.scrollY === 480'), mode + ' scroll overview');
     const box = await nav.boundingBox();
     assert.ok(box.y >= 0 && box.y < 64 && box.width <= width, mode + ' navigation stays visible');
     assert.equal(await current.innerText(), '用量总览');
-    if (width < 900) {
+    if (width === 375) {
       await more.focus();
       await page.keyboard.press('Enter');
       await page.getByRole('dialog', { name: '主导航' }).waitFor();
@@ -542,12 +571,9 @@ async function exerciseNavigation(window, client, mode) {
       await until(() => more.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), 'navigation restores focus');
     }
     for (const name of ['会话', '模型价格']) {
-      if (width < 900) await clickVisible(more);
-      const menu = width < 900 ? page.getByRole('dialog', { name: '主导航' }) : nav;
-      await clickVisible(menu.getByRole('link', { name, exact: true }));
-      await current.filter({ hasText: name }).waitFor();
+      await go(name);
       await page.getByRole('heading', { name, exact: true }).waitFor();
-      await until(async () => await current.count() === 1, mode + ' one active section ' + name);
+      assert.equal(await settings.isVisible(), true);
       assert.equal(await page.getByText('返回用量', { exact: true }).count(), 0);
       if (name === '会话') {
         assert.match(page.url(), /days=30/);
@@ -566,8 +592,38 @@ async function exerciseNavigation(window, client, mode) {
     assert.equal(await range.getAttribute('aria-pressed'), 'true');
     assert.equal(await agent.innerText(), 'Claude');
     await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-overview.png'));
+    await clickVisible(current);
+    await until(() => at(0), mode + ' repeat click returns to top');
+    await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-top.png'));
   }
-  checks.push(mode + '-navigation-wide-narrow-direct-switch-overview-return');
+  await window.setSize(1120, 720);
+  await more.waitFor({ state: 'hidden' });
+  await client.evaluate('(' + scroll + ').scrollTo(0, 360); true');
+  await until(() => at(360), 'scroll before first performance visit');
+  await go('性能分析');
+  await page.locator('main h1').filter({ hasText: '性能分析' }).waitFor();
+  await until(() => at(0), mode + ' new section starts at top');
+  await go('会话');
+  await page.locator('[data-range-key="last-7-days"]').click();
+  await until(() => /days=7(?:&|$)/.test(page.url()), mode + ' set local session range');
+  await page.locator('.session-page section[aria-busy="false"] [data-session-depth="0"]').first().waitFor();
+  await page.mouse.move(550, 450);
+  await page.mouse.wheel(0, 120);
+  await until(() => at(120), mode + ' sessions scrolled');
+  await go('模型价格');
+  await clickVisible(settings);
+  await page.locator('[role=dialog] [role=tab]').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[role=dialog]').waitFor({ state: 'hidden' });
+  await go('会话');
+  await until(() => at(120), mode + ' revisit restores session scroll');
+  assert.equal(await page.locator('[data-range-key="last-7-days"]').getAttribute('aria-pressed'), 'true');
+  await clickVisible(current);
+  await until(() => at(0), 'repeat session click');
+  await go('用量总览');
+  await until(() => at(360), mode + ' overview restored independently');
+  assert.equal(await range.getAttribute('aria-pressed'), 'true');
+  checks.push(mode + '-navigation-wide-narrow-direct-switch-overview-return', mode + '-navigation-section-filters-scroll-and-settings');
 }
 
 async function exerciseDashboardFixes(window, client, mode) {
@@ -931,7 +987,7 @@ async function main() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = new BrowserWindow({ width: 1120, height: 900, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } }); windows.push(browser);
   await setDashboardClock(browser);
-  await browser.loadURL(`http://127.0.0.1:${server.address().port}/${dashboardOnly || heatmapOnly || helpOnly ? 'dashboard' : 'sessions?page=4'}`);
+  await browser.loadURL(`http://127.0.0.1:${server.address().port}/${dashboardOnly ? '' : heatmapOnly || helpOnly ? 'dashboard' : 'sessions?page=4'}`);
   const browserClient = await connect(browser);
   if (helpOnly) await exerciseHelpHover(browser, browserClient, 'browser');
   else if (heatmapOnly) await exerciseHeatmapLegend(browser, browserClient, 'browser');
@@ -956,7 +1012,7 @@ async function main() {
   ipcMain.handle('share-backgrounds:request', (_event, request) => { assert.deepEqual(request, { operation: 'legacy' }); return []; });
   const window = new BrowserWindow({ width: 1120, height: 900, show: false, desktop: true, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } }); windows.push(window);
   await setDashboardClock(window);
-  await window.loadFile(path.join(desktop, 'out/renderer/index.html'), { hash: dashboardOnly || heatmapOnly || helpOnly ? '/dashboard' : '/sessions?page=4' });
+  await window.loadFile(path.join(desktop, 'out/renderer/index.html'), { hash: dashboardOnly ? '/' : heatmapOnly || helpOnly ? '/dashboard' : '/sessions?page=4' });
   const desktopClient = await connect(window);
   if (helpOnly) await exerciseHelpHover(window, desktopClient, 'desktop');
   else if (heatmapOnly) await exerciseHeatmapLegend(window, desktopClient, 'desktop');

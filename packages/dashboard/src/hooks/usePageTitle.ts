@@ -6,7 +6,6 @@ export const pageTitles: Record<string, string> = {
   '/dashboard': 'usage.page.overview',
   '/sessions': 'usage.activity.pageTitle',
   '/tasks': 'analysis.tasks',
-  '/subscriptions': 'analysis.quota',
   '/performance': 'insights.performance',
   '/pricing': 'shell.pricing',
   '/achievements': 'achievement.page.title',

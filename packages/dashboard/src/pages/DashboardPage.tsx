@@ -332,7 +332,7 @@ export function DashboardPage() {
       className="dashboard-page flex w-full min-w-0 flex-col"
       onClickCapture={(event) => {
         const href = (event.target as Element).closest('a[href]')?.getAttribute('href');
-        if (href && /\/(pricing|achievements|sessions|performance|tasks|subscriptions)(?:[?#]|$)/.test(href)) rememberDashboardScroll(selectedDate, selectedTools);
+        if (href && /\/(pricing|achievements|sessions|performance|tasks)(?:[?#]|$)/.test(href)) rememberDashboardScroll(selectedDate, selectedTools);
       }}
     >
       <DashboardFilter

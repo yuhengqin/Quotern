@@ -49,6 +49,9 @@ async function seed() {
   const config = { deviceId: 'synthetic-keeper', hostname: 'Synthetic acceptance', statsSince: since, localCollectSince: since, lastSyncAt: iso(now) };
   await writeFile(path.join(dataDir, 'config.json'), JSON.stringify(config));
   await writeFile(path.join(dataDir, 'cursors.json'), '{}');
+  await writeFile(path.join(dataDir, 'analysis-notes.json'), JSON.stringify({
+    version: 1, revision: 1, tasks: [], monthlyUsd: { ['codex:' + 'a'.repeat(64)]: 25.5 },
+  }));
   await writeFile(path.join(dataDir, 'achievements/state.json'), JSON.stringify({ version: 1, initializedAt: iso(now), earned: [], records: [], annual: [], preferences: { celebrationsEnabled: false, showcaseIds: [] } }));
   applyRemotePricingOverlay({ exact: { 'openai/gpt-6.1-sol': { input: 2, output: 4, cache_read: 1, cache_write: 2 }, 'anthropic/claude-opus-4-8': { input: 3, output: 8, cache_read: 1, cache_write: 3 } } });
   const rows = [];
@@ -359,28 +362,12 @@ async function main() {
   await merged.getByText('会话时间线', { exact: true }).waitFor();
   await until(() => page.evaluate(({ hash, top }) => location.hash === hash && Math.abs(window.scrollY - top) < 3, taskPosition), 'task return restores URL and scroll');
   await fits(); await snapshot('desktop-tasks-narrow');
-  await page.getByRole('button', { name: '更多', exact: true }).click();
-  await page.getByRole('link', { name: '额度规划', exact: true }).click();
-  await action('填写月费').click();
-  await page.getByRole('spinbutton').fill('25.50');
-  await action('保存').click();
-  await page.getByText('已保存到本机', { exact: true }).waitFor();
-  await page.getByText(/已归属用量/).waitFor();
-  await page.getByText(/这段时间的模型估价/).waitFor();
-  await fits(); await snapshot('desktop-subscriptions-narrow');
-  const usageLink = page.getByRole('link', { name: /已归属用量/ });
-  await usageLink.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  const quotaPosition = await page.evaluate(() => window.scrollY);
-  await usageLink.click();
-  await page.getByRole('link', { name: '返回额度规划' }).click();
-  await page.getByText(/月费 \$25.5/).waitFor();
-  await until(() => page.evaluate(top => Math.abs(window.scrollY - top) < 3, quotaPosition), 'quota return restores scroll');
   await window.setSize(1100, 920);
   const notes = JSON.parse(await readFile(path.join(dataDir, 'analysis-notes.json'), 'utf8'));
   assert.equal(notes.tasks[0].rework, 2);
   assert.equal(notes.tasks[0].members.length, 2);
-  assert.equal(notes.monthlyUsd['codex:' + 'a'.repeat(64)], 25.5);
-  checks.push('task-compare-group-session-return-and-account-monthly-fee');
+  assert.equal(notes.monthlyUsd['codex:' + 'a'.repeat(64)], 25.5, 'task edits preserve legacy notes');
+  checks.push('task-compare-group-session-return');
   await route('/pricing');
   await until(() => client.evaluate(`Boolean(${button('用户价格')})`), 'price manager');
   assert.equal(await client.evaluate(`delete AbortSignal.any; typeof AbortSignal.any`), 'undefined');
@@ -473,6 +460,7 @@ async function main() {
   releaseResponse();
   restoreResponseGate = undefined;
   await until(async () => (await body()).includes('恢复完成，目录'), 'restore completes');
+  assert.deepEqual(JSON.parse(await readFile(path.join(restored, 'analysis-notes.json'), 'utf8')), notes);
   assert.equal(await readFile(path.join(restored, 'sessions/codex.json'), 'utf8'), await readFile(path.join(dataDir, 'sessions/codex.json'), 'utf8'));
   await snapshot('desktop-backup-restored');
   const broken = path.join(output, 'corrupt-backup.json'); await writeFile(broken, '{"invalid":true}');

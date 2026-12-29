@@ -89,13 +89,13 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 | 正常短指标与元信息 | 活动宽屏最多三列/窄屏两列；会话信息宽屏双列/窄屏单列 | 长标签可换行，长数值在紧凑视口跨列显示，避免拆散数字分组；不能以截断隐藏真实值 |
 | 单档 / 多档模型价格 | 每个模型行默认收起，展开后按未缓存输入、缓存读、缓存写、输出四项汇总；点击单价在相邻非模态 Popover 查看各档条件、用量、单价及费用。同价不同条件保留独立档位，TTL 缓存写在分档中区分；零用量项目保留一行 | 长上下文及 Fast/Flex 必须来自实际生效规则，不按金额反推；缺条件显示未记录。当前参考价仍进入价格页；费用来源、假设与未分配金额保留。仅有记录总额或旧 runtime 时不虚构分项费用 |
 
-两端 AppShell 常驻 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx)。左侧为用量总览、会话、开发任务、额度规划和性能分析，右侧为模型价格、成就和全局设置。开发任务与额度规划仅本机可用，演示模式隐藏这两项。栏目使用真实路由链接、14px 文字和底部短线标记当前位置，保留 `aria-current`。日期选择继续使用胶囊样式。分享、刷新及桌面更新留在总览操作区。
+两端 AppShell 常驻 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx)。左侧为用量总览、会话、开发任务和性能分析，右侧为模型价格、成就和全局设置。开发任务仅本机可用，演示模式隐藏该入口。栏目使用真实路由链接、14px 文字和底部短线标记当前位置，保留 `aria-current`。日期选择继续使用胶囊样式。分享、刷新及桌面更新留在总览操作区。
 
 按导航容器和本地化文字的实际宽度逐项收纳，优先保留当前栏目和总览，设置始终可见。「更多」支持键盘打开、Escape 关闭和焦点恢复。切页后使用导航标明当前页，筛选区不重复放置大标题和图标，保留可访问的一级标题、口径说明和操作。浏览器后退沿访问历史返回，Desktop 使用 macOS 的 Command+[ 或 Windows / Linux 的 Alt+左方向键。编辑控件和打开的弹层优先处理键盘输入。
 
-[栏目访问状态](../packages/dashboard/src/hooks/useSectionHistory.ts) 仅在当前窗口内保存。首次从顶栏进入会话、开发任务和性能分析时继承最近的总览时间与 Agent 范围。首次进入栏目从顶部开始，切回来恢复各自的筛选和位置，重选当前栏目回到顶部并保留筛选。总览仍通过 [dashboard-return-state](../packages/dashboard/src/lib/dashboard-return-state.ts) 恢复日期、筛选、会话视图和滚动。会话详情或关联会话不会覆盖普通会话列表。从开发任务、额度规划或性能分析进入会话时保留专用返回入口，恢复原筛选、任务展开项或样本列表位置。验证从根地址启动、连续切换、页面尚在加载时切走、重选回顶、历史后退和不同语言下的收纳。两端构建后运行 `corepack pnpm test:dashboard-ui` 和 `corepack pnpm test:keeper-insights-ui`。
+[栏目访问状态](../packages/dashboard/src/hooks/useSectionHistory.ts) 仅在当前窗口内保存。首次从顶栏进入会话、开发任务和性能分析时继承最近的总览时间与 Agent 范围。首次进入栏目从顶部开始，切回来恢复各自的筛选和位置，重选当前栏目回到顶部并保留筛选。总览仍通过 [dashboard-return-state](../packages/dashboard/src/lib/dashboard-return-state.ts) 恢复日期、筛选、会话视图和滚动。会话详情或关联会话不会覆盖普通会话列表。从开发任务或性能分析进入会话时保留专用返回入口，恢复原筛选、任务展开项或样本列表位置。验证从根地址启动、连续切换、页面尚在加载时切走、重选回顶、历史后退和不同语言下的收纳。两端构建后运行 `corepack pnpm test:dashboard-ui` 和 `corepack pnpm test:keeper-insights-ui`。
 
-额度规划使用当前额度和近 30 天账号用量。性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
+性能页查看某组样本只筛选样本列表，保留比较图；切换条件失败时明确标记上次读数。两端 AppShell 通过 [usePageTitle](../packages/dashboard/src/hooks/usePageTitle.ts) 设置页面标题。设置分类在窄屏通过 [useNarrowSettings](../packages/dashboard/src/hooks/useNarrowSettings.ts) 切换为可横向滚动的标签栏。
 
 ## 组件清单
 
@@ -163,7 +163,6 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 | 能力 | 入口与使用点 | 适用边界及共享方式 |
 | --- | --- | --- |
 | 开发任务 | [TasksPage](../packages/dashboard/src/pages/TasksPage.tsx)，两端共用 `/tasks` 与顶栏入口 | 筛选栏支持 Agent 多选、即时搜索、项目选择和排序。回车或点击放大镜可立即搜索。勾选最多 4 项对比或手动归组。详情保留来源、范围、覆盖状态及回到单个会话的入口。缺少记录显示破折号，部分汇总标下界 |
-| 额度规划 | [SubscriptionInsightsPage](../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx)，两端共用 `/subscriptions` 与顶栏入口 | 各端通过自身的 useQuotaState 读取额度，月费和观测费用分列。按账号下钻到会话，周期末采样放入同一窗口的展开区。仅本机显示这两项导航 |
 | 性能分析 | [PerformancePage](../packages/dashboard/src/pages/PerformancePage.tsx) 与 [PerformanceTrend](../packages/dashboard/src/components/PerformanceTrend.tsx)，两端 `/performance` 与顶栏入口 | 支持 Agent 多选、项目和模型单选，首次进入可直接增减从总览带入的 Agent。展示原始样本的首字时间 P50/P95、估算速度、样本数、每日趋势；图例使用业务名称，图面标单位，提示显示对应当天样本数。比较表可排序，未知值始终排末尾；最多四个模型用完整样本同图比较。筛选、比较模型、维度与排序写入 URL；名称筛选对应样本，样本会话有“返回性能分析”并恢复筛选及滚动。未知指标保持 `—`，没有完整分母时不展示成功率 |
 | 页面筛选栏 | [PageFilterBar](../packages/dashboard/src/components/PageFilterBar.tsx)、[usePageFilters](../packages/dashboard/src/hooks/usePageFilters.ts) 与 [page-filters](../packages/dashboard/src/lib/page-filters.ts)，用量总览、会话、开发任务和性能分析使用 | 两端按日期、Agent、搜索、项目、模型的顺序显示页面支持的条件，窄屏换行。已选条件可逐项移除并恢复对应控件焦点。「清除筛选」一次清除 Agent、搜索、项目和模型，保留日期、排序、分组和比较模型。总览通过 [DashboardFilter](../packages/dashboard/src/components/DashboardFilter.tsx) 接入偏好与页面状态，其他页面将同一套操作写入各自的 URL。Desktop 直接复用并在 `index.css` 登记共享组件 |
 | 筛选栏与分析页单选 | [InsightSelect](../packages/dashboard/src/components/InsightSelect.tsx)，两端会话、开发任务和性能分析使用 | HeroUI Select + FilterSelectPopover。工具栏使用 `compact`，32px 高，隐藏视觉标签并保留可访问名称，默认值标明筛选维度。任务编辑和样本比较仍显示标签 |
@@ -281,7 +280,7 @@ Desktop「订阅」设置中的服务故障/恢复提醒默认开启，已有明
 
 ## 验收与持续约束
 
-顶栏导航用 `corepack pnpm test:dashboard-ui` 验证 HTTP / IPC 在宽窄窗口下的栏目直达、当前项、菜单焦点和总览返回状态。用 `corepack pnpm test:keeper-insights-ui` 核对从任务、额度规划和性能样本进入会话后的返回入口与状态。
+顶栏导航用 `corepack pnpm test:dashboard-ui` 验证 HTTP / IPC 在宽窄窗口下的栏目直达、当前项、菜单焦点和总览返回状态。用 `corepack pnpm test:keeper-insights-ui` 核对从任务和性能样本进入会话后的返回入口与状态。
 
 外观主题专项：两端构建后执行 `corepack pnpm test:appearance-ui [全新输出目录]`，使用合成 Core 数据、真实 preload/外观存储与托盘控制器，检查完整主题库的深浅模式、组件材质和实际轴标签对比度、窗口同步、保存失败/重试、控制器及页面重载恢复、默认外观恢复、键盘、320/480px 窄屏与四语言。动画覆盖 11 款风格的主界面/托盘深浅模式、真实动画时钟、裁剪/穿透/读屏隐藏、跨标签页、就地暂停及失败重试、资源失败降级、系统减少动态效果、窗口初始隐藏/隐藏/最小化/恢复与订阅清理；正常动画测试独立模拟 no-preference，不改系统设置。可追加 `--static-only` / `--motion-only` 定点复验。截图仍需查看；Windows 上的结果不代表已经完成 macOS/Linux 原生验收。新增主题仅覆盖视觉 token、组件样式和可选装饰，不另建数据渲染、数字格式化或原生窗口控制逻辑。
 
@@ -303,7 +302,7 @@ Desktop「订阅」设置中的服务故障/恢复提醒默认开启，已有明
 4. 执行相关类型检查和测试。菜单公共入口策略由 [ui-menu-contracts.test.ts](../packages/dashboard/src/lib/ui-menu-contracts.test.ts) 检查两个 renderer 的直接 Select/Autocomplete 浮层用法（含命名导入别名）；它随 Dashboard 现有测试进入 CI。该检查不能代替视觉、滚动和键盘验收，自定义 Popover 的语义及复用由代码审查核对。
 5. 按本节信息呈现矩阵验收默认界面和按需展开后的界面。单/多模型、完整/部分归属、standard/非默认档位、说明隐藏与打开、价格筛选/清除/未匹配都要检查；不能只测“字段存在”。[session-detail-presentation.test.ts](../packages/dashboard/src/lib/session-detail-presentation.test.ts) 和 [pricing-selection.test.ts](../packages/dashboard/src/lib/pricing-selection.test.ts) 随 Dashboard 测试进入三平台 CI；两端构建后运行 `corepack pnpm test:session-detail-ui`，由 [session-detail-smoke.mjs](../apps/desktop/scripts/session-detail-smoke.mjs) 实测 DOM、键盘、Popover 和窄屏。Windows CI 自动执行同一界面脚本。查看截图确认表头圆角、合计行与信息层级；自动断言不能替代视觉判断。
 6. 调整紧凑筛选尺寸后，两端构建并运行 `corepack pnpm test:session-pagination-ui`；[session-pagination-smoke.mjs](../apps/desktop/scripts/session-pagination-smoke.mjs) 同时检查会话列表与总览、分享、价格页的文本可见高度、长模型名称、Agent 图标、厂商选择/清除及焦点返回，覆盖 HTTP / IPC 与宽窄布局。核对生成的截图，不能仅凭字号类名断言文字完整。
-7. 调整开发任务、额度规划、性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Chromium 窗口、真实 Core API 与模拟原生桥接，核对 Web 和 Desktop 四页的首次继承、再次访问、Agent 多选、逐项移除与焦点、空结果恢复，以及从 30D 改成自定义三天再清除后恢复 30D。核对任务和性能分析在快捷时间、自定义日期、项目、搜索、排序、模型和清除筛选时的查询及 320px 布局。另验证任务对比与归组、月费保存、筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture。人工核对输出截图，系统文件选择器及真实账号另行验收。Windows 实机的任务归组、会话返回和月费保存另用 [WebView2 原生验收](runtime-notes.md#卡顿排查与回归验收) 核对。
+7. 调整开发任务、性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Chromium 窗口、真实 Core API 与模拟原生桥接，核对 Web 和 Desktop 四页的首次继承、再次访问、Agent 多选、逐项移除与焦点、空结果恢复，以及从 30D 改成自定义三天再清除后恢复 30D。核对任务和性能分析在快捷时间、自定义日期、项目、搜索、排序、模型和清除筛选时的查询及 320px 布局。另验证任务对比与归组、筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture。人工核对输出截图，系统文件选择器及真实账号另行验收。Windows 实机的任务归组、会话返回和总览额度显示另用 [WebView2 原生验收](runtime-notes.md#卡顿排查与回归验收) 核对。
 8. 调整额度关注、提醒定位、托盘摘要、总览展示或分享编辑后，构建并运行 `corepack pnpm test:island-ux-ui`。独立合成数据覆盖 HTTP/IPC 保存失败与重试后的焦点、正常服务折叠、旧快速查看偏好不隐藏完整分析且无模式切换、详细分享卡片的四种画幅、PNG 下载与图片复制、快照稳定、键盘、窄屏与四语言，以及 Windows 托盘的通知目标、换号撤销、固定摘要、忽略旧偏好、打开主窗口和 Esc。通知定位使用合成目标。
 
 ```bash

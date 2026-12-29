@@ -2,9 +2,9 @@ import type { AnalysisChange } from 'quotern-core';
 import { request } from '@/lib/api';
 
 const path = '/functions/tud-analysis-notes';
-interface Notes { token: string; revision: number; monthlyUsd: Record<string, number> }
+interface Notes { token: string; revision: number }
 
-export function loadNotes() {
+function loadNotes() {
   return request<Notes>(path, { cache: 'no-store' });
 }
 

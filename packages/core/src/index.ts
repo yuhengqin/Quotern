@@ -21,7 +21,6 @@ export * from './usage-rebuild.js';
 export type { UsageReportContext } from './usage-selection.js';
 export { isCalendarDate as isUsageReportDate } from './timezone.js';
 export * from './usage-trend.js';
-export type SubscriptionUsage = Awaited<ReturnType<import('./session-query.js').SessionQueryService['subscriptionUsage']>>;
 export type { DevelopmentTask, TaskMember, TaskReport, TaskFilter } from './task-analysis.js';
 export type { AnalysisChange, TaskReview } from './analysis-notes.js';
 export type { PerformanceReport, PerformanceMetrics, PerformanceSample, PerformanceFilters, PerformanceGroup } from './performance-analysis.js';

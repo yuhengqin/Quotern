@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TasksRouteImport } from './routes/tasks'
-import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SessionsRouteImport } from './routes/sessions'
 import { Route as PricingRouteImport } from './routes/pricing'
@@ -23,11 +22,6 @@ import { Route as IndexRouteImport } from './routes/index'
 const TasksRoute = TasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SubscriptionsRoute = SubscriptionsRouteImport.update({
-  id: '/subscriptions',
-  path: '/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -80,7 +74,6 @@ export interface FileRoutesByFullPath {
   '/pricing': typeof PricingRoute
   '/sessions': typeof SessionsRoute
   '/settings': typeof SettingsRoute
-  '/subscriptions': typeof SubscriptionsRoute
   '/tasks': typeof TasksRoute
 }
 export interface FileRoutesByTo {
@@ -92,7 +85,6 @@ export interface FileRoutesByTo {
   '/pricing': typeof PricingRoute
   '/sessions': typeof SessionsRoute
   '/settings': typeof SettingsRoute
-  '/subscriptions': typeof SubscriptionsRoute
   '/tasks': typeof TasksRoute
 }
 export interface FileRoutesById {
@@ -105,7 +97,6 @@ export interface FileRoutesById {
   '/pricing': typeof PricingRoute
   '/sessions': typeof SessionsRoute
   '/settings': typeof SettingsRoute
-  '/subscriptions': typeof SubscriptionsRoute
   '/tasks': typeof TasksRoute
 }
 export interface FileRouteTypes {
@@ -119,7 +110,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/sessions'
     | '/settings'
-    | '/subscriptions'
     | '/tasks'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -131,7 +121,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/sessions'
     | '/settings'
-    | '/subscriptions'
     | '/tasks'
   id:
     | '__root__'
@@ -143,7 +132,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/sessions'
     | '/settings'
-    | '/subscriptions'
     | '/tasks'
   fileRoutesById: FileRoutesById
 }
@@ -156,7 +144,6 @@ export interface RootRouteChildren {
   PricingRoute: typeof PricingRoute
   SessionsRoute: typeof SessionsRoute
   SettingsRoute: typeof SettingsRoute
-  SubscriptionsRoute: typeof SubscriptionsRoute
   TasksRoute: typeof TasksRoute
 }
 
@@ -167,13 +154,6 @@ declare module '@tanstack/react-router' {
       path: '/tasks'
       fullPath: '/tasks'
       preLoaderRoute: typeof TasksRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/subscriptions': {
-      id: '/subscriptions'
-      path: '/subscriptions'
-      fullPath: '/subscriptions'
-      preLoaderRoute: typeof SubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -244,7 +224,6 @@ const rootRouteChildren: RootRouteChildren = {
   PricingRoute: PricingRoute,
   SessionsRoute: SessionsRoute,
   SettingsRoute: SettingsRoute,
-  SubscriptionsRoute: SubscriptionsRoute,
   TasksRoute: TasksRoute,
 }
 export const routeTree = rootRouteImport

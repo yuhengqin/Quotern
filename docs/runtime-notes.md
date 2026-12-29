@@ -70,7 +70,7 @@ worker 的启动请求合并，每代进程仅处理自己的消息与等待请�
 
 支持 gzip 解压的 WebView 通过私有桥接协商压缩总览数据集、报表和会话活动的 GET 响应。权限校验与原有查询进程保持不变。短响应、压缩后没有减小的响应、错误及旧版调用继续使用普通 JSON。面板始终收到 `{ status, body }`，解压或解析失败会使请求失败。排查聚焦慢时分别核对请求发出前的等待、同批查询占用 sidecar 的时间，以及从写出到 WebView 解码完成的耗时。`bench:desktop:mac` 的 `focusDataset` 还核对聚焦响应的总用量、天数和项目数。
 
-Desktop 的 `/functions/tud-session-activity`、`tud-session-list`、`tud-session-detail`、`tud-tasks`、`tud-subscription-usage`、`tud-performance`、`tud-usage-sessions` 仅 GET 经捆绑 Node fork 的独立分析进程执行。该进程复用同一 Core local-api，按顺序应用 sidecar 当前 BucketStore、有效采集起点、配置、分层价格和账号标签快照，再处理查询。桶与价格只在版本变化时重传；session-only 写入仍经磁盘快照版本检查发现，不依赖 bucket revision。
+Desktop 的 `/functions/tud-session-activity`、`tud-session-list`、`tud-session-detail`、`tud-tasks`、`tud-performance`、`tud-usage-sessions` 仅 GET 经捆绑 Node fork 的独立分析进程执行。该进程复用同一 Core local-api，按顺序应用 sidecar 当前 BucketStore、有效采集起点、配置、分层价格和账号标签快照，再处理查询。桶与价格只在版本变化时重传；session-only 写入仍经磁盘快照版本检查发现，不依赖 bucket revision。
 
 Core 在一次洞察分析中共享派发索引；同范围在途构建与已完成 hydration 复用，返回对象单独复制，防止 API 筛选、调用方修改和账号标签污染缓存。范围、桶、历史或价格变化后失效；会话标题与账号标签继续读取当前值。
 
@@ -78,9 +78,9 @@ Core 在一次洞察分析中共享派发索引；同范围在途构建与已完
 
 会话分页复用同一桶版本、有效范围与来源的总数及 Antigravity 会话模型索引，仍逐次检查会话历史。普通翻页只为当前页解析标题，文字搜索覆盖整个筛选范围。分析进程的 IPC 断开时立即拒绝在途请求，下一次查询重建进程并重发会话统计所需的快照。并发切换目录时，被替换的请求失败，不向另一个目录的进程发送数据。
 
-任务记录和月费经 `tud-analysis-notes` 由本机 runtime 读写，独立分析进程只读取已落盘记录。`bench:desktop:mac` 在隔离目录验证任务分页、写后重读及订阅用量查询。
+任务记录经 `tud-analysis-notes` 由本机 runtime 读写，独立分析进程只读取已落盘记录。`bench:desktop:mac` 在隔离目录验证任务分页和写后重读。
 
-这七条查询路由通过 `getSessionRows()` 读取桶统计。Desktop 在发送前按来源和原始 `hour_start` 汇总五种 Token 分量，单独保留原记录的总量和对话数，用于判断会话活动。旧记录缺失的分量按 `computeTokens` 的规则逐项计为零，同一时间其他项目的已知分量仍计入。仅 Antigravity 额外按会话 ID（桶的 `project`）和模型分组并传递这两个字段。其他来源不传项目和模型，所有来源都不传请求计价明细和本地指标。会话明细仍从会话历史读取。快照按请求顺序准备，每处理 8,192 条记录让出一次事件循环并检查进程是否有效。扩展路由或筛选维度时，应先检查所需字段，并在 [会话分析对照测试](../apps/desktop/src/main/session-analysis-service.test.ts) 中对比完整桶和汇总后的 API 响应。
+这些查询路由通过 `getSessionRows()` 读取桶统计。Desktop 在发送前按来源和原始 `hour_start` 汇总五种 Token 分量，单独保留原记录的总量和对话数，用于判断会话活动。旧记录缺失的分量按 `computeTokens` 的规则逐项计为零，同一时间其他项目的已知分量仍计入。仅 Antigravity 额外按会话 ID（桶的 `project`）和模型分组并传递这两个字段。其他来源不传项目和模型，所有来源都不传请求计价明细和本地指标。会话明细仍从会话历史读取。快照按请求顺序准备，每处理 8,192 条记录让出一次事件循环并检查进程是否有效。扩展路由或筛选维度时，应先检查所需字段，并在 [会话分析对照测试](../apps/desktop/src/main/session-analysis-service.test.ts) 中对比完整桶和汇总后的 API 响应。
 
 分析进程按需启动，启动最多等待 15 秒、单次请求最多 30 秒；故障/超时拒绝所属请求并回收，后续请求可重建，绝不静默回退 sidecar 分析。停止 runtime 同时回收同步与分析进程。诊断时按 PID 区分 Tauri 宿主、Node sidecar、同步与分析进程；`logs/sync.log` 中 `cpu_phase/session_query` 的 `role=session-analysis`、route、status、wallMs 与 cpuMs 标识真实查询耗时。
 
@@ -102,7 +102,7 @@ Desktop 会话页首次读取随路由进入发起，即使窗口在切换期间
 
 - `corepack pnpm bench:sessions --sessions 1000000 --samples 5` 在内存构造跨多年的独立会话，核对 Core 最近活动排序、分页、项目筛选、总数和首项，输出耗时和进程峰值 RSS。不含日志解析、窗口、IPC 和模型洞察。
 - `corepack pnpm bench:desktop:mac` 需要 macOS 图形会话和 Rust 调试构建环境。释放本次开发实例使用的端口后再运行，其他实例占用时直接报错。使用 Tauri 调试宿主与正式构建的 renderer，探针仅由临时回环服务提供。每轮新建 `.quotern-dev/webview-perf-*`，用隔离的 HOME、配置、价格、30,000 个桶和 5,000 个会话验证查询期间设置、并发查询、分析进程异常退出后重建、手动同步、聚焦、定时刷新和退出回收。故障仅对本次隔离目录和宿主下已核对父子关系的进程注入。完成空闲采样后再依次中断同步进程和 Node sidecar，验证宿主自动更换进程、同步可用、用量与会话总数保持不变，退出后检查心跳和所有已知子进程。
-- Windows 在登录用户可读写的工作区完成 `corepack pnpm build:desktop` 后，从该用户的交互式桌面运行 `node apps/desktop/scripts/tauri-planning-smoke.mjs`。默认启动 `apps/desktop/src-tauri/target/release/Quotern.exe`，也可传入同构建的宿主路径。通过隔离的 WebView2 调试端口操作窗口，使用与 macOS 相同的合成数据，核对加载中打开设置、查询、同步、聚焦和周期刷新，再验证任务对比与合并、会话详情返回、时间线及月费写入回读。Claude CLI 的账号和额度窗口由本地夹具提供。截图和 `summary.json` 位于 `.quotern-dev/webview-planning-*`。SSH 非交互会话不保证 WebView2 能创建用户目录。
+- Windows 在登录用户可读写的工作区完成 `corepack pnpm build:desktop` 后，从该用户的交互式桌面运行 `node apps/desktop/scripts/tauri-planning-smoke.mjs`。默认启动 `apps/desktop/src-tauri/target/release/Quotern.exe`，也可传入同构建的宿主路径。通过隔离的 WebView2 调试端口操作窗口，使用与 macOS 相同的合成数据，核对加载中打开设置、查询、同步、聚焦和周期刷新，再验证总览额度显示、任务对比与合并、会话详情返回、时间线及任务记录写入回读。Claude CLI 的账号和额度窗口由本地夹具提供。截图和 `summary.json` 位于 `.quotern-dev/webview-planning-*`。SSH 非交互会话不保证 WebView2 能创建用户目录。
 - 两端都只认可连续可见时段内由面板发出的成功轮询。窗口被遮挡或最小化后，探针最多主动恢复一次验收窗口，重新检查聚焦刷新并丢弃中断的空闲段。`interruptions` 记录测量期间进入隐藏状态的次数。持续可见但未收到轮询仍会超时，整个前台测量最多等待 100 秒。
 - 对比同机、同一入口的构建，另记下提交与是否有工作区修改。macOS 目录内 `summary.json` 的 `readyMs` 从启动宿主到页面就绪回执，`windowMs` 从页面导航开始。帧间隔只采到首次完成可见聚焦刷新。`focusDispatchMs` 记录模拟聚焦至发出新数据请求的等待，`focusRequestMs` 记录该请求返回所用时间，聚焦前已在途的响应不计入。空闲段关闭探针帧循环，以宿主收到最后一轮聚焦刷新完成与后续轮询完成两次回执的时间为界，排除开头 3 秒和末尾 2 秒。按 `ps` 进程 CPU 时间差与墙钟时间差计算占用率，每个 PID 单独记录样本数、实际采样时长和 RSS，未计入 WebKit 辅助进程。空闲样本不足或 CPU 计时倒退会让验收失败。`processes.json`、`desktop.log` 和 `data/logs/sync.log` 可用于区分窗口延迟与后台耗时。窗口运行不覆盖签名安装、真实系统睡眠和其他平台。
 

@@ -85,6 +85,7 @@ try {
   assert.deepEqual(summary.focusDataset, { tokens: 3000000, days: 100, projects: 300 });
   console.log('Poll observed', summary.pollMs);
 
+  await until(`document.querySelector('[data-quota-card="claude"]')?.textContent.includes('63%')`, 'Claude quota on overview');
   await route('/tasks');
   await until('document.querySelectorAll("article label").length >= 2', 'tasks');
   for (const i of [0, 1]) await click(`document.querySelectorAll('article')[${i}].querySelector('label')`);
@@ -114,21 +115,11 @@ try {
   await until(text('会话时间线'), 'timeline restored');
   console.log('Review and session return passed');
 
-  await route('/subscriptions');
-  await until(button('填写月费'), 'verified account and allowance window');
-  await click(button('填写月费'));
-  await client.fill('document.querySelector("form input[type=number]")', '25.50');
-  await click(button('保存'));
-  await until(text('已保存到本机'), 'saved fee');
-  await until(text('月费 $25.5'), 'monthly amount');
-  await snapshot('monthly');
   const notes = JSON.parse(await readFile(join(root, 'data/analysis-notes.json'), 'utf8'));
-  assert.equal(notes.tasks[0].name, 'WebView review');
-  assert.match(Object.keys(notes.monthlyUsd)[0], /^claude:[a-f0-9]{64}$/);
-  assert.deepEqual(Object.values(notes.monthlyUsd), [25.5]);
-  assert.deepEqual((await get('/functions/tud-analysis-notes')).monthlyUsd, notes.monthlyUsd);
+  assert.deepEqual(notes.tasks, [review]);
+  assert.equal((await get('/functions/tud-analysis-notes')).revision, notes.revision);
   assert.equal(client.errors.length, 0);
-  Object.assign(summary, { members: review.members.length, rework: review.rework, monthlyUsd: 25.5 });
+  Object.assign(summary, { members: review.members.length, rework: review.rework });
 } finally {
   await probe.close();
 }

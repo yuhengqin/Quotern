@@ -556,11 +556,13 @@ async function exerciseNavigation(window, client, mode) {
     await current.filter({ hasText: name }).waitFor();
     await until(async () => await current.count() === 1, mode + ' one active section ' + name);
   };
-  for (const [width, count] of [[899, 7], [520, 5], [375, 3], [320, 2]]) {
+  const sections = ['用量总览', '会话', '开发任务', '性能分析', '模型价格', '成就'];
+  for (const [width, count] of [[899, 6], [520, 6], [480, 4], [375, 3], [320, 2]]) {
     await window.setSize(width, 780);
     await until(async () => await nav.getByRole('link').count() === count, mode + ' progressive navigation at ' + width);
     assert.equal(await settings.isVisible(), true);
-    assert.equal(await more.isVisible(), count < 7);
+    assert.deepEqual(await nav.getByRole('link').allInnerTexts(), sections.slice(0, count));
+    assert.equal(await more.isVisible(), count < sections.length);
     const geometry = await nav.evaluate(el => {
       const end = el.querySelector('button[aria-label="设置"]').getBoundingClientRect().left;
       return { overflow: el.scrollWidth > el.clientWidth, clipped: [...el.querySelectorAll('a')].filter(a => {
@@ -582,7 +584,9 @@ async function exerciseNavigation(window, client, mode) {
     if (width === 375) {
       await more.focus();
       await page.keyboard.press('Enter');
-      await page.getByRole('dialog', { name: '主导航' }).waitFor();
+      const menu = page.getByRole('dialog', { name: '主导航' });
+      await menu.waitFor();
+      assert.deepEqual(await menu.getByRole('link').allInnerTexts(), sections.slice(3));
       await captureSettled(window, path.join(output, mode + '-navigation-' + width + '-menu.png'));
       await page.keyboard.press('Escape');
       await until(() => more.evaluate(el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), 'navigation restores focus');

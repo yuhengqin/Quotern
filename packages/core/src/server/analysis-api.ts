@@ -9,16 +9,16 @@ export function registerAnalysisApi(parent: Hono, dir: string, ipc: boolean, que
   readRange: (c: Context) => SessionRangeQuery | null) {
   const { app, token } = createLocalActionApi('X-Quotern-Analysis', ipc);
   app.get('/', async c => {
-    const { revision, monthlyUsd } = await readAnalysisNotes(dir);
-    return c.json(actionOk({ token, revision, monthlyUsd }));
+    const { revision } = await readAnalysisNotes(dir);
+    return c.json(actionOk({ token, revision }));
   });
   app.post('/', async c => {
     let input: unknown;
     try { input = await c.req.json(); }
     catch { return c.json(actionFailure('ANALYSIS_INVALID_CHANGE'), 400); }
     try {
-      const { revision, monthlyUsd } = await changeAnalysisNotes(dir, input);
-      return c.json(actionOk({ token, revision, monthlyUsd }));
+      const { revision } = await changeAnalysisNotes(dir, input);
+      return c.json(actionOk({ token, revision }));
     } catch (error) {
       if (error instanceof DataTransactionBusyError) return c.json(actionFailure('ANALYSIS_BUSY'), 503);
       if (error instanceof Error && error.message === 'ANALYSIS_CONFLICT') return c.json(actionFailure(error.message), 409);
@@ -27,10 +27,6 @@ export function registerAnalysisApi(parent: Hono, dir: string, ipc: boolean, que
     }
   });
   parent.route('/functions/tud-analysis-notes', app);
-
-  const { app: usage } = createLocalActionApi('X-Quotern-Analysis', ipc);
-  usage.get('/', async c => c.json(actionOk(await queries.subscriptionUsage())));
-  parent.route('/functions/tud-subscription-usage', usage);
 
   const { app: tasks } = createLocalActionApi('X-Quotern-Analysis', ipc);
   tasks.get('/', async c => {

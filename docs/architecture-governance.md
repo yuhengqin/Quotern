@@ -112,6 +112,6 @@ SQLite 能将桶、来源水位和去重状态放进一次事务，并用时间�
 
 以两个 Git 树中的相对路径和 blob ID 比对。起点 `b991fa34` 有 106 对同路径 TS、TSX 或 CSS，其中 30 对内容完全相同。`16e36e06` 有 75 对同路径源码，其中 5 对完全相同，另有 13 对相同资源。相同源码是三个 TanStack 文件路由、设置页入口和主题切换。其余同路径文件包含真实宿主实现、转导出以及格式化、数据载入和布局差异。
 
-[双端架构检查](../packages/dashboard/src/lib/module-boundaries.test.ts)同时比较同路径 TypeScript 的语法树，忽略注释和静态导入的模块路径，保留导入的符号与再导出的目标。七个路由文件分别负责两端路由发现与页面装配，设置页和主题切换分别绑定各自事件及主题偏好，守卫列明这九个例外。不同路径的副本、动态加载和仅部分相同的业务逻辑仍需沿调用方复核。网页端对 Desktop 源码的反向依赖已移除。外观定义归 [ui](../packages/ui/src/appearance.ts) 所有，Desktop 旧入口仅转导出。两端共用 [查询与刷新逻辑](../packages/dashboard-shared/src/use-dashboard-data.ts)，宿主提供传输、时钟、样例数据和同步探测。
+[双端架构检查](../packages/dashboard/src/lib/module-boundaries.test.ts)同时比较同路径 TypeScript 的语法树，忽略注释和静态导入的模块路径，保留导入的符号与再导出的目标。路由文件负责两端路由发现与页面装配，设置页和主题切换分别绑定各自事件及主题偏好。例外文件由检查中的 `hostEntries` 列出。不同路径的副本、动态加载和仅部分相同的业务逻辑仍需沿调用方复核。网页端对 Desktop 源码的反向依赖已移除。外观定义归 [ui](../packages/ui/src/appearance.ts) 所有，Desktop 旧入口仅转导出。两端共用 [查询与刷新逻辑](../packages/dashboard-shared/src/use-dashboard-data.ts)，宿主提供传输、时钟、样例数据和同步探测。
 
 Web 的 `src/old` 是存档入口。小时活动矩阵在两端总览的调用都已注释，恢复展示需先明确产品需求。订阅品牌资源、会话时长显示、分享/设置窗口及数据访问受各宿主契约约束，具体保留边界见[UI 清单](ui-guidelines.md)。新增来源、跨宿主共享或存储格式变更，分别更新对应的穷举表、依赖检查或历史夹具。

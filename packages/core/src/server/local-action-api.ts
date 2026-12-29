@@ -7,7 +7,7 @@ export const actionOk = <T>(data: T) => ({ success: true as const, message: 'ok'
 export const LOCAL_ACTION_BODY_LIMIT = 24 * 1024;
 export const ACCOUNT_LAUNCH_ROUTE = '/functions/tud-account-launch';
 export const CLAUDE_BILLING_ROUTE = '/functions/tud-claude-billing';
-export const isLocalActionRoute = (path: string) => [ACCOUNT_LAUNCH_ROUTE, CLAUDE_BILLING_ROUTE, '/functions/tud-analysis-notes', '/functions/tud-tasks', '/functions/tud-subscription-usage'].includes(path.split('?')[0]!.replace(/\/$/, ''));
+export const isLocalActionRoute = (path: string) => [ACCOUNT_LAUNCH_ROUTE, CLAUDE_BILLING_ROUTE, '/functions/tud-analysis-notes', '/functions/tud-tasks'].includes(path.split('?')[0]!.replace(/\/$/, ''));
 
 /** Local privileged actions use a per-runtime capability, never a cookie. */
 export function createLocalActionApi(header: string, ipc = false, maxSize = LOCAL_ACTION_BODY_LIMIT) {

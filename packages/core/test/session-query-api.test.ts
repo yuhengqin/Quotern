@@ -547,14 +547,14 @@ test('a deep dispatch chain walks each parent a bounded number of times and keep
 });
 
 test('task endpoint is local, paged, and picks up review changes without resync', async t => {
-  const { app } = await fixture(t);
+  const { app, dataDir } = await fixture(t);
+  const notesPath = join(dataDir, 'analysis-notes.json');
+  const monthlyUsd = { ['codex:' + 'a'.repeat(64)]: 20 };
+  await writeFile(notesPath, JSON.stringify({ version: 1, revision: 3, tasks: [], monthlyUsd }));
   const base = 'http://127.0.0.1/functions/tud-';
   const url = base + 'tasks?' + scope;
   const api = base + 'analysis-notes';
-  const usage = base + 'subscription-usage';
-  assert.equal((await app.request(usage, { headers: { Origin: 'https://foreign.example' } })).status, 403);
-  const billing = await (await app.request(usage)).json() as { data: { usage: object[] } };
-  assert.deepEqual(billing.data.usage, []);
+  assert.equal((await app.request(base + 'subscription-usage')).status, 404);
   assert.equal((await app.request(url + '&page=0')).status, 400);
   assert.equal((await app.request(url + '&sort=cost&sort=recent')).status, 400);
   assert.equal((await app.request(url, { headers: { Origin: 'https://foreign.example' } })).status, 403);
@@ -564,6 +564,7 @@ test('task endpoint is local, paged, and picks up review changes without resync'
   assert.equal(before.total, 27); assert.equal(before.tasks.length, 12);
   const members = before.tasks.slice(0, 2).map(task => task.members[0].ref);
   const { data } = await (await app.request(api)).json() as { data: { token: string } };
+  assert.deepEqual(data, { token: data.token, revision: 3 });
   const post = (change: object, token = data.token) => app.request(api, { method: 'POST', headers: {
     'Content-Type': 'application/json', 'X-Quotern-Analysis': token }, body: JSON.stringify(change) });
   const review = { id: '', name: 'Tracking', members, commits: ['0123456'], tests: 'passed', acceptance: 'unknown', rework: null };
@@ -572,16 +573,18 @@ test('task endpoint is local, paged, and picks up review changes without resync'
   assert.equal((await post({ ...change, review: { ...review, members: [members[0], members[0]] } })).status, 400);
   const results = await Promise.all([post(change), post(change)]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const saved = await results.find(r => r.ok)!.json() as { data: unknown };
+  assert.deepEqual(saved.data, { token: data.token, revision: 4 });
   const after = await view();
   assert.equal(after.total, 26);
   const task = after.tasks.find(row => row.review)!;
   assert.equal(task.review?.name, 'Tracking'); assert.equal(task.members.length, 2);
   const price = { action: 'price', account: 'codex:' + 'a'.repeat(64), usd: 0, revision: after.revision };
-  assert.equal((await post({ ...price, usd: -1 })).status, 400);
-  assert.equal((await post(price)).status, 200);
-  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision + 1 })).status, 200);
+  assert.equal((await post(price)).status, 400);
+  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision })).status, 200);
   assert.equal((await view()).total, 27);
-  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision + 2 })).status, 409);
+  assert.equal((await post({ action: 'ungroup', id: task.id, revision: after.revision + 1 })).status, 409);
+  assert.deepEqual(JSON.parse(await readFile(notesPath, 'utf8')), { version: 1, revision: 5, tasks: [], monthlyUsd });
 });
 
 test('collected shell evidence links to its call, backfills an old snapshot once and preserves usage', async t => {

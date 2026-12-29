@@ -570,7 +570,25 @@ async function exerciseNavigation(window, client, mode) {
       }).map(a => a.innerText) };
     });
     assert.deepEqual(geometry, { overflow: false, clipped: [] }, mode + ' labels fit at ' + width);
+    assert.equal(await settings.innerText(), '设置');
   }
+  // Growing past the shell's padding breakpoint must never hide icons again.
+  const icons = nav.locator('a > svg:visible, button[aria-label="设置"] > svg:visible');
+  let previousIcons = 0;
+  for (const width of [600, 767, 768, 899]) {
+    await window.setSize(width, 780);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await more.isVisible(), false, mode + ' labels fit before icons at ' + width);
+    const count = await icons.count();
+    const total = await nav.getByRole('link').count() + 1;
+    assert.ok(count >= previousIcons && (count === 0 || count === total), mode + ' consistent icons at ' + width);
+    if (width === 600) assert.equal(count, 0);
+    if (width === 899) assert.equal(count, total);
+    previousIcons = count;
+  }
+  assert.ok(await icons.evaluateAll(items => items.every(icon =>
+    icon.getAttribute('aria-hidden') === 'true' && icon.getBoundingClientRect().width === 16 && icon.parentElement.innerText.trim())));
+  checks.push(mode + '-navigation-icons-before-overflow');
   for (const width of [1120, 375]) {
     await window.setSize(width, 780);
     await until(async () => await more.isVisible() === (width === 375), 'navigation layout settles');

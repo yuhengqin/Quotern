@@ -91,7 +91,7 @@ Desktop 当前使用 Tauri 2 原生宿主、`src/preload/index.ts` 与 `tauri-tr
 
 两端 AppShell 常驻 [DashboardNavigation](../packages/dashboard/src/components/DashboardNavigation.tsx)。左侧为用量总览、会话、开发任务、额度规划和性能分析，右侧为模型价格、成就和全局设置。开发任务与额度规划仅本机可用，演示模式隐藏这两项。栏目使用真实路由链接、14px 文字和底部短线标记当前位置，保留 `aria-current`。日期选择继续使用胶囊样式。分享、刷新及桌面更新留在总览操作区。
 
-按导航容器和本地化文字的实际宽度逐项收纳，优先保留当前栏目和总览，设置始终可见。「更多」支持键盘打开、Escape 关闭和焦点恢复。切页后使用导航标明当前页，筛选区不重复放置大标题和图标，保留可访问的一级标题、口径说明和操作。浏览器后退沿访问历史返回，Desktop 使用 macOS 的 Command+[ 或 Windows / Linux 的 Alt+左方向键。编辑控件和打开的弹层优先处理键盘输入。
+各入口在文字前显示 16px 同色 Lucide 图标，图文间距 6px，装饰图标对读屏隐藏。设置按钮打开弹窗，保留原栏目选中状态。按导航容器和本地化文字的实际宽度布局。放不下全部图文时，先统一隐藏入口图标。文字仍放不下时再逐项收进「更多」，优先保留当前栏目和总览，设置始终可见。「更多」支持键盘打开、Escape 关闭和焦点恢复。切页后使用导航标明当前页，筛选区不重复放置大标题和图标，保留可访问的一级标题、口径说明和操作。浏览器后退沿访问历史返回，Desktop 使用 macOS 的 Command+[ 或 Windows / Linux 的 Alt+左方向键。编辑控件和打开的弹层优先处理键盘输入。
 
 [栏目访问状态](../packages/dashboard/src/hooks/useSectionHistory.ts) 仅在当前窗口内保存。首次从顶栏进入会话、开发任务和性能分析时继承最近的总览时间与 Agent 范围。首次进入栏目从顶部开始，切回来恢复各自的筛选和位置，重选当前栏目回到顶部并保留筛选。总览仍通过 [dashboard-return-state](../packages/dashboard/src/lib/dashboard-return-state.ts) 恢复日期、筛选、会话视图和滚动。会话详情或关联会话不会覆盖普通会话列表。从开发任务、额度规划或性能分析进入会话时保留专用返回入口，恢复原筛选、任务展开项或样本列表位置。验证从根地址启动、连续切换、页面尚在加载时切走、重选回顶、历史后退和不同语言下的收纳。两端构建后运行 `corepack pnpm test:dashboard-ui` 和 `corepack pnpm test:keeper-insights-ui`。
 

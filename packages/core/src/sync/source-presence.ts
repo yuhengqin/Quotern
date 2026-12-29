@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { resolveAntigravityBrainDirs } from '../parsers/antigravity.js';
+import { resolveAntigravityRoots } from '../parsers/antigravity.js';
 import { resolveAmpThreadsDir } from '../parsers/amp.js';
 import { clineSessionDataDir, findClineExtensionDirs } from '../parsers/cline.js';
 import {
@@ -130,7 +130,9 @@ export function isSyncSourcePresent(source: string): boolean {
     case 'muse':
       return anyExists([museSessionsDir()]);
     case 'antigravity':
-      return anyExists(resolveAntigravityBrainDirs());
+      return anyExists(resolveAntigravityRoots().flatMap(root => [
+        join(root, 'brain'), join(root, 'conversations'), join(root, 'conversation_summaries.db'),
+      ]));
     case 'openclaw':
       return anyExists(openclawRoots());
     case 'autoclaw':

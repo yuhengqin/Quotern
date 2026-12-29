@@ -49,7 +49,7 @@ export function validateBackupSessions(value: ObjectValue, source: string): void
     requireValid(object(file) && object(file.context) && text(file.context.sessionId) && typeof file.complete === 'boolean'
       && ['size', 'mtimeMs', 'ino', 'offset'].every(key => number(file[key])) && text(file.guard));
     requireValid(optional(file.context, ['parentId', 'projectLabel', 'observationModel', 'insightTurnId', 'insightModel'], text));
-    requireValid(optional(file, ['usageRevision', 'commandRevision'], ordinal));
+    requireValid(optional(file, ['usageRevision', 'commandRevision', 'titleRevision'], ordinal));
     requireValid(optional(file.context, ['observationCodexOrdinal'], ordinal));
     requireValid(optional(file.context, ['observationCodexSnapshot'], text));
     requireValid(optional(file.context, ['observationCodexSessionRef'], isUsageRef));

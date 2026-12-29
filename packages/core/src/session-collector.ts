@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { museRecords, orderedMuseFiles } from './parsers/muse.js';
-import { createReadStream } from 'node:fs';
+import { createReadStream, type Stats } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { basename, join, dirname, sep } from 'node:path';
 import { lock } from 'proper-lockfile';
 import { withDataTransaction } from './data-transaction.js';
 import { createJsonlLineReader } from './parsers/jsonl-tail.js';
@@ -14,7 +14,8 @@ import { aggregateSessionMetrics, type SessionMetricOptions, type SessionMetrics
 import type { SessionTimingEvent } from './task-timing.js';
 import { clearProjectResolutionCache } from './session-project.js';
 import { mergeSessionObservation, type SessionObservation } from './session-observation.js';
-import { extractSessionTitle, sessionTitleKey, type SessionTitle } from './session-titles.js';
+import { collectSessionTitle, readAntigravityNames, sessionTitleKey, type SessionTitle } from './session-titles.js';
+import { resolveAntigravityRoots } from './parsers/antigravity.js';
 import { extractSessionEvidence, type SessionEvidence } from './session-insights.js';
 import { extractSessionObservations } from './session-observation.js';
 import { createCodexLineReader, logicalCodexPath } from './parsers/codex-log-reader.js';
@@ -30,6 +31,7 @@ const USAGE_REVISION = new Map([['codex', 1], ['claude', 2], ['pi', 1], ['omp', 
 interface FileSnapshot {
   usageRevision?: number;
   commandRevision?: number;
+  titleRevision?: number;
   evidence?: Record<string, SessionEvidence>;
   complete: boolean;
   size: number;
@@ -184,6 +186,56 @@ async function saveSource(path: string, value: SourceSnapshot): Promise<void> {
   } finally { await unlink(temporary).catch(() => {}); }
 }
 
+function sessionFileStamp(st: Stats, wal: Stats | null) {
+  return {
+    size: st.size + (wal?.size ?? 0), mtimeMs: Math.max(st.mtimeMs, wal?.mtimeMs ?? 0),
+    ino: st.ino, offset: st.size,
+  };
+}
+
+function atEndOfFile(file: FileSnapshot, stamp: ReturnType<typeof sessionFileStamp>): boolean {
+  return file.size === stamp.size && file.mtimeMs === stamp.mtimeMs && file.ino === stamp.ino && file.offset === stamp.offset;
+}
+
+/** The summary index has its own lifetime. Replacing a step database must not discard its name. */
+async function refreshAntigravityNames(next: SourceSnapshot, sessionsChanged: boolean): Promise<boolean> {
+  let dirty = false;
+  const files = Object.entries(next.files);
+  for (const root of resolveAntigravityRoots()) {
+    const path = join(root, 'conversation_summaries.db');
+    const inputs = files.filter(([key]) => key !== path && key.startsWith(root + sep));
+    if (!inputs.length) continue;
+    const st = await stat(path).catch(() => null);
+    if (!st?.isFile()) continue;
+    const stamp = sessionFileStamp(st, await stat(path + '-wal').catch(() => null));
+    const old = next.files[path];
+    if (!sessionsChanged && old?.complete && atEndOfFile(old, stamp)) continue;
+    const names = readAntigravityNames(path);
+    if (!names) continue;
+    const titles = { ...old?.titles }, evidence = { ...old?.evidence };
+    for (const [, file] of inputs) {
+      const { sessionId } = file.context;
+      const name = names.get(sessionId);
+      if (!name) continue;
+      if (name.title) titles[sessionId] = { title: name.title, priority: 1 };
+      else delete titles[sessionId];
+      const key = JSON.stringify([sessionId, 'metadata:agent-name']);
+      const first = name.agentNickname && Object.values(file.messages)[0];
+      if (first) evidence[key] = {
+        source: 'antigravity', sessionId, id: 'metadata:agent-name', kind: 'metadata',
+        timestamp: first.timestamp, agentNickname: name.agentNickname,
+      };
+      else delete evidence[key];
+    }
+    next.files[path] = {
+      complete: true, ...stamp, guard: '',
+      context: { sessionId: basename(path, '.db') }, messages: {}, titles, evidence,
+    };
+    dirty = true;
+  }
+  return dirty;
+}
+
 /** Independent cursors allow initial backfill even when Token parsing is at EOF. */
 export async function syncSessionSource(
   dataDir: string,
@@ -220,11 +272,13 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         // Only known shell calls need the new command evidence. Missing archives keep their last projection.
         const refreshCommands = !old?.commandRevision && (source === 'codex' || source === 'claude')
           && Object.values(old?.evidence ?? {}).some(e => e.operation?.kind === 'command');
-        const reusable = migrated && old?.complete && !refreshCommands && (usageRevision === undefined || old.usageRevision === usageRevision);
-        const dbStamp = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
-        const mtimeMs = Math.max(st.mtimeMs, dbStamp?.mtimeMs ?? 0);
-        const size = st.size + (dbStamp?.size ?? 0);
-        if (reusable && old.size === size && old.mtimeMs === mtimeMs && old.ino === st.ino && old.offset === st.size) continue;
+        // The first title-aware sync must see names before the existing EOF cursor.
+        const inlineTitles = source === 'pi' || source === 'dsh';
+        const reusable = migrated && old?.complete && !refreshCommands && (!inlineTitles || old.titleRevision === 1)
+          && (usageRevision === undefined || old.usageRevision === usageRevision);
+        const wal = input.kind === 'sqlite' ? await stat(`${input.path}-wal`).catch(() => null) : null;
+        const stamp = sessionFileStamp(st, wal);
+        if (reusable && atEndOfFile(old, stamp)) continue;
         let append = false;
         if (reusable && input.kind === 'jsonl' && old.ino === st.ino && st.size > old.offset && old.size <= st.size) {
           append = old.guard === await prefixGuard(input.path, old.offset);
@@ -256,8 +310,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
             for (const item of source === 'muse' ? museRecords(record) : [record]) {
             const record = item;
             const message = extractSessionMessage(source, record, context);
-            const named = extractSessionTitle(source, record, context.sessionId);
-            if (named && named.value.priority >= (titles[named.sessionId]?.priority ?? 0)) titles[named.sessionId] = named.value;
+            collectSessionTitle(titles, source, record, context);
             if (message) messages[JSON.stringify([message.sessionId, message.id])] = message;
             for (const observation of extractSessionObservations(source, record, context, matchRelease)) addObservation(observation);
             for (const event of extractSessionEvidence(source, record, context)) {const {workingDirectory: _localDirectory,...safe}=event; evidence[JSON.stringify([event.sessionId,event.id])] = safe;}
@@ -269,7 +322,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
           const snapshotTimings: SessionTimingEvent[] = [];
           const snapshotObservations: SessionObservation[] = [];
           const snapshotEvidence: SessionEvidence[] = [];
-          for (const message of readSessionSnapshot(input, source, context, snapshotTimings, snapshotObservations, snapshotEvidence)) messages[JSON.stringify([message.sessionId, message.id])] = message;
+          for (const message of readSessionSnapshot(input, source, context, snapshotTimings, snapshotObservations, snapshotEvidence, titles)) messages[JSON.stringify([message.sessionId, message.id])] = message;
           for (const event of snapshotEvidence) {const {workingDirectory: _localDirectory,...safe}=event;evidence[JSON.stringify([event.sessionId,event.id])] = safe;}
           for (const event of snapshotTimings) addTiming(event);
           for (const event of snapshotObservations) addObservation(event);
@@ -292,8 +345,9 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         }
         next.files[input.path] = {
           ...(usageRevision !== undefined ? { usageRevision } : {}),
+          ...(inlineTitles ? { titleRevision: 1 } : {}),
           ...(source === 'codex' || source === 'claude' ? { commandRevision: 1 } : {}),
-          complete: fileComplete, size, mtimeMs, ino: st.ino, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '',
+          complete: fileComplete, ...stamp, offset, guard: input.kind === 'jsonl' ? await prefixGuard(input.path, offset) : '',
           context, messages, timings, observations, titles, evidence,
         };
         dirty = true;
@@ -309,6 +363,7 @@ async function syncSessionSourceUnlocked(dataDir: string, source: string, discov
         dirty = true;
       }
     }
+    if (source === 'antigravity' && await refreshAntigravityNames(next, dirty)) dirty = true;
     next.complete = next.complete && Object.values(next.files).every((file) => file.complete);
     if (previous?.complete !== next.complete) dirty = true;
     if (!dirty) return false;

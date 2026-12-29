@@ -4,6 +4,7 @@ import { codexHomeCandidates, opencodeDbPath } from './paths.js';
 import { codexLedgerDbPaths, newestCodexLedgerPaths } from './parsers/codex-ledger.js';
 import { queryDbJson } from './parsers/sqlite.js';
 import type { SessionActivity } from './session-observation.js';
+import type { SessionFileContext } from './session-sources.js';
 
 export interface SessionTitle { title: string; priority: number }
 export const sessionTitleKey = (source: string, sessionId: string) => JSON.stringify([source, sessionId]);
@@ -14,12 +15,69 @@ export function cleanSessionTitle(value: unknown): string | undefined {
   return value.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || undefined;
 }
 
-export function extractSessionTitle(source: string, record: Record<string, unknown>, fallbackId: string): { sessionId: string; value: SessionTitle } | null {
+export function extractSessionTitle(source: string, record: Record<string, unknown>, fallbackId: string): { sessionId: string; value: SessionTitle | null } | null {
+  if (source === 'pi' && record.type === 'session_info') {
+    if (!fallbackId || typeof record.name !== 'string') return null;
+    const title = cleanSessionTitle(record.name);
+    return { sessionId: fallbackId, value: title ? { title, priority: 1 } : null };
+  }
+  if (source === 'dsh' && record.type === 'session/title' && record.isSeeded !== true) {
+    const data = record.data as { title?: unknown; source?: { kind?: unknown } } | undefined;
+    const kind = data?.source?.kind;
+    // DSH's provisional "fallback" can be the first user message verbatim.
+    if (!fallbackId || typeof data?.title !== 'string' || (kind !== 'provider' && kind !== 'user' && kind !== 'manual')) return null;
+    const title = cleanSessionTitle(data.title);
+    return { sessionId: fallbackId, value: title ? { title, priority: kind === 'provider' ? 1 : 2 } : null };
+  }
   if (source !== 'claude' || !['custom-title', 'ai-title'].includes(String(record.type))) return null;
   const custom = record.type === 'custom-title';
   const title = cleanSessionTitle(custom ? record.customTitle : record.aiTitle);
   const sessionId = typeof record.sessionId === 'string' ? record.sessionId : fallbackId;
   return title && sessionId ? { sessionId, value: { title, priority: custom ? 2 : 1 } } : null;
+}
+
+export function collectSessionTitle(titles: Record<string, SessionTitle>, source: string, record: Record<string, unknown>, context: SessionFileContext): void {
+  if (source === 'dsh' && context.parentId) {
+    // v1 declares the inherited prefix up front. Later formats mark its end in the stream.
+    if (record.type === 'session/end-seed' && (record.data as { inherited?: unknown })?.inherited === true) {
+      delete titles[context.sessionId];
+      return;
+    }
+    if (context.inheritedThrough !== undefined && typeof record.seq === 'number' && record.seq <= context.inheritedThrough) return;
+  }
+  const named = extractSessionTitle(source, record, context.sessionId);
+  if (!named) return;
+  if (!named.value) delete titles[named.sessionId];
+  else if (named.value.priority >= (titles[named.sessionId]?.priority ?? 0)) titles[named.sessionId] = named.value;
+}
+
+interface AntigravityName { title?: string; agentNickname?: string }
+
+/** Read each variant's independent index once per sync. Never project preview or message chunks. */
+export function readAntigravityNames(path: string): Map<string, AntigravityName> | undefined {
+  const options = { readOnly: true, timeout: 2000, maxBuffer: 32 * 1024 * 1024 };
+  const names = new Map<string, AntigravityName>();
+  try {
+    const columns = new Set(queryDbJson(path, "PRAGMA table_info(conversation_summaries)", options).map(row => row.name));
+    if (!columns.has('conversation_id') || !columns.has('title')) return;
+    const agent = columns.has('agent_name') ? ', agent_name' : '';
+    for (const row of queryDbJson(path, `SELECT conversation_id, title${agent} FROM conversation_summaries`, options)) {
+      if (typeof row.conversation_id !== 'string') continue;
+      names.set(row.conversation_id, { title: cleanSessionTitle(row.title), agentNickname: cleanSessionTitle(row.agent_name) });
+    }
+  } catch {
+    // Keep the last successful names if the app is replacing or locking its database.
+    return;
+  }
+  try {
+    // Some child conversations have only a title row (-1) in the search index.
+    for (const row of queryDbJson(path, 'SELECT conversation_id, title FROM conversations_fts WHERE chunk_index = -1', options)) {
+      if (typeof row.conversation_id === 'string' && !names.has(row.conversation_id)) {
+        names.set(row.conversation_id, { title: cleanSessionTitle(row.title) });
+      }
+    }
+  } catch { /* Older databases and SQLite builds without FTS still have the primary index. */ }
+  return names;
 }
 
 const indexCache = new Map<string, { stamp: string; titles: Map<string, string> }>();

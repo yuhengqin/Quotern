@@ -136,7 +136,11 @@ Claude 和 Codex 的文件快照用 `usageRevision` 单独记录会话计量规�
 - Claude 的一次调用沿用首次有效计量时间，流式更新对五个分项分别取最大值，同时保留已有的缓存写入时长和服务档位。缺少时长分项不等于零，迟到片段不能降低已确认的一小时或五分钟写入量。新增分项只占用尚未归类的写入量，分项合计不超过实际写入总量。上下文的观察时间单独记录。
 - Codex 复用[用量差分规则](../packages/core/src/parsers/codex-usage.ts)。有单次报告时优先用报告，否则按模型跟踪累计值，首条可计量的累计值计入用量，不能据此推断一次调用。相同累计快照不重复计量。事件序号包括空的 `info` 对象或时钟无效的通知，独立压缩不推进普通请求序号和累计值。父子会话仍按继承前缀排除回放。归档或压缩导致路径变化时，在同一 Codex 目录和同名日志内核对会话、时间、模型及日志或请求摘要。若仍有旧路径快照，重读归档时同时保留 v1.1.3 的计量摘要。归档也已离线时，只用相同文件摘要或经新旧摘要双向核实的用量匹配。可按原顺序核对显式零值、单次总量和各模型累计值，无法完整还原并核对的记录继续保留。新版本中同一时刻的多次调用按各自序号保留，未匹配的离线记录继续可查。参见[归档升级回归](../packages/core/test/codex-compressed.test.ts)。
 
-Schema 9 保存 Claude 的命名元数据，custom-title 优先于 ai-title。会话活动接口另外读取 Codex session_index.jsonl 的 thread_name、最新 state 数据库的 threads.name，以及 OpenCode session.title；独立改名无需 Token 日志追加即可生效。Codex 不读取可能包含提示词的 title / first_user_message 列，所有来源都不截取聊天正文生成标题。标题清理控制字符并限制为 200 字符；只挂到已聚合出的会话。界面以会话名称为主、项目为副标题，缺名时使用 Agent 和短会话 ID。首页保留 6 条，全量会话在弹窗内按名称、项目、模型、ID 搜索并按 Agent 筛选，每页 12 条。
+会话只使用来源提供的命名信息，不截取聊天正文生成标题。标题会清理控制字符并限制为 200 字符，只显示在已聚合出的会话上。没有标题时，会话列表和详情按昵称、角色、未命名的顺序显示，并保留短会话 ID。昵称可搜索，不写进标题字段。
+
+- 从 Schema 9 起，Claude 的 `custom-title` 优先于 `ai-title`。查询时另读 Codex 的 `session_index.jsonl` 中的 `thread_name`、最新 state 数据库的 `threads.name` 和 OpenCode 的 `session.title`。Codex 的 `title` 和 `first_user_message` 可能包含提示词，不作为标题。
+- pi 采用最后一条 `session_info.name`，空名称清除旧标题。DeepSeek Harness 的普通及压缩日志均读取 `session/title` 的 `data.title`，手动命名优先于模型标题，排除继承前缀和可能包含原始提示词的 `fallback`。子会话的 `subagent/descriptor` 中的 `data.label` 作为昵称。这两类文件用 `titleRevision` 记录是否已扫描命名事件，旧文件在升级后首次同步时补读一次。暂时离线的文件保留快照，重新发现后再补读。
+- Antigravity 的应用、IDE 和 CLI 分别读取各自的 `conversation_summaries.db`。按会话 ID 匹配 `conversation_summaries.title` 和 `agent_name`，主表缺行时才使用 `conversations_fts` 中 `chunk_index = -1` 的标题。不读取预览或正文列。每次同步独立检查索引，单独改名或清空标题无需追加会话消息，索引或记录暂不可用时保留上次取得的名称。
 
 `GET /functions/tud-session-activity` 使用与主面板相同的日期及 Agent 筛选，返回最近活动、上下文、逐会话 Token 与按事件计费归属。上下文容量只采用来源明确记录的数字，最近请求输入标为估计；Claude 压缩后采用 postTokens，没有该数字时清除旧占用，显示压缩后用量未知。最近活动不证明 Agent 正在执行。贡献名为“本机 Token 消耗占比”，保留未归属 Token；会话与桶口径不一致时明确标记并用两者较大的总量作为分母。
 

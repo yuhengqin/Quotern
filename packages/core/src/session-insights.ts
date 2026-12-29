@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { SessionActivity } from './session-observation.js';
 import type { SessionMessage } from './session-metrics.js';
 import { sessionResumeCommand } from './session-resume.js';
+import { cleanSessionTitle } from './session-titles.js';
 import { diagnoseSession, operationForCall, operationForResult, operationProjectKey, type SessionOperation, type SessionDiagnostics } from './session-diagnostics.js';
 import { createSessionDispatchIndex, sessionDispatches, type SessionDispatch } from './session-dispatch.js';
 
@@ -74,6 +75,10 @@ export function extractSessionEvidence(source: string, record: Obj, context: Evi
   if (source === 'dsh' && record.type === 'session') {
     context.sessionId = str(record.id) || context.sessionId;
     if (str(record.parentSession)) emit('metadata', 'parent', { parentId: str(record.parentSession), relationKind: 'fork' });
+  }
+  if (source === 'dsh' && record.type === 'subagent/descriptor' && record.isSeeded !== true) {
+    const agentNickname = cleanSessionTitle(obj(record.data).label);
+    if (agentNickname) emit('metadata', 'agent-name', { agentNickname });
   }
   if (source === 'claude' && str(record.cwd)) { context.insightProjectKey = operationProjectKey(str(record.cwd)); emit('metadata', 'cwd', { workingDirectory: str(record.cwd), projectKey: context.insightProjectKey }); }
   const turnId = str(p.turn_id) || context.insightTurnId;

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { geminiHome, kimiDesktopCodeHome, opencodeDbPath, opencodeMessagesDir, codexSessionsDirs } from './paths.js';
+import { kimiDesktopCodeHome, opencodeDbPath, opencodeMessagesDir, codexSessionsDirs } from './paths.js';
 import { listClaudeProjectFiles } from './parsers/claude.js';
 import { findCodexLogFiles } from './parsers/codex-log-reader.js';
 import { resolveGrokBuildSessions } from './parsers/grok.js';
@@ -15,7 +15,8 @@ import { findPiSessionFiles } from './parsers/pi.js';
 import { findOmpSessionFiles, ompAgentDirCollidesWithPi } from './parsers/omp.js';
 import { listDshSessionFiles, decodeDsh } from './parsers/dsh.js';
 import { resolveKimiCodeWireFiles, resolveKimiLegacyWireFiles } from './parsers/kimi.js';
-import { antigravityProjectFromPath, listAntigravityTranscripts } from './parsers/antigravity.js';
+import { antigravityProjectFromPath, listAntigravityTranscripts, resolveAntigravityRoots } from './parsers/antigravity.js';
+import { collectSessionTitle, type SessionTitle } from './session-titles.js';
 import { zcodeDbPath, isZcodeNativeMessage } from './parsers/zcode.js';
 import { queryDbJson, readSqliteWithSnapshot } from './parsers/sqlite.js';
 import type { SessionMessage } from './session-metrics.js';
@@ -295,8 +296,8 @@ export async function discoverSessionInputs(source: string): Promise<{ inputs: S
   else if (source === 'zcode') paths = existsSync(zcodeDbPath()) ? [zcodeDbPath()] : [];
   else if (source === 'antigravity') {
     const dbs: string[] = [];
-    for (const variant of ['antigravity', 'antigravity-ide', 'antigravity-cli']) {
-      const dir = join(geminiHome(), variant, 'conversations');
+    for (const root of resolveAntigravityRoots()) {
+      const dir = join(root, 'conversations');
       dbs.push(...walkFiles(dir, (p) => p.endsWith('.db') && basename(p) !== 'db.sqlite'));
       if (walkFiles(dir, (p) => p.endsWith('.pb')).some((p) => !existsSync(p.slice(0, -3) + '.db'))) complete = false;
     }
@@ -412,7 +413,7 @@ export function antigravityStepMessage(hex: string, completedFirst = false): { r
   return null;
 }
 
-export function readSessionSnapshot(input: SessionInput, source: string, context: SessionFileContext, timings?: SessionTimingEvent[], observations?: SessionObservation[], evidence?: SessionEvidence[]): CollectedSessionMessage[] {
+export function readSessionSnapshot(input: SessionInput, source: string, context: SessionFileContext, timings?: SessionTimingEvent[], observations?: SessionObservation[], evidence?: SessionEvidence[], titles?: Record<string, SessionTitle>): CollectedSessionMessage[] {
   const messages: CollectedSessionMessage[] = [];
   if (input.kind === 'sqlite') {
     for (const row of databaseMessages(input.path, source)) {
@@ -457,6 +458,7 @@ export function readSessionSnapshot(input: SessionInput, source: string, context
   });
   for (const record of records) {
     const message = extractSessionMessage(source, record, context);
+    if (titles) collectSessionTitle(titles, source, record, context);
     if (message) messages.push(message);
     observations?.push(...extractSessionObservations(source, record, context));
     evidence?.push(...extractSessionEvidence(source, record, context));

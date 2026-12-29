@@ -24,8 +24,12 @@ const VARIANT_DIRS = [
   { dir: 'antigravity', collector: ANTIGRAVITY_COLLECTOR_APP },
 ] as const;
 
+export function resolveAntigravityRoots(home = geminiHome()): string[] {
+  return VARIANT_DIRS.map((v) => join(home, v.dir));
+}
+
 export function resolveAntigravityBrainDirs(home = geminiHome()): string[] {
-  return VARIANT_DIRS.map((v) => join(home, v.dir, 'brain'));
+  return resolveAntigravityRoots(home).map(root => join(root, 'brain'));
 }
 
 /** Infer collector from absolute transcript path (cli/ide before bare antigravity). */

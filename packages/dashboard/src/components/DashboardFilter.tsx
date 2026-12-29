@@ -1,176 +1,32 @@
-import type { DashboardToolUsageRow } from '../lib/dashboard-model.ts';
-import { useMemo, useRef } from 'react';
-import { useTranslation } from 'quotern-i18n/react';
-import { Xmark } from '@gravity-ui/icons';
-import {
-  Button,
-  ButtonGroup,
-  Label,
-  ListBox,
-  Select,
-} from '@heroui/react';
+import { useMemo } from 'react';
 import { FilterChromeActions } from '@/components/FilterChromeActions';
-import { ProviderIcon } from '@/components/ProviderIcon';
-import { sourceLabel } from '../lib/tokens';
-import { DashboardTimeRangeControl } from './DashboardTimeRangeControl';
+import type { DashboardToolUsageRow } from '../lib/dashboard-model';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import type { DashboardRange } from '../lib/dashboard-range';
-import { FilterSelectPopover } from './FilterMenu';
+import { usePageFilters } from '../hooks/usePageFilters';
+import { PageFilterBar } from './PageFilterBar';
 
+export { ToolChannelSelect } from './ToolChannelSelect';
 export { DASHBOARD_RANGE_DAYS, type DashboardRange } from '../lib/dashboard-range';
 
-export function DashboardFilter({
-  value,
-  onChange,
-  tools,
-  selectedTools,
-  onToolsChange,
-  customRange = null,
-  onCustomRangeChange,
-  disabled = false,
-}: {
+export function DashboardFilter({ value, customRange, onChange, onCustomRangeChange, tools, selectedTools, onToolsChange }: {
   value: DashboardRange;
+  customRange: DashboardDateRange | null;
   onChange: (value: DashboardRange) => void;
+  onCustomRangeChange: (range: DashboardDateRange) => void;
   tools: DashboardToolUsageRow[];
-  /** Empty = all available tools. */
   selectedTools: string[];
   onToolsChange: (sources: string[]) => void;
-  customRange?: DashboardDateRange | null;
-  onCustomRangeChange: (range: DashboardDateRange) => void;
-  /** When true, ignore range/tool changes (e.g. while local range sync runs). */
-  disabled?: boolean;
 }) {
-  const { t } = useTranslation();
-  const availableTools = useMemo(
-    () => tools.filter((tool) => tool.tokens > 0),
-    [tools],
-  );
-
-  return (
-    <div className="mb-5 flex min-w-0 select-none flex-wrap items-center gap-2" aria-label={t('usage.filter.conditions')}>
-      <DashboardTimeRangeControl value={value} customRange={customRange} onChange={onChange} onCustomRangeChange={onCustomRangeChange} disabled={disabled} />
-
-      {/* Reserve the Agent slot so time controls stay stable as data changes. */}
-      <div className="flex min-h-8 min-w-0 shrink-0 items-center">
-        {availableTools.length > 0 || selectedTools.length > 0 ? (
-          <ToolChannelSelect
-            selectedTools={selectedTools}
-            tools={availableTools}
-            onChange={(sources) => {
-              if (disabled) return;
-              onToolsChange(sources);
-            }}
-          />
-        ) : null}
-      </div>
-
-      <div className="ml-auto min-w-0 max-w-full">
-        <FilterChromeActions />
-      </div>
-    </div>
-  );
-}
-
-/** The dashboard's single, compact multi-select entry point for tools. */
-export function ToolChannelSelect({
-  ariaLabel,
-  tools,
-  selectedTools,
-  onChange,
-}: {
-  ariaLabel?: string;
-  tools: Pick<DashboardToolUsageRow, 'source'>[];
-  selectedTools: string[];
-  onChange: (sources: string[]) => void;
-}) {
-  const { t } = useTranslation();
-  const sources = useMemo(
-    () => [...new Set([...tools.map((tool) => tool.source), ...selectedTools])],
-    [tools, selectedTools],
-  );
-  const hasSelection = selectedTools.length > 0;
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  return (
-    <ButtonGroup className="shrink-0">
-      <Select
-        aria-label={ariaLabel ?? t('usage.filter.agent')}
-        className="w-fit max-w-52 text-xs"
-        selectionMode="multiple"
-        value={selectedTools}
-        variant="secondary"
-        onChange={(keys) => {
-          const next = Array.isArray(keys)
-            ? keys.map(String)
-            : keys == null
-              ? []
-              : [String(keys)];
-          onChange(next.filter((source) => sources.includes(source)));
-        }}
-      >
-        <Label className="sr-only">Agent</Label>
-        <Select.Trigger
-          ref={triggerRef}
-          className={`!h-8 !min-h-8 !w-fit max-w-52 !items-center !py-0 ps-3 pe-8 !text-xs font-normal ${
-            hasSelection ? '!rounded-r-none' : '!rounded-full'
-          }`}
-        >
-          <Select.Value className="min-w-0 max-w-40 !text-xs !leading-4">
-            {() => {
-              if (selectedTools.length === 0) return t('usage.filter.allAgents');
-              if (selectedTools.length > 1) return t('usage.filter.selectedAgents', { count: selectedTools.length });
-
-              const [source] = selectedTools;
-              return source ? (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <ProviderIcon provider={source} size={18} />
-                  <span className="truncate">{sourceLabel(source)}</span>
-                </span>
-              ) : t('usage.filter.allAgents');
-            }}
-          </Select.Value>
-          <Select.Indicator className="size-3.5 text-muted" />
-        </Select.Trigger>
-        <FilterSelectPopover
-          className="w-50 rounded-xl bg-surface shadow-md"
-          placement="bottom start"
-        >
-          <ListBox aria-label={t('usage.filter.agentList')} selectionMode="multiple">
-            {sources.map((source) => (
-              <ListBox.Item
-                className="py-1 rounded-lg px-1.5 text-xs gap-2!"
-                id={source}
-                key={source}
-                textValue={sourceLabel(source)}
-              >
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-md ">
-                  <ProviderIcon provider={source} size={18} />
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {sourceLabel(source)}
-                </span>
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            ))}
-          </ListBox>
-        </FilterSelectPopover>
-      </Select>
-      {hasSelection ? (
-        <Button
-          aria-label={t('usage.filter.clearAgents')}
-          className="!h-8 !min-h-8 !w-8 !min-w-8 !rounded-l-none !rounded-r-full p-0"
-          size="sm"
-          isIconOnly
-          variant="tertiary"
-          onPress={() => {
-            onChange([]);
-            triggerRef.current?.focus();
-          }}
-        >
-          <ButtonGroup.Separator />
-          <Xmark className="size-3.5" />
-        </Button>
-      ) : null}
-    </ButtonGroup>
-  );
+  const filters = usePageFilters({ time: { value, customRange }, sources: selectedTools }, ({ time, sources }) => {
+    if (time?.customRange) onCustomRangeChange(time.customRange);
+    else if (time) onChange(time.value);
+    if (sources) onToolsChange(sources);
+  });
+  const agents = useMemo(() => tools.filter(tool => tool.tokens > 0).map(({ source }) => ({ source })), [tools]);
+  return <div className="mb-5">
+    <PageFilterBar filters={filters} agents={agents}>
+      <div className="ms-auto min-w-0 max-w-full"><FilterChromeActions /></div>
+    </PageFilterBar>
+  </div>;
 }

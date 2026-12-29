@@ -84,7 +84,7 @@ export function useFilterSearch(query: string, onChange: (query: string) => void
   return { searchQuery, searchInput, searchClearPress, changeSearch, clearSearch, resetSearch, cancelSearchTimer, composingSearch };
 }
 
-export function FilterSearch({ search, label, placeholder, className, maxLength, submitLabel }: {
+export function FilterSearch({ search, label, placeholder, className, maxLength, submitLabel = label }: {
   search: ReturnType<typeof useFilterSearch>;
   label: string;
   placeholder: string;
@@ -96,10 +96,10 @@ export function FilterSearch({ search, label, placeholder, className, maxLength,
   return <SearchField name="q" aria-label={label} variant="secondary" className={className} value={searchQuery} onChange={next => changeSearch(next)} onClear={clearSearch}>
     <Label className="sr-only">{label}</Label>
     <SearchField.Group className="!h-8 !min-h-8">
-      {submitLabel ? <Button slot={null} isIconOnly variant="ghost" aria-label={submitLabel}
+      <Button slot={null} isIconOnly variant="ghost" aria-label={submitLabel}
         className="ms-1 !size-7 !min-h-7 !min-w-7 !p-0" onPress={() => changeSearch(searchQuery, true)}>
         <SearchField.SearchIcon className="!ms-0" />
-      </Button> : <SearchField.SearchIcon />}
+      </Button>
       <SearchField.Input ref={searchInput} className="min-w-0 !text-xs" placeholder={placeholder} maxLength={maxLength}
         onCompositionStart={() => { cancelSearchTimer(); composingSearch.current = true; }}
         onCompositionEnd={event => { composingSearch.current = false; changeSearch(event.currentTarget.value, true); }}

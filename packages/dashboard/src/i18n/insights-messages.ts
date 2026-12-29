@@ -43,7 +43,6 @@ const entries = {
   'insights.retry': ['重试', 'Retry', '再試行'],
   'insights.emptyPerformance': ['所选范围没有有效响应样本', 'No valid response samples in this range', 'この期間に有効な応答サンプルがありません'],
   'insights.emptyPerformanceHint': ['可扩大时间范围或清除筛选。只有日志提供足够计时证据时才会产生样本。', 'Try a wider period or clear filters. Samples require sufficient timing evidence in local logs.', '期間を広げるか絞り込みを解除してください。ログに十分な時間情報がある場合にのみサンプルが作成されます。'],
-  'insights.clear': ['清除筛选', 'Clear filters', '絞り込みを解除'],
   'insights.noMetric': ['暂无有效样本', 'No valid samples', '有効なサンプルなし'],
 } satisfies Record<string, readonly [string, string, string]>;
 
@@ -64,7 +63,7 @@ const korean: Record<keyof typeof entries, string> = {
   'insights.error': '데이터를 불러오지 못했습니다. 다시 시도하세요. 이전 실행 버전에서는 지원하지 않을 수 있습니다.',
   'insights.retry': '다시 시도', 'insights.emptyPerformance': '선택한 기간에 유효한 응답 샘플이 없습니다',
   'insights.emptyPerformanceHint': '기간을 넓히거나 필터를 해제하세요. 로그에 충분한 시간 정보가 있어야 샘플이 생성됩니다.',
-  'insights.clear': '필터 해제', 'insights.noMetric': '유효한 샘플 없음',
+  'insights.noMetric': '유효한 샘플 없음',
 };
 export const insightsMessages: Record<SupportedLocale, Record<string, string>> = Object.fromEntries(
   (['zh-CN', 'en', 'ja', 'ko'] as const).map(locale => [locale, Object.fromEntries(Object.entries(entries).map(([key, values]) => [key, locale === 'ko' ? korean[key as keyof typeof korean] : values[locale === 'zh-CN' ? 0 : locale === 'en' ? 1 : 2]]))]),

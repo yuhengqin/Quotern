@@ -160,7 +160,10 @@ export function DashboardTimeRangeControl({ value, onChange, customRange = null,
           type="button"
           disabled={disabled}
           aria-label={t('usage.filter.clearCustomRange')}
-          onClick={() => handleSelect(selectedRange)}
+          onClick={() => {
+            handleSelect(selectedRange);
+            groupRef.current?.querySelector<HTMLButtonElement>(`[data-range-key="${selectedRange}"]`)?.focus();
+          }}
           className="pressable-control inline-flex size-5 items-center justify-center rounded-full text-muted hover:bg-default hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40"
         >
           <Xmark className="size-3" aria-hidden="true" />

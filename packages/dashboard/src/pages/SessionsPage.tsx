@@ -4,7 +4,9 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button } from '@heroui/react';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
-import { DashboardTimeRangeControl } from '../components/DashboardTimeRangeControl';
+import { PageFilterBar } from '../components/PageFilterBar';
+import { usePageFilters } from '../hooks/usePageFilters';
+import { sessionActivityFacets } from '../lib/session-activity';
 import { HelpPopover } from '../components/HelpPopover';
 import { FocusedSession, SessionAttributionSummary, SessionBrowser, SessionCoverageNote } from '../components/SessionActivityPanel';
 import { useSessionActivity } from '../hooks/useSessionActivity';
@@ -16,8 +18,7 @@ import { isDemoMode } from '@/lib/demo-runtime';
 import { DEFAULT_STATS_TIMEZONE } from '../lib/stats-timezone';
 import { sourceLabel } from '../lib/tokens';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
-import { parseSessionPageSearch, selectSessionPageRange, sessionAttributionKey, sessionPageRows, sessionTimeRangeControl, updateSessionPageSearch, type SessionPageSearch } from '../lib/session-page';
-import type { DashboardRange } from '../lib/dashboard-range';
+import { parseSessionPageSearch, sessionTimePatch, sessionAttributionKey, sessionPageRows, sessionTimeRangeControl, updateSessionPageSearch, type SessionPageSearch } from '../lib/session-page';
 import '../i18n/insights-messages';
 
 const backClass = '-ml-2 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-2 text-xs text-muted hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent';
@@ -68,9 +69,19 @@ export function SessionsPage() {
   const update = (patch: Partial<SessionPageSearch>) => {
     void navigate({ to: '/sessions', search: previous => parseSessionPageSearch({ ...updateSessionPageSearch(parseSessionPageSearch(previous), patch) }, { firstPageOnly: demo }), replace: !('page' in patch), resetScroll: false });
   };
-  const changeTimeRange = (next: DashboardRange | DashboardDateRange) => {
-    void navigate({ to: '/sessions', search: previous => selectSessionPageRange(parseSessionPageSearch(previous), next), resetScroll: false });
-  };
+  // A drill-down may constrain the list independently of its editable filters.
+  const editableScope = search.scopeSources.length > 0 && !search.group && !search.sources.length;
+  const filters = usePageFilters({
+    time: timeControl, sources: editableScope ? search.scopeSources : search.sources,
+    project: search.project, q: search.q, model: search.model ?? '',
+  }, ({ time, sources, ...fields }) => update({
+    ...fields, ...(time ? sessionTimePatch(time) : {}),
+    ...(sources ? (editableScope ? { scopeSources: sources } : { sources }) : {}),
+  }));
+  const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, search.q, search.sources, search.project),
+    [pageData, rows, search.q, search.sources, search.project]);
+  const models = useMemo(() => pageData?.facets.models ?? [...new Set(rows.flatMap(row =>
+    row.modelNames ?? row.models?.map(model => model.model) ?? [row.model]))].filter(model => model !== 'unknown').sort(), [pageData, rows]);
 
   useSectionVisit('/sessions', search, Boolean(list.currentData) && !list.loading);
   // Desktop notifications may focus a session without resetting the router scroll.
@@ -82,15 +93,18 @@ export function SessionsPage() {
     <header className="min-w-0">
       <SessionBackLink search={search} />
       <h1 className="sr-only">{t('usage.activity.pageTitle')}</h1>
-      {!target && (search.scopeSources.length > 1 || (search.scopeSources.length === 1 && (search.sources.length > 0 || !data))) && <Button size="sm" variant="tertiary" className="mb-3 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
+      {!target && !editableScope && search.scopeSources.length > 0 && <Button size="sm" variant="tertiary" className="mb-3 max-w-full text-xs" onPress={() => update({ scopeSources: [], sources: [] })} aria-label={t('usage.filter.clearAgents')}>
         <span className="truncate">{t('usage.activity.overviewScope', { sources: new Intl.ListFormat(i18n.resolvedLanguage).format(search.scopeSources.map(sourceLabel)) })}</span> ×
       </Button>}
     </header>
     {target ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs text-muted">{t(search.performanceReturn ? 'insights.performanceTarget' : target.period ? 'usage.detail.selectedRange' : 'usage.activity.notificationTarget')} · {sourceLabel(target.source)}</p>
       <Button size="sm" variant="tertiary" onPress={() => update({ sessionSource: undefined, sessionId: undefined })}>{t('usage.activity.allSessions')}</Button>
-    </div> : <div className="mb-4">
-      <DashboardTimeRangeControl value={timeControl.value} customRange={timeControl.customRange} onChange={changeTimeRange} onCustomRangeChange={changeTimeRange} />
+    </div> : <div className="mb-5" role="group" aria-label={t('usage.activity.filters')}>
+      <PageFilterBar filters={filters} agents={facets.sources.map(({ value, count }) => ({ source: value, count }))}
+        agentRange={editableScope && local ? { days: search.days, dateRange, sessionFilters: search } : undefined}
+        searchField={{ label: t('usage.activity.search'), placeholder: t('usage.activity.searchPlaceholder') }}
+        projects={facets.projects} models={models.map(id => ({ id, label: id }))} />
     </div>}
     {!local ? <p role="status" className="py-8 text-sm text-muted">{t('usage.activity.localOnly')}</p> : <>
       {error && <div className="mb-4 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : t('usage.activity.unavailable')} {previousScope}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}
@@ -103,7 +117,7 @@ export function SessionsPage() {
         <Button size="sm" variant="tertiary" onPress={() => update({ group: undefined })}>{t('usage.activity.allSessions')}</Button>
       </div>}
       {!data ? !error && <p role="status" className="py-12 text-center text-sm text-muted">{t('usage.activity.loading')}</p> : <>
-        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} applied={applied} stale={!list.currentData} exportDisabled={Boolean(error)} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
+        {target ? <FocusedSession rows={rows} source={target.source} sessionId={target.sessionId} focusKey={search.sessionFocus} range={data.range} /> : <SessionBrowser rows={rows} availableSessions={data.sessions} usage={search.group ? undefined : data} value={search} applied={applied} stale={!list.currentData} exportDisabled={Boolean(error) || filters.search.searchQuery !== search.q} onChange={update} range={data.range} pageData={pageData} loading={list.loading} onExport={list.exportCsv} onNormalizePage={list.currentData ? page => { void navigate({ to: '/sessions', search: previous => ({ ...parseSessionPageSearch(previous), page }), replace: true, resetScroll: false }); } : undefined} />}
         <SessionCoverageNote snapshot={data} />
       </>}
     </>}

@@ -119,7 +119,7 @@ export function DashboardPage() {
   const { data, error, hasReading, loading, refreshing, reload } =
     useDashboardData(rangeDays, selectedDate, queryRange);
   useDashboardReturnState(selectedDate, selectedTools, loading);
-  useDashboardNavigationScope(customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, navigationRange, selectedTools);
+  useDashboardNavigationScope(customRange ? rangeDays : DASHBOARD_RANGE_DAYS[range], selectedDate, navigationRange, selectedTools, range);
   const { metrics: sessionMetrics, loading: sessionMetricsLoading, error: sessionMetricsError } = useSessionMetrics(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing);
   const costExplanation = useCostExplanation(rangeDays, selectedDate, queryRange, selectedTools, !loading && !refreshing && range === dataRange, data);
   const view = useMemo(
@@ -439,7 +439,7 @@ export function DashboardPage() {
               stale={!costExplanation.report || range !== dataRange || effectiveRefreshing || costExplanation.loading}
             />
           )}
-          <SessionActivityPanel days={rangeDays} selectedDate={selectedDate} dateRange={queryRange} sources={selectedTools} enabled={!loading && !refreshing} />
+          <SessionActivityPanel preset={dataRange} days={rangeDays} selectedDate={selectedDate} dateRange={queryRange} sources={selectedTools} enabled={!loading && !refreshing} />
 
           <section
             aria-label={t('usage.page.charts')}

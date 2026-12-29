@@ -6,11 +6,11 @@ import { ChevronDown } from 'lucide-react';
 import type { DevelopmentTask, TaskMember, TaskReport, TaskReview } from 'quotern-core';
 import { useTranslation } from 'quotern-i18n/react';
 import { request } from '@/lib/api';
-import { FilterSearch, useFilterSearch } from '../components/FilterSearch';
-import { InsightFilters } from '../components/InsightFilters';
-import { ProjectFilter } from '../components/ProjectFilter';
+import { HelpPopover } from '../components/HelpPopover';
+import { PageFilterBar } from '../components/PageFilterBar';
+import { usePageFilters } from '../hooks/usePageFilters';
 import { useRollingDayRange } from '@/hooks/useRollingDayRange';
-import { insightQuery } from '../lib/insight-range';
+import { insightQuery, insightRangeControl, insightFilterPatch } from '../lib/insight-range';
 import { InsightSelect } from '../components/InsightSelect';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { useTokenUnitMode } from '../hooks/useTokenUnitMode';
@@ -180,7 +180,6 @@ export function TasksPage() {
   const search = useMemo(() => parseTaskSearch(raw), [raw]);
   const rolling = useRollingDayRange(!search.period && search.range === 'last-24-hours');
   const { key, query } = insightQuery(search, rolling, taskQuery);
-  const filterSearch = useFilterSearch(search.q ?? '', q => update({ q }));
   const load = useCallback(() => request<TaskReport>(query, { signal: AbortSignal.timeout(30_000) }), [query]);
   const { data, error, loading, retry } = useCachedRangeQuery(key, query, load, true);
   useSectionVisit('/tasks', search, Boolean(data) && !loading);
@@ -201,22 +200,19 @@ export function TasksPage() {
   }
   const options = (keys: string[]) => keys.map(id => ({ id, label: t('analysis.' + id) }));
   const projects = distinct([...(data?.projects ?? []), ...(search.project ? [search.project] : [])]);
+  const filters = usePageFilters({
+    time: insightRangeControl(search), sources: search.source.split(',').filter(Boolean), q: search.q ?? '', project: search.project ?? '',
+  }, patch => update(insightFilterPatch(patch)));
+  const agents = distinct(data?.tasks.flatMap(task => task.members.map(member => member.source)) ?? []);
   return <div className="min-w-0 space-y-5 pb-6">
-    <InsightFilters title={t('analysis.tasks')} help={t('analysis.taskHelp')} search={search} onRangeChange={update}>
-      <FilterSearch search={filterSearch} label={t('analysis.searchHint')} placeholder={t('analysis.searchHint')}
-        maxLength={256} submitLabel={t('analysis.search')}
-        className="min-w-0 w-full @3xl/insights:w-56 @3xl/insights:[&:is(:lang(en),:lang(ja))]:w-68 [&[data-empty]_[data-slot=search-field-clear-button]]:hidden" />
-      <ProjectFilter project={search.project ?? ''} options={projects.map(value => ({ value }))} onChange={project => update({ project })} />
+    <PageFilterBar title={t('analysis.tasks')} filters={filters} last24HoursHint={t('usage.range.last24Hours')}
+      agents={agents.map(source => ({ source }))} agentRange={{ days: search.days, dateRange: rolling ?? search.period }}
+      searchField={{ label: t('analysis.searchHint'), placeholder: t('analysis.searchHint'), maxLength: 256, submitLabel: t('analysis.search') }}
+      projects={projects.map(value => ({ value }))}>
       <InsightSelect compact label={t('analysis.sort')} value={search.sort} options={options(['recent', 'tokens', 'cost', 'duration'])}
         onChange={sort => update({ sort: sort as TaskSearch['sort'] })} />
-      {search.source && <span className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]">{search.source.split(',').map(sourceLabel).join(', ')}</span>}
-      {(search.source || search.project || search.q) && <Button {...filterSearch.searchClearPress} variant="tertiary" size="sm" className="pressable-control !text-xs"
-        onPress={() => {
-          filterSearch.resetSearch();
-          update({ source: '', project: '', q: '' });
-          filterSearch.searchInput.current?.focus();
-        }}>{t('insights.clear')}</Button>}
-    </InsightFilters>
+      <HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.taskHelp')}</p></HelpPopover>
+    </PageFilterBar>
     {error && <div className="flex items-center gap-3" role="alert"><p className="text-sm text-danger">{t('insights.error')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('insights.retry')}</Button></div>}
     {saved && <p role="status" className="text-sm text-success">{t('analysis.saved')}</p>}
     {edit ? <TaskEditor edit={edit} cancel={() => setEdit(undefined)} saved={() => { setEdit(undefined); setSelection(undefined); setSaved(true); retry(); }} />

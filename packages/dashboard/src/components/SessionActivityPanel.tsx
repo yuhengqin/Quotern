@@ -1,10 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { dashboardNow } from '../lib/demo-runtime';
 import { Link } from '@tanstack/react-router';
 import { Button, Card, Label, ListBox, Select, Table, Tabs } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { HelpPopover } from './HelpPopover';
-import { ArrowUp, ChevronRight, ChevronUp, Download, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, ChevronUp, Download } from 'lucide-react';
 import { translate, type SupportedLocale } from 'quotern-i18n';
 import { useTranslation } from 'quotern-i18n/react';
 import type { SessionActivity, SessionActivitySnapshot, SessionListPage } from 'quotern-core';
@@ -12,12 +12,9 @@ import { DashboardRangeSyncOverlay } from './DashboardRangeSyncOverlay';
 import { useSessionActivity } from '../hooks/useSessionActivity';
 import { sourceLabel } from '../lib/tokens';
 import { isCliBackend } from '@/lib/api';
-import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { ProviderIcon } from './ProviderIcon';
-import { filterSessionActivity, relatedSessionActivity, sessionActivityFacets, sessionActivityPage, sortSessionActivity, type SessionSort } from '../lib/session-activity';
+import { filterSessionActivity, relatedSessionActivity, sessionActivityPage, sortSessionActivity, type SessionSort } from '../lib/session-activity';
 import { FilterSelectPopover } from './FilterMenu';
-import { FilterSearch, useFilterSearch } from './FilterSearch';
-import { ProjectFilter } from './ProjectFilter';
 import { createSessionPageSearch, sessionAttributionKey, type SessionPageSearch, type SessionScope } from '../lib/session-page';
 import { getDashboardReturnState, rememberDashboardSessionView } from '../lib/dashboard-return-state';
 import { sessionThreads, sessionGroups, sessionIdentity, sessionCsv, sessionBranchRows, filterSessionBranches } from '../lib/session-insights';
@@ -47,7 +44,7 @@ function money(row: Pick<SessionActivity, 'costUsd' | 'costKind'>, locale: Suppo
 }
 type SessionUsage = Pick<SessionActivitySnapshot, 'totalTokens' | 'otherTokens' | 'tokenTotalMismatch'>;
 
-export function SessionActivityPanel(props: { days: number; selectedDate: string | null; dateRange: DashboardDateRange | null; sources: readonly string[]; enabled: boolean }) {
+export function SessionActivityPanel(props: SessionScope & { enabled: boolean }) {
   const { t } = useTranslation();
   const { data, error, retry, scopeKey } = useSessionActivity(props.days, props.selectedDate, props.dateRange, props.sources, props.enabled, undefined, true);
   if (!isCliBackend()) return null;
@@ -128,24 +125,17 @@ function SessionList({ rows, total, scope, range }: { rows: SessionActivity[]; t
 
 export function SessionBrowser({ rows, availableSessions = rows, usage, value, applied = value, stale = false, exportDisabled = false, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; applied?: SessionPageSearch; stale?: boolean; exportDisabled?: boolean; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
   const { t, i18n } = useTranslation();
-  const { q: query, sources, project, sort, direction } = value;
-  const search = useFilterSearch(query, q => onChange({ q }));
-  const { searchInput, searchQuery, searchClearPress, clearSearch } = search;
-  const sourceTrigger = useRef<HTMLButtonElement>(null), modelTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
-  const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, query, sources, project), [pageData, rows, query, sources, project]);
+  const { sort, direction } = value;
   const filtered = useMemo(() => pageData ? rows : sortSessionActivity(
     filterSessionActivity(rows, applied.q, applied.sources, applied.project)
       .filter(row => !applied.model || row.model === applied.model || row.models?.some(model => model.model === applied.model)),
     applied.sort, applied.direction,
   ), [pageData, rows, applied]);
-  const agentScope = value.scopeSources.length ? value.scopeSources.map(sourceLabel).join(', ') : t('usage.filter.allAgents');
-  const models=useMemo(()=>pageData?.facets.models??[...new Set(rows.flatMap(row=>row.modelNames??row.models?.map(model=>model.model)??[row.model]))].filter(model=>model!=='unknown').sort(),[pageData,rows]);
   const threads=useMemo(()=>sessionThreads(filtered),[filtered]);
   const result = pageData ? { ...pageData.pagination, rows: threads.roots } : sessionActivityPage(threads.roots, applied.page, applied.pageSize);
   const totalRoots = pageData?.pagination.totalRoots ?? threads.roots.length;
   const totalSessions = pageData?.pagination.totalSessions ?? filtered.length;
   const groups=sessionGroups(result.rows,value.groupBy??'none',i18n.resolvedLanguage??'zh-CN');
-  const hasFilters = Boolean(query.trim() || sources.length || project || value.model);
   const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState(false);
   const resultTop = useRef<HTMLDivElement>(null), previousPage = useRef(`${result.page}:${value.pageSize}`);
   useEffect(() => {
@@ -158,7 +148,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
     resultTop.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [loading, result.page, value.pageSize]);
   const exportCsv = async () => {
-    if (exporting || loading || stale || exportDisabled || searchQuery !== query) return;
+    if (exporting || loading || stale || exportDisabled) return;
     setExporting(true); setExportError(false);
     try {
       const csv = onExport ? await onExport() : sessionCsv(filtered);
@@ -171,47 +161,20 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
   return <section aria-label={t('usage.activity.allSessions')} aria-busy={loading} className="@container/session-browser relative min-w-0 rounded-2xl border border-separator bg-surface p-4 sm:p-5">
     <DashboardRangeSyncOverlay visible={loading} />
     <div className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <div role="group" aria-label={t('usage.activity.filters')} className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2 @3xl/session-browser:w-auto @3xl/session-browser:flex-none">
-        <FilterSearch search={search} label={t('usage.activity.search')} placeholder={t('usage.activity.searchPlaceholder')} className="min-w-0 w-full @3xl/session-browser:w-56" />
-        {value.scopeSources.length === 1 && !sources.length ? <Button ref={sourceTrigger} size="sm" variant="secondary" className="max-w-full text-xs" aria-label={t('usage.filter.clearAgents')} onPress={() => { onChange({ scopeSources: [], sources: [] }); searchInput.current?.focus(); }}>
-          <span className="truncate">{t('usage.activity.overviewScope', { sources: agentScope })}</span> ×
-        </Button> : <Select aria-label="Agent" selectionMode="multiple" value={sources.length ? sources : ['all']} onChange={keys => {
-          const next = Array.isArray(keys) ? keys.map(String) : keys == null ? [] : [String(keys)];
-          onChange({ sources: next.includes('all') && sources.length ? [] : next.filter(value => value !== 'all') });
-        }} variant="secondary" className="min-w-0 max-w-52">
-          <Label className="sr-only">Agent</Label>
-          <Select.Trigger ref={sourceTrigger} className="!h-8 !min-h-8 !w-fit max-w-full !items-center !py-0 !text-xs"><Select.Value className="min-w-0 truncate !text-xs !leading-4">{sources.length === 0 ? agentScope : sources.length > 1 ? t('usage.filter.selectedAgents', { count: sources.length }) : <span className="flex min-w-0 items-center gap-1.5"><ProviderIcon provider={sources[0]} size={18} /><span className="truncate">{sourceLabel(sources[0])}</span></span>}</Select.Value><Select.Indicator /></Select.Trigger>
-          <FilterSelectPopover className="w-64 max-w-[calc(100vw-2rem)]"><ListBox aria-label="Agent" selectionMode="multiple">
-            <ListBox.Item id="all" textValue={agentScope} className="text-xs">{agentScope}<ListBox.ItemIndicator /></ListBox.Item>
-            {facets.sources.map(({ value, count }) => <ListBox.Item id={value} key={value} textValue={sourceLabel(value)} className="gap-2 pe-8! text-xs"><span className="flex size-6 shrink-0 items-center justify-center"><ProviderIcon provider={value} size={18} /></span><span className="min-w-0 flex-1 truncate" title={sourceLabel(value)}>{sourceLabel(value)}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{t('usage.activity.sessionCount', { count })}</span><ListBox.ItemIndicator /></ListBox.Item>)}
-          </ListBox></FilterSelectPopover>
-        </Select>}
-        <ProjectFilter project={project} options={facets.projects} triggerRef={projectTrigger} onChange={project => onChange({ project })} />
-        <Select aria-label={t('usage.common.model')} value={value.model??'all'} onChange={key=>onChange({model:key==='all'?undefined:String(key)})} variant="secondary" className="min-w-0 max-w-60"><Label className="sr-only">{t('usage.common.model')}</Label><Select.Trigger ref={modelTrigger} className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="truncate !text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox><ListBox.Item id="all" textValue={t('usage.insights.modelAll')}>{t('usage.insights.modelAll')}<ListBox.ItemIndicator/></ListBox.Item>{models.map(model=><ListBox.Item key={model} id={model} textValue={model}><span className="truncate" title={model}>{model}</span><ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
-      </div>
-      <div role="group" aria-label={t('usage.activity.viewOptions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-        <Select aria-label={t('usage.insights.groupLabel')} value={value.groupBy??'none'} onChange={key=>onChange({groupBy:key as 'none'|'date'|'project'})} variant="secondary" className="max-w-44"><Label className="sr-only">{t('usage.insights.groupLabel')}</Label><Select.Trigger className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="!text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox>{(['none','date','project'] as const).map(mode=><ListBox.Item key={mode} id={mode} textValue={t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}>{t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}<ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
-        <SessionSortControl sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} onChange={onChange} />
-      </div>
-      <div role="group" aria-label={t('usage.activity.listActions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 border-l border-separator pl-3">
-        <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading || stale || exportDisabled || searchQuery !== query}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
-      </div>
-      </div>
-      {hasFilters && <div role="group" aria-label={t('usage.activity.selectedFilters')} className="panel-arrival flex min-w-0 flex-wrap items-center gap-1">
-        {query.trim() && <SessionFilterChip label={t('usage.activity.searchFilter', { query: query.trim() })} buttonProps={searchClearPress} onRemove={() => { clearSearch(); searchInput.current?.focus(); }} />}
-        {sources.map(source => <SessionFilterChip key={source} label={`Agent: ${sourceLabel(source)}`} onRemove={() => { onChange({ sources: sources.filter(value => value !== source) }); sourceTrigger.current?.focus(); }} />)}
-        {project && <SessionFilterChip label={`${t('usage.explorer.project')}: ${project}`} onRemove={() => { onChange({ project: '' }); projectTrigger.current?.querySelector<HTMLButtonElement>('button')?.focus(); }} />}
-        {value.model&&<SessionFilterChip label={value.model} onRemove={() => { onChange({ model: undefined }); modelTrigger.current?.focus(); }}/>}
-        <Button {...searchClearPress} variant="tertiary" size="sm" className="pressable-control !h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { search.resetSearch(); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
-      </div>}
-      <div ref={resultTop} className="min-w-0 scroll-mt-4">
+      <div ref={resultTop} className="flex min-w-0 scroll-mt-4 flex-wrap items-center gap-x-3 gap-y-2">
         <p role="status" data-session-count className="text-xs tabular-nums text-muted">
           {loading ? t('usage.activity.loading') : <>
             {t('usage.activity.rootSessionCount', { count: totalRoots })}
             {totalSessions > totalRoots && <> · {t('usage.activity.includingRelated', { count: totalSessions })}</>}
           </>}
         </p>
+        <div role="group" aria-label={t('usage.activity.viewOptions')} className="ms-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
+          <Select aria-label={t('usage.insights.groupLabel')} value={value.groupBy??'none'} onChange={key=>onChange({groupBy:key as 'none'|'date'|'project'})} variant="secondary" className="max-w-44"><Label className="sr-only">{t('usage.insights.groupLabel')}</Label><Select.Trigger className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="!text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox>{(['none','date','project'] as const).map(mode=><ListBox.Item key={mode} id={mode} textValue={t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}>{t(`usage.insights.${mode==='none'?'groupNone':mode==='date'?'groupDate':'groupProject'}`)}<ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
+          <SessionSortControl sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} onChange={onChange} />
+        </div>
+        <div role="group" aria-label={t('usage.activity.listActions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1 border-l border-separator pl-3">
+          <Button size="sm" variant="ghost" className="pressable-control !h-8 !min-h-8 !gap-1.5 !px-2 !text-xs" onPress={() => { void exportCsv(); }} isPending={exporting} isDisabled={exporting || loading || stale || exportDisabled}><Download className="size-3.5" aria-hidden />{t('usage.insights.exportCsv')}</Button><ContextAuditButton/>
+        </div>
       </div>
       {exportError && <p role="status" className="text-xs text-warning">{t('usage.activity.exportFailed')}</p>}
       {filtered.length ? groups.map(group=><section inert={stale} key={group.label}>{group.label&&<h2 className="my-3 break-words text-sm font-medium">{group.label}</h2>}<SessionRows rows={group.sessions} availableSessions={availableSessions} childrenByParent={threads.children} showTokenShare={Boolean(usage)} range={range} sorting={{ sort, direction, onSort: next => onChange({ sort: next, direction: next === sort && direction === 'descending' ? 'ascending' : 'descending' }) }} /></section>) : <p className="py-8 text-center text-sm text-muted">{t('usage.activity.noMatches')}</p>}
@@ -227,13 +190,6 @@ export function FocusedSession({ rows, source, sessionId, focusKey, range }: { r
   return <div className="rounded-2xl border border-separator bg-surface p-4">
     {row ? <SessionRows rows={[row]} availableSessions={rows} showTokenShare={false} range={range} autoOpenKey={`${source}:${sessionId}:${focusKey ?? ''}`} /> : <p role="status" className="py-6 text-sm text-muted">{t('usage.activity.notificationMissing')}</p>}
   </div>;
-}
-
-function SessionFilterChip({ label, onRemove, buttonProps }: { label: string; onRemove(): void; buttonProps?: Pick<ComponentProps<typeof Button>, 'onPointerDownCapture'> }) {
-  const { t } = useTranslation();
-  return <Button {...buttonProps} className="chip-arrival pressable-control !h-6 !min-h-6 max-w-full !gap-1 !px-2 !text-[11px]" variant="tertiary" size="sm" onPress={onRemove} aria-label={t('usage.activity.removeFilter', { label })}>
-    <span className="min-w-0 truncate" title={label}>{label}</span><X className="size-3 shrink-0" aria-hidden />
-  </Button>;
 }
 
 function SessionSortControl({ sorting, onChange }: { sorting: SessionSorting; onChange(patch: Partial<SessionPageSearch>): void }) {

@@ -44,7 +44,9 @@ async function seed() {
   for (const dir of ['queue', 'sessions', 'achievements']) await mkdir(path.join(dataDir, dir), { recursive: true });
   await mkdir(quotaDir, { recursive: true });
   const now = Math.floor(Date.now() / 1000), iso = at => new Date(at * 1000).toISOString();
-  const config = { deviceId: 'synthetic-keeper', hostname: 'Synthetic acceptance', statsSince: iso(now - 90 * 86400), localCollectSince: iso(now - 90 * 86400), lastSyncAt: iso(now) };
+  // Cover the calendar and its comparison window so the fixture never starts a local backfill.
+  const since = iso(now - 365 * 86400);
+  const config = { deviceId: 'synthetic-keeper', hostname: 'Synthetic acceptance', statsSince: since, localCollectSince: since, lastSyncAt: iso(now) };
   await writeFile(path.join(dataDir, 'config.json'), JSON.stringify(config));
   await writeFile(path.join(dataDir, 'cursors.json'), '{}');
   await writeFile(path.join(dataDir, 'achievements/state.json'), JSON.stringify({ version: 1, initializedAt: iso(now), earned: [], records: [], annual: [], preferences: { celebrationsEnabled: false, showcaseIds: [] } }));
@@ -78,6 +80,103 @@ async function seed() {
   aggregateCache.rebuildFromRows = async rows => { await wait(500); if (failNextPriceUpdate) { failNextPriceUpdate = false; throw new Error('Synthetic cache write failure'); } await rebuild(rows); };
   const api = createLocalApiApp({ dataDir, bucketStore: store, aggregateCache, getConfig: () => config, sessionActionsIpc: true, desktopQuotaDirectory: quotaDir, getQuotaState: () => quota });
   return { dataDir, api, quota, failPriceUpdate: () => { failNextPriceUpdate = true; } };
+}
+
+async function checkSharedFilters(page, mode, open) {
+  await open('/dashboard');
+  const bar = page.getByRole('group', { name: '筛选条件', exact: true });
+  const quick = key => bar.locator(`[data-range-key="${key}"]`);
+  const action = name => page.getByRole('button', { name, exact: true });
+  const agent = bar.locator('.select__trigger').first();
+  const remove = source => bar.getByRole('button', { name: '移除筛选：Agent: ' + source });
+  const go = async name => {
+    await page.locator('nav').getByRole('link', { name, exact: true }).click();
+    await page.locator('nav a[aria-current="page"]').filter({ hasText: name }).waitFor();
+  };
+  const chosen = key => quick(key).getAttribute('aria-pressed').then(value => value === 'true');
+  const pages = ['用量总览', '会话', '开发任务', '性能分析'];
+  const choices = ['last-30-days', 'today', 'last-7-days', 'last-90-days'];
+  await quick(choices[0]).click();
+  for (const [index, name] of pages.entries()) {
+    if (index) {
+      await go(name);
+      await remove('Codex').waitFor();
+      assert.ok(await chosen(choices[0]), name + ' inherits overview range');
+    }
+    const failOptions = mode === 'web' && name === '开发任务';
+    if (failOptions) {
+      await page.route('**/functions/tud-session-list?*', route => route.fulfill({
+        status: 500, json: { success: false, message: 'OPTIONS_UNAVAILABLE' },
+      }), { times: 1 });
+    }
+    await agent.click();
+    if (failOptions) {
+      const failure = page.getByText('Agent 列表加载失败');
+      await failure.waitFor();
+      await action('重试').click();
+      await failure.waitFor({ state: 'detached' });
+    }
+    if (!index) await page.getByRole('option', { name: /Codex/ }).click();
+    await page.getByRole('option', { name: /Claude/ }).click();
+    await page.keyboard.press('Escape');
+    await until(async () => (await agent.innerText()).includes('已选 2 个 Agent'), mode + ' multi-select ' + name);
+    await remove('Claude').click();
+    await until(() => agent.evaluate(el => el === document.activeElement && el.innerText.includes('Codex')), name + ' remove restores focus');
+    const days = page.getByRole('grid').locator('[data-slot="range-calendar-cell"]:not([data-disabled])');
+    await quick('custom').click();
+    await action('上个月').click();
+    await days.nth(0).click();
+    await days.nth(2).click();
+    await action('取消').filter({ hasText: '取消' }).click();
+    await action('确定').waitFor({ state: 'detached' });
+    assert.ok(await chosen(choices[0]), name + ' cancelling the calendar keeps the preset');
+    await quick('custom').click();
+    await action('上个月').click();
+    await days.nth(0).click();
+    await days.nth(2).click();
+    assert.ok(await chosen(choices[0]), 'calendar is a draft until confirmation');
+    await action('确定').click();
+    await until(() => chosen('custom'), mode + ' custom ' + name);
+    await action('清除日期范围').click();
+    await until(() => quick(choices[0]).evaluate(el => el.getAttribute('aria-pressed') === 'true'
+      && el === document.activeElement), mode + ' restores 30D and focus on ' + name);
+    await remove('Codex').waitFor();
+    await page.screenshot({ animations: 'disabled', path: path.join(output, mode + '-shared-' + index + '.png') });
+    if (index) {
+      await action('清除筛选').click();
+      await remove('Codex').waitFor({ state: 'detached' });
+      if (name === '会话') {
+        const input = bar.locator('input[name=q]');
+        await input.fill('no-such-session');
+        await action('搜索会话').click();
+        await page.locator('[data-session-count]').filter({ hasText: /^0 / }).waitFor();
+        assert.ok(await agent.isVisible() && await agent.isDisabled(), 'keep the empty agent control in place');
+        await action('清除筛选').click();
+        await until(async () => await input.inputValue() === '' && await agent.isEnabled(), mode + ' recovers from no matches');
+      }
+      await quick(choices[index]).click();
+    }
+  }
+  for (const [index, name] of pages.entries()) {
+    await go(name);
+    await until(() => chosen(choices[index]), name + ' restores its own range');
+    assert.equal(await remove('Codex').count(), index ? 0 : 1);
+  }
+  // The overview card links to its own scope even if the session tab has already been visited.
+  await go(pages[0]);
+  await quick('custom').click();
+  await action('上个月').click();
+  await page.getByRole('grid').locator('[data-slot="range-calendar-cell"]:not([data-disabled])').first().click();
+  await action('结束日期设为今天').click();
+  await action('确定').click();
+  await until(() => chosen('custom'), mode + ' custom range on overview');
+  await page.getByRole('link', { name: /^查看全部 \d+ 个会话$/ }).click();
+  await page.locator('nav a[aria-current="page"]').filter({ hasText: pages[1] }).waitFor();
+  await remove('Codex').waitFor();
+  assert.ok(await chosen('custom'), 'session preview link passes custom dates');
+  await action('清除日期范围').click();
+  await until(() => chosen(choices[0]), mode + ' session preview link preserves previous shortcut');
+  checks.push(mode + '-four-page-filters-multi-select-calendar-chip-focus-and-navigation');
 }
 
 async function checkInsightFilters(page, mode, open, requests) {
@@ -114,7 +213,7 @@ async function checkInsightFilters(page, mode, open, requests) {
       await until(() => last().get('q') === 'Alpha 1' && last().has('project'), mode + ' live search');
       await page.locator('article').filter({ hasText: 'Alpha 1' }).waitFor();
       assert.equal(await page.locator('article').count(), 1);
-      await bar.locator('.select__trigger').click();
+      await bar.locator('.select__trigger').filter({ hasText: '最近活动' }).click();
       await page.getByRole('option', { name: '用量费用' }).click();
       await until(() => last().get('sort') === 'cost' && last().get('q') === 'Alpha 1', mode + ' sort after search');
     } else {
@@ -122,12 +221,20 @@ async function checkInsightFilters(page, mode, open, requests) {
       await page.getByRole('option', { name: 'openai/gpt-6.1-sol' }).click();
       await until(() => last().get('model') === 'openai/gpt-6.1-sol' && last().has('project'), mode + ' model');
     }
-    await page.getByRole('listbox', { includeHidden: true }).waitFor({ state: 'detached' });
+    await page.locator('[role=listbox]').waitFor({ state: 'detached' });
     await page.setViewportSize({ width: 320, height: 760 });
-    await until(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), mode + ' 320px ' + section);
-    await page.screenshot({ path: path.join(output, mode + '-' + section + '-filters-320.png') });
+    await page.evaluate(() => (document.querySelector('[data-dashboard-scroll-container]') ?? window).scrollTo({ top: 0, behavior: 'instant' }));
+    await until(() => bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+      && document.documentElement.scrollWidth <= innerWidth + 1 && el.getBoundingClientRect().top >= 0), mode + ' 320px ' + section);
+    await page.screenshot({ animations: 'disabled', path: path.join(output, mode + '-' + section + '-filters-320.png') });
+    const isTask = section === 'tasks';
+    await bar.getByRole('button', { name: isTask ? /^移除筛选：项目:/ : /^移除筛选：模型:/ }).click();
+    const trigger = isTask ? bar.locator('.autocomplete__trigger button') : bar.locator('.select__trigger').last();
+    await until(() => !last().has(isTask ? 'project' : 'model') && last().has(isTask ? 'q' : 'project')
+      && trigger.evaluate(el => el === document.activeElement), mode + ' remove one filter ' + section);
     await bar.getByRole('button', { name: '清除筛选' }).click();
     await until(() => !last().has('q') && !last().has('model') && !last().has('project') && last().get('days') === '30', mode + ' clear filters ' + section);
+    if (isTask) assert.equal(last().get('sort'), 'cost', 'clearing filters retains task sorting');
     await page.setViewportSize({ width: 1100, height: 920 });
   }
   checks.push(mode + '-insights-presets-calendar-project-search-sort-model-clear');
@@ -174,20 +281,26 @@ async function main() {
   try {
     await web.loadURL('about:blank');
     await web.page.addInitScript(() => localStorage.setItem('quotern.locale.preference', 'zh-CN'));
-    await checkInsightFilters(web.page, 'web', path => web.loadURL('http://127.0.0.1:' + webPort + path), webCalls);
+    const openWeb = path => web.loadURL('http://127.0.0.1:' + webPort + path);
+    await checkInsightFilters(web.page, 'web', openWeb, webCalls);
+    await checkSharedFilters(web.page, 'web', openWeb);
   } finally {
     web.destroy();
     server.close();
   }
   await window.loadURL('about:blank');
   await checkInsightFilters(window.page, 'desktop', route, calls);
+  // Hash navigation keeps the previous visits in memory. Start a new shell for first-visit assertions.
+  await window.loadURL('about:blank');
+  await checkSharedFilters(window.page, 'desktop', route);
+  await window.loadURL('about:blank');
   await route('/performance');
   let target;
   await until(async () => { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(page => page.type === 'page' && page.url === window.webContents.getURL()); return target; }, 'renderer debugger');
   client = await connectPage(target, { waitForActionability: true });
   await until(async () => (await body()).includes('84 个样本'), '84 raw samples');
   await fits(); await snapshot('desktop-performance');
-  await client.click(select('Agent')); await client.click(option('Codex'));
+  await client.click(select('Agent')); await client.click(option('Codex')); await client.key('Escape');
   await until(async () => (await body()).includes('42 个样本'), 'source filters raw samples');
   await client.click(button('清除筛选')); await until(async () => (await body()).includes('84 个样本'), 'clear filters');
   await client.click(`[...document.querySelectorAll('[role="columnheader"]')].find(el=>el.textContent.includes('首字时间 P95'))`);

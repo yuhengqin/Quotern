@@ -1,7 +1,7 @@
 import type { PerformanceGroup, PerformanceReport } from 'quotern-core';
 
 import { appendDashboardRangeQuery } from 'quotern-core/dashboard-range';
-import { parseInsightRange, type InsightRange } from './insight-range.ts';
+import { parseInsightRange, selectInsightRange, type InsightRange } from './insight-range.ts';
 import type { SessionScope } from './session-page.ts';
 
 export type PerformanceSort = 'label' | 'ttftP50Ms' | 'ttftP95Ms' | 'tokensPerSecond';
@@ -9,7 +9,7 @@ export interface PerformanceSearch extends InsightRange { sample?: string; sourc
 export function parsePerformanceSearch(raw: Record<string, unknown>): PerformanceSearch {
   const text = (key: string) => typeof raw[key] === 'string' ? (raw[key] as string).slice(0, 1024) : '';
   return { ...parseInsightRange(raw), ...(text('sample') ? { sample: text('sample') } : {}),
-    source: text('source'), model: text('model'), project: text('project'),
+    source: [...new Set(text('source').split(',').filter(Boolean))].join(','), model: text('model'), project: text('project'),
     groupBy: ['source', 'model', 'project'].includes(String(raw.groupBy)) ? raw.groupBy as PerformanceGroup : 'model',
     sort: ['label', 'ttftP50Ms', 'ttftP95Ms', 'tokensPerSecond'].includes(String(raw.sort)) ? raw.sort as PerformanceSort : 'label',
     direction: raw.direction === 'descending' ? 'descending' : 'ascending',
@@ -18,7 +18,8 @@ export function parsePerformanceSearch(raw: Record<string, unknown>): Performanc
 
 export function createPerformanceSearch(scope?: SessionScope) {
   const period = scope?.selectedDate ? { start: scope.selectedDate, end: scope.selectedDate } : scope?.dateRange;
-  return parsePerformanceSearch({ days: scope?.days, period, source: scope?.sources.join(',') });
+  return parsePerformanceSearch({ days: scope?.days, ...(scope?.preset && period && !period.fromTime ? selectInsightRange(scope.preset) : {}),
+    period, source: scope?.sources.join(',') });
 }
 
 // Drill down against all matching observations, before the service caps the latest sample list.

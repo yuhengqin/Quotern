@@ -1,4 +1,5 @@
 import { dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import type { FilterPatch } from './page-filters.ts';
 import { isCalendarDate } from 'quotern-core/timezone';
 import { calendarPreset, DASHBOARD_RANGE_DAYS, type DashboardRange } from './dashboard-range.ts';
 
@@ -34,6 +35,14 @@ export function insightRangeControl({ days, range, period }: InsightRange) {
 
 export function selectInsightRange(value: DashboardRange): InsightRange {
   return { days: DASHBOARD_RANGE_DAYS[value], range: value === 'last-24-hours' ? value : undefined, period: undefined };
+}
+
+export function insightFilterPatch({ time, sources, ...fields }: FilterPatch) {
+  return {
+    ...fields,
+    ...(sources ? { source: sources.join(',') } : {}),
+    ...(time ? { ...selectInsightRange(time.value), period: time.customRange ?? undefined } : {}),
+  };
 }
 
 // Keep the previous reading during clock ticks, without sharing it with “today”.

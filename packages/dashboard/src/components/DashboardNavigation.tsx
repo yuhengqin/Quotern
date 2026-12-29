@@ -19,12 +19,12 @@ import './dashboard-navigation.css';
 const ScopeContext = createContext<(scope: SessionScope) => void>(() => {});
 
 export function useDashboardNavigationScope(
-  days: number, selectedDate: string | null, dateRange: SessionScope['dateRange'], sources: string[],
+  days: number, selectedDate: string | null, dateRange: SessionScope['dateRange'], sources: string[], preset: SessionScope['preset'],
 ) {
   const publish = useContext(ScopeContext);
   useLayoutEffect(() => {
-    publish({ days, selectedDate, dateRange, sources });
-  }, [publish, days, selectedDate, dateRange, sources]);
+    publish({ days, selectedDate, dateRange, sources, preset });
+  }, [publish, days, selectedDate, dateRange, sources, preset]);
 }
 
 // Measure inert labels, never duplicate interactive links. The available row

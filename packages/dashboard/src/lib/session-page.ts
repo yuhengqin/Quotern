@@ -1,3 +1,4 @@
+import { selectFilterTime, type FilterTime } from './page-filters.ts';
 import { dashboardNow } from './demo-runtime.ts';
 import type { SessionActivitySnapshot } from 'quotern-core';
 import { dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
@@ -9,6 +10,7 @@ import { parseTaskSearch, type TaskSearch } from './task-page.ts';
 import { parsePerformanceSearch, type PerformanceSearch } from './performance-page.ts';
 
 export interface SessionScope {
+  preset?: DashboardRange;
   days: number;
   selectedDate: string | null;
   dateRange: DashboardDateRange | null;
@@ -19,6 +21,7 @@ export interface SessionPageSearch {
   days: number;
   /** Absent for an inherited frozen window; presets use the live dashboard semantics. */
   range?: DashboardRange | 'custom';
+  previousRange?: DashboardRange;
   start?: string;
   end?: string;
   fromTime?: string;
@@ -56,6 +59,7 @@ export function parseSessionPageSearch(raw: Record<string, unknown>, { firstPage
   return {
     days: preset ? DASHBOARD_RANGE_DAYS[preset] : Number.isInteger(days) && days >= 1 && days <= 365 ? days : 7,
     ...(preset ? { range: preset } : raw.range === 'custom' && calendar ? { range: 'custom' as const } : {}),
+    ...(calendar && isDashboardRange(raw.previousRange) ? { previousRange: raw.previousRange } : {}),
     ...(calendar ? { start: raw.start as string, end: raw.end as string } : {}),
     ...(instants ? { fromTime: raw.fromTime as string, toTime: raw.toTime as string } : {}),
     scopeSources: strings(raw.scopeSources),
@@ -91,6 +95,7 @@ export function createSessionPageSearch(scope: SessionScope, now = dashboardNow(
     start: range?.start ?? localDateDaysAgo(scope.days, undefined, now),
     end: range?.end ?? localDateNow(undefined, now),
     ...range,
+    ...(scope.preset && range && !range.fromTime ? { range: 'custom', previousRange: scope.preset } : {}),
     scopeSources: [...scope.sources],
   });
 }
@@ -99,12 +104,17 @@ export function updateSessionPageSearch(search: SessionPageSearch, patch: Partia
   return parseSessionPageSearch({ ...search, page: 1, ...patch });
 }
 
+export function sessionTimePatch({ value, customRange }: FilterTime): Partial<SessionPageSearch> {
+  return {
+    start: customRange?.start, end: customRange?.end, fromTime: undefined, toTime: undefined,
+    previousRange: customRange ? value : undefined,
+    range: customRange ? 'custom' : value,
+    days: customRange ? dateRangeDays(customRange) : DASHBOARD_RANGE_DAYS[value],
+  };
+}
+
 export function selectSessionPageRange(search: SessionPageSearch, range: DashboardRange | DashboardDateRange): SessionPageSearch {
-  return updateSessionPageSearch(search, {
-    start: undefined, end: undefined, fromTime: undefined, toTime: undefined,
-    ...(typeof range === 'string' ? { range, days: DASHBOARD_RANGE_DAYS[range] }
-      : { range: 'custom', days: dateRangeDays(range), start: range.start, end: range.end }),
-  });
+  return updateSessionPageSearch(search, sessionTimePatch(selectFilterTime(sessionTimeRangeControl(search), range)));
 }
 
 /** Preserve inherited exact bounds, while reflecting their matching preset if possible. */
@@ -116,7 +126,7 @@ export function sessionTimeRangeControl(search: SessionPageSearch, now = dashboa
   if (search.range !== 'custom' && preset && (!calendar || calendar.start === localDateDaysAgo(search.days, undefined, now) && calendar.end === localDateNow(undefined, now))) {
     return { value: preset, customRange: null };
   }
-  return { value: preset ?? 'last-7-days', customRange: calendar ?? { start: localDateDaysAgo(search.days, undefined, now), end: localDateNow(undefined, now) } };
+  return { value: search.previousRange ?? preset ?? 'last-7-days', customRange: calendar ?? { start: localDateDaysAgo(search.days, undefined, now), end: localDateNow(undefined, now) } };
 }
 
 export const sessionAttributionKey = (row: Pick<SessionActivitySnapshot['billing'][number], 'service' | 'mode' | 'accountRef'>): string => JSON.stringify([row.service, row.mode, row.accountRef]);

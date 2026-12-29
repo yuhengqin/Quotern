@@ -211,6 +211,23 @@ async function exercise(window, client, mode) {
   assert.equal(calls.some(call => call.path.endsWith('session-detail')), false, 'list loading must not fetch details');
   assert.equal(await client.evaluate('document.querySelectorAll("[data-session-trigger]").length'), 12);
   assert.equal(await client.evaluate('document.querySelector("[data-session-count]")?.textContent.trim()'), '75 条主会话 · 含关联共 84 条');
+  const { page } = window;
+  await page.locator('.session-page .autocomplete__trigger button').click();
+  const projectSearch = page.getByPlaceholder('搜索项目');
+  await projectSearch.waitFor();
+  const options = page.getByRole('listbox').getByRole('option');
+  assert.deepEqual(await options.evaluateAll(items => items.map(item => item.querySelector('[title]')?.title ?? item.textContent.trim())),
+    ['全部项目', 'Alpha', 'Beta', 'Quotern', longProject], mode + ' projects use all matching sessions, including children');
+  assert.deepEqual(await options.evaluateAll(items => items.slice(1).map(item => item.textContent.match(/共 (\d+) 个会话/)?.[1])),
+    ['37', '36', '10', '1']);
+  await projectSearch.fill('o');
+  await until(async () => await options.count() === 2, mode + ' search within project options');
+  assert.deepEqual(await options.locator('[title]').evaluateAll(items => items.map(item => item.title)), ['Quotern', longProject]);
+  await projectSearch.press('Escape');
+  await until(async () => await options.count() === 5, mode + ' clear project search');
+  await page.keyboard.press('Escape');
+  await projectSearch.waitFor({ state: 'hidden' });
+  checks.push(mode + '-session-project-order-and-search');
   await client.evaluate(`(${pageButton(7)}).focus(); true`);
   await client.key('Enter');
   await until(() => client.evaluate(`${activePage}==='7'`), mode + ' keyboard last page');

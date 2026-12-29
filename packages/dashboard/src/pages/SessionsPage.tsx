@@ -80,6 +80,8 @@ export function SessionsPage() {
   }));
   const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, search.q, search.sources, search.project),
     [pageData, rows, search.q, search.sources, search.project]);
+  const projects = useMemo(() => [...facets.projects].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
+    [facets.projects]);
   const models = useMemo(() => pageData?.facets.models ?? [...new Set(rows.flatMap(row =>
     row.modelNames ?? row.models?.map(model => model.model) ?? [row.model]))].filter(model => model !== 'unknown').sort(), [pageData, rows]);
 
@@ -104,7 +106,7 @@ export function SessionsPage() {
       <PageFilterBar filters={filters} agents={facets.sources.map(({ value, count }) => ({ source: value, count }))}
         agentRange={editableScope && local ? { days: search.days, dateRange, sessionFilters: search } : undefined}
         searchField={{ label: t('usage.activity.search'), placeholder: t('usage.activity.searchPlaceholder') }}
-        projects={facets.projects} models={models.map(id => ({ id, label: id }))} />
+        projects={projects} models={models.map(id => ({ id, label: id }))} />
     </div>}
     {!local ? <p role="status" className="py-8 text-sm text-muted">{t('usage.activity.localOnly')}</p> : <>
       {error && <div className="mb-4 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : t('usage.activity.unavailable')} {previousScope}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}

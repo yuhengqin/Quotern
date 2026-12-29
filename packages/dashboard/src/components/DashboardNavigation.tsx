@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useMatches } from '@tanstack/react-router';
-import { Button, Popover } from '@heroui/react';
-import { ChevronDown, Settings } from 'lucide-react';
+import { Popover } from '@heroui/react';
+import { ChevronDown, Gauge, LayoutDashboard, ListChecks, MessagesSquare, Settings, Tag, Trophy } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { AchievementEntry } from '../achievements/AchievementEntry';
 import { pageTitles } from '../hooks/usePageTitle';
@@ -13,8 +13,16 @@ import { rememberDashboardScroll } from '../lib/dashboard-return-state';
 import { createTaskSearch } from '../lib/task-page';
 import { createPerformanceSearch } from '../lib/performance-page';
 import { createSessionPageSearch, type SessionScope } from '../lib/session-page';
-import { Tooltip } from './Tooltip';
 import './dashboard-navigation.css';
+
+const sectionIcons = {
+  '/dashboard': LayoutDashboard,
+  '/sessions': MessagesSquare,
+  '/tasks': ListChecks,
+  '/performance': Gauge,
+  '/pricing': Tag,
+  '/achievements': Trophy,
+};
 
 const ScopeContext = createContext<(scope: SessionScope) => void>(() => {});
 
@@ -27,21 +35,25 @@ export function useDashboardNavigationScope(
   }, [publish, days, selectedDate, dateRange, sources, preset]);
 }
 
-// Measure inert labels, never duplicate interactive links. The available row
-// already excludes the settings button and the shell's horizontal insets.
+// Measure both settings labels independently of the visible layout so toggling
+// the icons never changes the threshold for showing them again.
 function useVisibleLinks(selected: number, count: number) {
   const row = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
+  const [showIcons, setShowIcons] = useState(true);
   const [visible, setVisible] = useState(() => Array.from({ length: count }, (_, i) => i));
   useLayoutEffect(() => {
     const container = row.current!;
     const gauge = labels.current!;
     const measure = () => {
-      const widths = Array.from(gauge.children, el => el.getBoundingClientRect().width);
-      const more = widths.pop()!;
-      const available = container.clientWidth;
+      const [settings, settingsWithIcon, more, ...widths] = Array.from(gauge.children, el => el.getBoundingClientRect().width);
+      const available = container.getBoundingClientRect().width - settings;
       const shown = widths.map((_, i) => i);
       let needed = widths.reduce((sum, width) => sum + width, 0);
+      const iconSpace = settingsWithIcon - settings;
+      // Keep the wider shell gutters for the icon threshold on both sides of
+      // the md breakpoint. Text-only links can use the full compact row.
+      setShowIcons(needed + widths.length * iconSpace + settingsWithIcon <= gauge.getBoundingClientRect().width);
       if (needed > available) {
         needed += more;
         for (let i = shown.length - 1; i >= 0 && needed > available; i--) {
@@ -54,11 +66,12 @@ function useVisibleLinks(selected: number, count: number) {
     };
     const observer = new ResizeObserver(measure);
     observer.observe(container);
+    observer.observe(gauge);
     for (const label of gauge.children) observer.observe(label);
     measure();
     return () => observer.disconnect();
   }, [selected, count]);
-  return { row, labels, visible };
+  return { row, labels, visible, showIcons };
 }
 
 export function DashboardNavigation({ children }: { children: ReactNode }) {
@@ -81,7 +94,7 @@ export function DashboardNavigation({ children }: { children: ReactNode }) {
     { to: '/achievements' },
   ] as const;
   type Destination = typeof links[number]['to'];
-  const { row, labels, visible } = useVisibleLinks(links.findIndex(link => link.to === current), links.length);
+  const { row, labels, visible, showIcons } = useVisibleLinks(links.findIndex(link => link.to === current), links.length);
   const hidden = links.filter((_, i) => !visible.includes(i));
   useLayoutEffect(() => { setOpen(false); }, [current, visible]);
 
@@ -99,23 +112,29 @@ export function DashboardNavigation({ children }: { children: ReactNode }) {
 
   const renderLink = (link: typeof links[number]) => {
     const { to } = link;
+    const Icon = sectionIcons[to];
     const onClick = (event: MouseEvent) => navigate(event, to);
-    if (to === '/achievements') return <AchievementEntry key={to} onClick={onClick} />;
+    const label = <>{showIcons && <Icon size={16} aria-hidden />}{t(pageTitles[to])}</>;
+    if (to === '/achievements') return <AchievementEntry key={to} onClick={onClick}>{label}</AchievementEntry>;
     return <Link key={to} to={to} search={'search' in link ? link.search : undefined}
       activeOptions={{ exact: true, includeSearch: false }}
-      className="section-link" data-secondary={to === '/pricing' || undefined} onClick={onClick}>{t(pageTitles[to])}</Link>;
+      className="section-link" data-secondary={to === '/pricing' || undefined} onClick={onClick}>{label}</Link>;
   };
+  const settings = t('shell.settings');
+  const settingsWithIcon = <><Settings size={16} aria-hidden />{settings}</>;
   const more = <>{t('shell.morePages')}<ChevronDown className="size-3.5" aria-hidden /></>;
 
   return <SectionContext.Provider value={history}><ScopeContext.Provider value={setScope}>
     {desktop && <div className="h-12" aria-hidden />}
     <nav aria-label={t('shell.navigation')} data-dashboard-navigation
       className={`z-40 h-12 shrink-0 border-b border-separator bg-background ${desktop ? 'fixed inset-x-0 top-[var(--desktop-titlebar-height,0px)]' : 'relative'}`}>
-      <div className="mx-auto flex h-full w-full max-w-300 items-center gap-2 px-4 md:px-8 2xl:max-w-360">
+      <div className="mx-auto h-full w-full max-w-300 px-4 md:px-8 2xl:max-w-360">
         <div className="section-bar" ref={row}>
-          <div className="section-measure" aria-hidden ref={labels}>
-            {links.map(link => <span key={link.to} className="section-link">{t(pageTitles[link.to])}</span>)}
+          <div className="section-measure mx-4 md:mx-0" aria-hidden ref={labels}>
+            <span className="section-link">{settings}</span>
+            <span className="section-link">{settingsWithIcon}</span>
             <span className="section-link section-more">{more}</span>
+            {links.map(link => <span key={link.to} className="section-link">{t(pageTitles[link.to])}</span>)}
           </div>
           {links.map((link, index) => visible.includes(index) && renderLink(link))}
           {hidden.length > 0 && <Popover isOpen={open} onOpenChange={setOpen}>
@@ -126,14 +145,10 @@ export function DashboardNavigation({ children }: { children: ReactNode }) {
               </Popover.Dialog>
             </Popover.Content>
           </Popover>}
+          <button type="button" aria-label={settings} aria-haspopup="dialog" className="section-link" onClick={() => dispatchOpenSettings()}>
+            {showIcons ? settingsWithIcon : settings}
+          </button>
         </div>
-        <Tooltip>
-          <Button aria-label={t('shell.settings')} isIconOnly variant="ghost" size="sm"
-            className="size-8 shrink-0 rounded-full text-foreground/75" onPress={() => dispatchOpenSettings()}>
-            <Settings className="size-[17px]" aria-hidden />
-          </Button>
-          <Tooltip.Content>{t('shell.settings')}</Tooltip.Content>
-        </Tooltip>
       </div>
     </nav>
     {children}

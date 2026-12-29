@@ -8,11 +8,9 @@ import { formatDashboardDateRange } from 'quotern-core/dashboard-range';
 import { sourceLabel } from '../lib/tokens';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { DashboardRangeSyncOverlay } from '../components/DashboardRangeSyncOverlay';
-import { PageFilterBar } from '../components/PageFilterBar';
-import { usePageFilters } from '../hooks/usePageFilters';
-import { sessionProjectDisplay } from '../lib/session-list-display';
+import { InsightFilterBar } from '../components/PageFilterBar';
 import { useRollingDayRange } from '@/hooks/useRollingDayRange';
-import { insightQuery, insightRangeControl, insightFilterPatch } from '../lib/insight-range';
+import { insightQuery } from '../lib/insight-range';
 import { InsightSelect } from '../components/InsightSelect';
 import { HelpPopover } from '../components/HelpPopover';
 import { PerformanceTrend } from '../components/PerformanceTrend';
@@ -65,7 +63,6 @@ export function PerformancePage() {
   const latency = (value: number | null) => value === null ? '—' : t('insights.seconds', { value: number(value / 1000) });
   const speed = (value: number | null) => value === null ? '—' : t('insights.tps', { value: number(value) });
   const name = (value: string) => value === 'unknown' ? t('insights.unknown') : value;
-  const facetValues = (values: string[] = [], selected: string) => selected && !values.includes(selected) ? [...values, selected] : values;
   const groupLabel = (group: PerformanceGroup) => t(`insights.${group === 'source' ? 'agent' : group}`);
   const count = (n: number) => t('insights.samples', { count: n });
   const periodLabel = ({ period, range, days }: PerformanceSearch) => {
@@ -74,19 +71,11 @@ export function PerformancePage() {
     return days === 1 ? t('usage.range.today') : t('usage.range.lastDays', { count: days });
   };
   const agentLabel = (value: string) => value.split(',').map(sourceLabel).join(', ');
-  const filters = usePageFilters({
-    time: insightRangeControl(search), sources: search.source.split(',').filter(Boolean), project: search.project, model: search.model,
-  }, patch => update(insightFilterPatch(patch)));
   const previousScope = [periodLabel(applied), applied.source && agentLabel(applied.source), applied.model, applied.project, ...applied.compare].filter(Boolean).join(' · ');
   return <div className="min-w-0 space-y-5 pb-6">
-    <PageFilterBar title={t('insights.performance')} filters={filters} last24HoursHint={t('usage.range.last24Hours')}
-      agents={(displayData?.facets.sources ?? []).map(source => ({ source }))}
-      agentRange={{ days: search.days, dateRange: rolling ?? search.period }}
-      displayProject={value => value === 'unknown' ? name(value) : sessionProjectDisplay(value)}
-      projects={facetValues(displayData?.facets.projects, search.project).map(value => ({ value }))}
-      models={facetValues(displayData?.facets.models, search.model).map(id => ({ id, label: name(id) }))}>
-      <HelpPopover title={t('insights.basis')} showTitle><p>{t('insights.performanceHelp')}</p></HelpPopover>
-    </PageFilterBar>
+    <InsightFilterBar title={t('insights.performance')} help={t('insights.performanceHelp')} search={search} rolling={rolling} onChange={update}
+      agents={displayData?.facets.sources ?? []} models={displayData?.facets.models ?? []}
+      projects={{ unit: 'samples', values: displayData?.facets.projects, counts: displayData?.facets.projectCounts }} />
     {error && <div className="panel-arrival flex items-center gap-3" role="status"><p className="text-sm text-danger">{t('insights.error')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('insights.retry')}</Button></div>}
     {stale && <p role="status" className="text-sm text-warning">{t('usage.activity.staleReading')} {previousScope}</p>}
     {loading && !displayData && <div role="status" aria-label={t('insights.loading')} className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Skeleton className="h-28 rounded-2xl sm:col-span-2" /><Skeleton className="h-28 rounded-2xl" /><Skeleton className="h-28 rounded-2xl" /></div><div className="grid min-w-0 gap-4 lg:grid-cols-2"><Skeleton className="h-64 rounded-2xl" /><Skeleton className="h-64 rounded-2xl" /></div><Skeleton className="h-72 rounded-2xl" /></div>}

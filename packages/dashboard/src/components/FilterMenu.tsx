@@ -1,9 +1,24 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Autocomplete, ComboBox, Popover, Select } from '@heroui/react';
+import { Autocomplete, ComboBox, ListBox, Popover, Select } from '@heroui/react';
 import { cn } from '../lib/utils';
 
 export const FILTER_MENU_MAX_HEIGHT = 320;
 const MENU_WIDTH = 'max-w-[calc(100vw-2rem)]';
+
+/** HeroUI positions the checkmark absolutely. Reserve its space even before selection. */
+export function FilterMenuItem({ id, textValue, children, countLabel, className }: {
+  id: string;
+  textValue: string;
+  children?: ReactNode;
+  countLabel?: string;
+  className?: string;
+}) {
+  return <ListBox.Item id={id} textValue={textValue} className={cn(className, 'pe-8!')}>
+    {children ?? textValue}
+    {countLabel && <span data-filter-count className="ms-auto shrink-0 text-[11px] tabular-nums text-muted">{countLabel}</span>}
+    <ListBox.ItemIndicator />
+  </ListBox.Item>;
+}
 
 /** Keep HeroUI's selection, keyboard, focus and viewport-positioning contracts. */
 export function FilterSelectPopover({ className, ...props }: Omit<ComponentProps<typeof Select.Popover>, 'maxHeight'>) {

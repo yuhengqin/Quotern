@@ -1,17 +1,28 @@
-import type { Ref } from 'react';
+import { useMemo, useRef, type Ref } from 'react';
 import { Autocomplete, Button, Label, ListBox, SearchField, useFilter } from '@heroui/react';
 import { useTranslation } from 'quotern-i18n/react';
 import { sessionProjectDisplay } from '../lib/session-list-display';
-import { FilterAutocompletePopover } from './FilterMenu';
+import { projectFilterOptions, type ProjectFilterData } from '../lib/page-filters';
+import { FilterAutocompletePopover, FilterMenuItem } from './FilterMenu';
 
-export function ProjectFilter({ project, options, onChange, triggerRef, display = sessionProjectDisplay }: {
+const countLabels = {
+  sessions: 'usage.activity.sessionCount',
+  tasks: 'usage.filter.taskCount',
+  samples: 'usage.filter.sampleCount',
+} as const;
+
+export function ProjectFilter({ project, data, onChange, triggerRef, projectName }: {
   project: string;
-  options: readonly { value: string; count?: number }[];
+  data: ProjectFilterData;
   onChange: (value: string) => void;
   triggerRef?: Ref<HTMLDivElement>;
-  display?: (value: string) => string;
+  projectName: (value: string) => string;
 }) {
   const { t } = useTranslation();
+  const search = useRef<HTMLInputElement>(null);
+  const { values, counts, unit } = data;
+  const options = useMemo(() => projectFilterOptions(values, project, counts), [values, project, counts]);
+  const display = (value: string) => sessionProjectDisplay(projectName(value));
   const { contains } = useFilter({ sensitivity: 'base' });
   const label = t('usage.explorer.project');
   const all = t('usage.explorer.allProjects');
@@ -27,22 +38,24 @@ export function ProjectFilter({ project, options, onChange, triggerRef, display 
       <Autocomplete.Indicator />
     </Autocomplete.Trigger>
     <FilterAutocompletePopover className="w-72">
-      <Autocomplete.Filter filter={contains}>
+      <Autocomplete.Filter filter={(value, query) => contains(value, query) || contains(display(value), query)}>
         <SearchField aria-label={placeholder} autoFocus variant="secondary">
           <SearchField.Group className="!h-8 !min-h-8">
-            <SearchField.SearchIcon /><SearchField.Input className="!text-xs" placeholder={placeholder} /><SearchField.ClearButton />
+            <SearchField.SearchIcon /><SearchField.Input ref={search} className="!text-xs" placeholder={placeholder} /><SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
         <ListBox aria-label={label} renderEmptyState={() => <p className="p-3 text-xs text-muted">{t('usage.activity.noMatchingProjects')}</p>}>
-          <ListBox.Item id="all" textValue={all} className="text-xs">{all}<ListBox.ItemIndicator /></ListBox.Item>
-          {options.map(({ value, count }) => <ListBox.Item id={`project:${value}`} key={value} textValue={value} className="text-xs">
+          <FilterMenuItem id="all" textValue={all} className="text-xs" />
+          {options.map(({ value, count }) => <FilterMenuItem id={`project:${value}`} key={value} textValue={value} className="text-xs"
+            countLabel={count === undefined ? undefined : t(countLabels[unit], { count })}>
             <span className="min-w-0 truncate" title={value}>{display(value)}</span>
-            {count !== undefined && <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted">{t('usage.activity.sessionCount', { count })}</span>}
-            <ListBox.ItemIndicator />
-          </ListBox.Item>)}
+          </FilterMenuItem>)}
         </ListBox>
       </Autocomplete.Filter>
-      {project && <Button slot={null} size="sm" variant="tertiary" className="mt-1 w-full shrink-0 !text-xs" onPress={() => onChange('')}>{t('usage.activity.clearProject')}</Button>}
+      {project && <Button slot={null} size="sm" variant="tertiary" className="mt-1 w-full shrink-0 !text-xs" onPress={() => {
+        onChange('');
+        search.current?.focus();
+      }}>{t('usage.activity.clearProject')}</Button>}
     </FilterAutocompletePopover>
   </Autocomplete>;
 }

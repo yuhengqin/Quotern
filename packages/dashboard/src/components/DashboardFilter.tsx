@@ -23,7 +23,7 @@ export function DashboardFilter({ value, customRange, onChange, onCustomRangeCha
     else if (time) onChange(time.value);
     if (sources) onToolsChange(sources);
   });
-  const agents = useMemo(() => tools.filter(tool => tool.tokens > 0).map(({ source }) => ({ source })), [tools]);
+  const agents = useMemo(() => tools.filter(tool => tool.tokens > 0).map(tool => tool.source), [tools]);
   return <div className="mb-5">
     <PageFilterBar filters={filters} agents={agents}>
       <div className="ms-auto min-w-0 max-w-full"><FilterChromeActions /></div>

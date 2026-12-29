@@ -51,6 +51,7 @@ export interface TaskReport {
   revision: number;
   tasks: DevelopmentTask[];
   projects: string[];
+  projectCounts?: Record<string, number>;
   total: number;
   page: number;
   pages: number;
@@ -202,16 +203,19 @@ export function buildTasks(sessions: SessionActivity[], history: Pick<SessionHis
 
 export function taskPage(tasks: DevelopmentTask[], filter: TaskFilter) {
   const q = filter.q?.trim().toLowerCase();
-  const projects = new Set<string>();
+  const projectCounts = new Map<string, number>();
   const visible = tasks.filter(task => {
-    for (const member of task.members) projects.add(member.project);
-    return (!filter.project || task.members.some(m => m.project === filter.project)) &&
-      (!q || [task.review?.name, ...task.review?.commits ?? []].some(field => field?.toLowerCase().includes(q)) ||
-        task.members.some(m => [m.title, m.project, m.sessionId, m.source, ...m.models, ...m.commits].some(field => field?.toLowerCase().includes(q))));
+    const matches = !q || [task.review?.name, ...task.review?.commits ?? []].some(field => field?.toLowerCase().includes(q)) ||
+      task.members.some(m => [m.title, m.project, m.sessionId, m.source, ...m.models, ...m.commits].some(field => field?.toLowerCase().includes(q)));
+    // One task can involve several projects or multiple sessions in the same project.
+    const projects = new Set(task.members.map(member => member.project));
+    for (const project of projects) projectCounts.set(project, (projectCounts.get(project) ?? 0) + Number(matches));
+    return matches && (!filter.project || projects.has(filter.project));
   });
   const metric = (task: DevelopmentTask) => filter.sort === 'tokens' ? task.tokens : filter.sort === 'cost' ? task.costUsd
     : filter.sort === 'duration' ? task.elapsedSeconds : Date.parse(task.last);
   visible.sort((a, b) => (metric(b) ?? -1) - (metric(a) ?? -1) || b.last.localeCompare(a.last) || a.id.localeCompare(b.id));
   const pages = Math.max(1, Math.ceil(visible.length / 12)), page = Math.min(filter.page, pages);
-  return { tasks: visible.slice((page - 1) * 12, page * 12), projects: [...projects].sort(), total: visible.length, page, pages };
+  return { tasks: visible.slice((page - 1) * 12, page * 12), projects: [...projectCounts.keys()].sort(),
+    projectCounts: Object.fromEntries(projectCounts), total: visible.length, page, pages };
 }

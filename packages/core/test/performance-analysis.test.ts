@@ -46,8 +46,20 @@ test('range and dimension filters preserve full facets and use actual sample tim
   ], sessions, { ...options, fromTime: '2026-11-01T05:00:00Z', toTime: '2026-11-01T06:00:00Z', model: 'model-a', project: 'Project A', groupBy: 'project' });
   assert.equal(report.summary.ttftSampleCount, 1);
   assert.deepEqual(report.facets.models, ['model-a', 'model-b']);
+  assert.deepEqual(report.facets.projectCounts, { 'Project A': 1, 'Project B': 0 });
   assert.equal(report.groups[0]?.label, 'Project A');
   assert.equal(report.samples[0]?.sessionId, 'one');
+});
+
+test('project counts use distinct valid observations before project filtering and the 100-row preview cap', () => {
+  const events = Array.from({ length: 110 }, (_, i) => sample(String(i), { ttftMs: i, outputTokens: 500, durationMs: 1500 }));
+  const report = buildPerformanceReport([
+    ...events, events[0], sample('b', { sessionId: 'two', ttftMs: 15 }), sample('bad', { sessionId: 'two', ttftMs: -1 }),
+    sample('other', { source: 'claude', ttftMs: 60 }),
+  ], sessions, { ...options, sources: ['codex'], project: 'Project A' });
+  assert.deepEqual(report.facets.projectCounts, { 'Project A': 110, 'Project B': 1 });
+  assert.equal(report.sampleCount, 110);
+  assert.equal(report.samples.length, 100);
 });
 
 test('fork siblings and descendants deduplicate inherited requests even without the parent record', () => {

@@ -80,9 +80,7 @@ export function SessionsPage() {
   }));
   const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, search.q, search.sources, search.project, search.model),
     [pageData, rows, search.q, search.sources, search.project, search.model]);
-  const projects = useMemo(() => [...facets.projects].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
-    [facets.projects]);
-  const models = useMemo(() => pageData?.facets.models ?? [...new Set(rows.flatMap(sessionModelNames))].filter(model => model !== 'unknown').sort(), [pageData, rows]);
+  const models = useMemo(() => pageData?.facets.models ?? rows.flatMap(sessionModelNames).filter(model => model !== 'unknown'), [pageData, rows]);
 
   useSectionVisit('/sessions', search, Boolean(list.currentData) && !list.loading);
   // Desktop notifications may focus a session without resetting the router scroll.
@@ -102,10 +100,10 @@ export function SessionsPage() {
       <p className="text-xs text-muted">{t(search.performanceReturn ? 'insights.performanceTarget' : target.period ? 'usage.detail.selectedRange' : 'usage.activity.notificationTarget')} · {sourceLabel(target.source)}</p>
       <Button size="sm" variant="tertiary" onPress={() => update({ sessionSource: undefined, sessionId: undefined })}>{t('usage.activity.allSessions')}</Button>
     </div> : <div className="mb-5" role="group" aria-label={t('usage.activity.filters')}>
-      <PageFilterBar filters={filters} agents={facets.sources.map(({ value, count }) => ({ source: value, count }))}
+      <PageFilterBar filters={filters} agents={facets.sources}
         agentRange={editableScope && local ? { days: search.days, dateRange, sessionFilters: search } : undefined}
         searchField={{ label: t('usage.activity.search'), placeholder: t('usage.activity.searchPlaceholder') }}
-        projects={projects} models={models.map(id => ({ id, label: id }))} />
+        projects={{ unit: 'sessions', values: facets.projects }} models={models} />
     </div>}
     {!local ? <p role="status" className="py-8 text-sm text-muted">{t('usage.activity.localOnly')}</p> : <>
       {error && <div className="mb-4 flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-warning">{t('usage.activity.readError')} {data ? t('usage.activity.staleReading') : t('usage.activity.unavailable')} {previousScope}</p><Button size="sm" variant="secondary" onPress={retry}>{t('usage.detail.retry')}</Button></div>}

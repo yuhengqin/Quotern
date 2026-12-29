@@ -27,7 +27,7 @@ export interface PerformanceReport {
   comparison?: Array<{ model: string; trend: Array<PerformanceMetrics & { date: string }> }>;
   samples: PerformanceSample[];
   sampleCount: number;
-  facets: { sources: string[]; models: string[]; projects: string[] };
+  facets: { sources: string[]; models: string[]; projects: string[]; projectCounts?: Record<string, number> };
   kind: 'local-samples';
 }
 type SessionLabel = Pick<SessionActivity, 'source' | 'sessionId' | 'projectLabel' | 'sessionTitle'>;
@@ -81,7 +81,13 @@ export function buildPerformanceReport(
       outputTokens: speed ? event.outputTokens! : null, durationMs: speed ? event.durationMs! : null,
       tokensPerSecond: speed ? event.outputTokens! * 1000 / event.durationMs! : null });
   }
-  const selected = available.filter(row => (!options.model || row.model === options.model) && (!options.project || row.project === options.project));
+  const projectCounts = new Map<string, number>();
+  const selected = available.filter(row => {
+    const matches = !options.model || row.model === options.model;
+    // A request that contributes both latency and speed still represents a single sample.
+    projectCounts.set(row.project, (projectCounts.get(row.project) ?? 0) + Number(matches));
+    return matches && (!options.project || row.project === options.project);
+  });
   const grouped = new Map<string, PerformanceSample[]>(), dates = new Map<string, PerformanceSample[]>();
   for (const row of selected) {
     const label = row[options.groupBy ?? 'model'];
@@ -89,7 +95,7 @@ export function buildPerformanceReport(
     const date = localDateAndHour(row.timestamp, options.timeZone).date;
     const day = dates.get(date) ?? []; day.push(row); dates.set(date, day);
   }
-  const facet = (key: 'source' | 'model' | 'project') => [...new Set(available.map(row => row[key]))].sort();
+  const facet = (key: 'source' | 'model') => [...new Set(available.map(row => row[key]))].sort();
   return { range: { fromDate: options.fromDate, toDate: options.toDate, fromTime: options.fromTime, toTime: options.toTime }, kind: 'local-samples',
     summary: metrics(selected), sampleCount: selected.length,
     groups: [...grouped].map(([label, rows]) => ({ label, ...metrics(rows) })).sort((a, b) => (b.ttftSampleCount + b.speedSampleCount) - (a.ttftSampleCount + a.speedSampleCount) || a.label.localeCompare(b.label)),
@@ -103,7 +109,8 @@ export function buildPerformanceReport(
       return { model, trend: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, rows]) => ({ date, ...metrics(rows) })) };
     }) } : {}),
     samples: selected.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp) || a.id.localeCompare(b.id)).slice(0, 100),
-    facets: { sources: facet('source'), models: facet('model'), projects: facet('project') } };
+    facets: { sources: facet('source'), models: facet('model'), projects: [...projectCounts.keys()].sort(),
+      projectCounts: Object.fromEntries(projectCounts) } };
 }
 
 function metrics(samples: readonly PerformanceSample[]): PerformanceMetrics {

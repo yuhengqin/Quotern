@@ -5,7 +5,7 @@ import { Button, ButtonGroup, Label, ListBox, Select } from '@heroui/react';
 import { ProviderIcon } from '@/components/ProviderIcon';
 import { sourceLabel } from '../lib/tokens';
 import { agentSelection } from '../lib/page-filters';
-import { FilterSelectPopover } from './FilterMenu';
+import { FilterMenuItem, FilterSelectPopover } from './FilterMenu';
 
 /** The dashboard's single, compact multi-select entry point for tools. */
 export function ToolChannelSelect({
@@ -86,15 +86,14 @@ export function ToolChannelSelect({
           placement="bottom start"
         >
           <ListBox aria-label={t('usage.filter.agentList')} selectionMode="multiple">
-            {showAll && <ListBox.Item id="all" textValue={t('usage.filter.allAgents')} className="text-xs">
-              {t('usage.filter.allAgents')}<ListBox.ItemIndicator />
-            </ListBox.Item>}
+            {showAll && <FilterMenuItem id="all" textValue={t('usage.filter.allAgents')} className="text-xs" />}
             {sources.map((source) => (
-              <ListBox.Item
+              <FilterMenuItem
                 className="py-1 rounded-lg px-1.5 text-xs gap-2!"
                 id={source}
                 key={source}
                 textValue={sourceLabel(source)}
+                countLabel={counts.get(source) === undefined ? undefined : t('usage.activity.sessionCount', { count: counts.get(source) })}
               >
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-md ">
                   <ProviderIcon provider={source} size={18} />
@@ -102,11 +101,7 @@ export function ToolChannelSelect({
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {sourceLabel(source)}
                 </span>
-                {counts.has(source) && counts.get(source) !== undefined && <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted">
-                  {t('usage.activity.sessionCount', { count: counts.get(source) })}
-                </span>}
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
+              </FilterMenuItem>
             ))}
           </ListBox>
           {menuStatus}

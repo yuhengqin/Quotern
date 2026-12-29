@@ -56,14 +56,16 @@ async function seed() {
     const files = {};
     for (let day = 0; day < 7; day++) {
       const sessionId = `synthetic-${source}-${day}`, timestamp = iso(now - day * 86400 - 1200);
-      const base = { source, sessionId, timestamp, projectLabel: project };
+      // The most active project sorts after Alpha alphabetically and has samples from both agents.
+      const projectLabel = day === 6 ? '合成验收 Beta' : project;
+      const base = { source, sessionId, timestamp, projectLabel };
       const tokenParts = { input_tokens: 10000, output_tokens: 2000, cached_input_tokens: 3000, cache_creation_input_tokens: 0, reasoning_output_tokens: 0 };
       const evidence = Object.fromEntries(Array.from({ length: 6 }, (_, n) => [`request-${n}`, { ...base, id: `request-${n}`, kind: 'request', model, timestamp: iso(now - day * 86400 - 1200 + n * 20), ttftMs: day === (source === 'codex' ? 0 : 1) ? 300 + day * 150 + n * 130 : undefined, outputTokens: 400 + n * 80, durationMs: 2000 + n * 300 + day * 200 }]));
       files[`${sessionId}.jsonl`] = { complete: true, size: 0, mtimeMs: 0, ino: 0, offset: 0, guard: '', context: { sessionId }, evidence,
         messages: { user: { ...base, id: 'user', role: 'user' }, assistant: { ...base, id: 'assistant', role: 'assistant' } },
         observations: { usage: { ...base, id: 'usage', model, tokens: 15000, usageKnown: true, tokenParts, costUsd: null, costKind: 'estimated', costBasis: 'request-facts', billing: { service: source === 'codex' ? 'openai' : 'anthropic', mode: 'subscription', accountRef: source === 'codex' ? 'a'.repeat(64) : null, evidence: 'recorded' } } },
-        titles: { [sessionId]: { title: `${project} ${day + 1}`, priority: 2 } } };
-      rows.push({ source, model, project, hour_start: iso(Math.floor((now - day * 86400 - 1200) / 1800) * 1800), ...tokenParts, total_tokens: 15000, conversation_count: 1 });
+        titles: { [sessionId]: { title: `${projectLabel} ${day + 1}`, priority: 2 } } };
+      rows.push({ source, model, project: projectLabel, hour_start: iso(Math.floor((now - day * 86400 - 1200) / 1800) * 1800), ...tokenParts, total_tokens: 15000, conversation_count: 1 });
     }
     await writeFile(path.join(dataDir, `sessions/${source}.json`), JSON.stringify({ version: 11, source, complete: true, files }));
   }
@@ -80,6 +82,16 @@ async function seed() {
   aggregateCache.rebuildFromRows = async rows => { await wait(500); if (failNextPriceUpdate) { failNextPriceUpdate = false; throw new Error('Synthetic cache write failure'); } await rebuild(rows); };
   const api = createLocalApiApp({ dataDir, bucketStore: store, aggregateCache, getConfig: () => config, sessionActionsIpc: true, desktopQuotaDirectory: quotaDir, getQuotaState: () => quota });
   return { dataDir, api, quota, failPriceUpdate: () => { failNextPriceUpdate = true; } };
+}
+
+async function checkSelectedCount(page, label) {
+  const selected = page.locator('[role="option"][aria-selected="true"]').filter({ hasText: label });
+  const count = selected.locator('[data-filter-count]');
+  await count.waitFor();
+  const [number, indicator] = await Promise.all([
+    count.boundingBox(), selected.locator('[data-slot="list-box-item-indicator"]').boundingBox(),
+  ]);
+  assert.ok(number && indicator && number.x + number.width <= indicator.x, label + ' count clears the checkmark');
 }
 
 async function checkSharedFilters(page, mode, open) {
@@ -118,6 +130,7 @@ async function checkSharedFilters(page, mode, open) {
     }
     if (!index) await page.getByRole('option', { name: /Codex/ }).click();
     await page.getByRole('option', { name: /Claude/ }).click();
+    if (name === '会话') await checkSelectedCount(page, 'Codex');
     await page.keyboard.press('Escape');
     await until(async () => (await agent.innerText()).includes('已选 2 个 Agent'), mode + ' multi-select ' + name);
     await remove('Claude').click();
@@ -204,6 +217,15 @@ async function checkInsightFilters(page, mode, open, requests) {
     await until(() => last().get('days') === '30' && !last().has('fromDate'), mode + ' clear calendar ' + section);
     await bar.locator('.autocomplete__trigger button').click();
     const projects = page.getByPlaceholder('搜索项目');
+    const options = page.getByRole('listbox').getByRole('option');
+    const projectRows = () => options.evaluateAll(items => items.map(item => item.textContent.trim()));
+    const isTask = section === 'tasks';
+    const counts = isTask ? ['共 8 项任务', '共 6 项任务'] : ['共 48 个样本', '共 36 个样本'];
+    await until(async () => (await projectRows()).length === 3, mode + ' project choices ' + section);
+    assert.deepEqual(await projectRows(), ['全部项目', '合成验收 Beta' + counts[0], '合成验收 Alpha' + counts[1]]);
+    await page.screenshot({ animations: 'disabled', path: path.join(output, mode + '-' + section + '-projects.png') });
+    await projects.fill('no-such-project');
+    await page.getByText('没有匹配的项目', { exact: true }).waitFor();
     await projects.fill('Alpha');
     await page.getByRole('option', { name: '合成验收 Alpha' }).click();
     await until(() => last().get('project') === '合成验收 Alpha', mode + ' project ' + section);
@@ -227,7 +249,17 @@ async function checkInsightFilters(page, mode, open, requests) {
     await until(() => bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1
       && document.documentElement.scrollWidth <= innerWidth + 1 && el.getBoundingClientRect().top >= 0), mode + ' 320px ' + section);
     await page.screenshot({ animations: 'disabled', path: path.join(output, mode + '-' + section + '-filters-320.png') });
-    const isTask = section === 'tasks';
+    await bar.locator('.autocomplete__trigger button').click();
+    const filteredCounts = isTask ? ['共 1 项任务', '共 0 项任务'] : ['共 36 个样本', '共 6 个样本'];
+    await until(async () => (await projectRows())[1] === '合成验收 Alpha' + filteredCounts[0], mode + ' updated counts ' + section);
+    assert.deepEqual(await projectRows(), ['全部项目', '合成验收 Alpha' + filteredCounts[0], '合成验收 Beta' + filteredCounts[1]]);
+    await checkSelectedCount(page, '合成验收 Alpha');
+    assert.ok(await options.evaluateAll(items => items.every(item => item.getBoundingClientRect().right <= innerWidth && item.scrollWidth <= item.clientWidth + 1)));
+    await page.screenshot({ animations: 'disabled', path: path.join(output, mode + '-' + section + '-projects-320.png') });
+    await page.getByRole('button', { name: '清除项目筛选', exact: true }).click();
+    await until(async () => !last().has('project') && await projects.evaluate(el => document.activeElement === el), mode + ' clear project and keep search focus');
+    await page.getByRole('option', { name: '合成验收 Alpha' }).click();
+    await until(() => last().has('project') && last().has(isTask ? 'q' : 'model'), mode + ' reselect project');
     await bar.getByRole('button', { name: isTask ? /^移除筛选：项目:/ : /^移除筛选：模型:/ }).click();
     const trigger = isTask ? bar.locator('.autocomplete__trigger button') : bar.locator('.select__trigger').last();
     await until(() => !last().has(isTask ? 'project' : 'model') && last().has(isTask ? 'q' : 'project')
@@ -237,7 +269,7 @@ async function checkInsightFilters(page, mode, open, requests) {
     if (isTask) assert.equal(last().get('sort'), 'cost', 'clearing filters retains task sorting');
     await page.setViewportSize({ width: 1100, height: 920 });
   }
-  checks.push(mode + '-insights-presets-calendar-project-search-sort-model-clear');
+  checks.push(mode + '-insights-presets-calendar-project-search-sort-model-clear', mode + '-shared-project-counts-order-and-focus');
 }
 
 async function main() {

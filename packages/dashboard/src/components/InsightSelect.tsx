@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
 import { Label, ListBox, Select } from '@heroui/react';
-import { FilterSelectPopover } from './FilterMenu';
+import { FilterMenuItem, FilterSelectPopover } from './FilterMenu';
 
 /** Single-value analysis filters. Toolbar values identify the filter without a visible label. */
 export function InsightSelect({ label, value, options, onChange, triggerRef, compact = false }: {
@@ -20,9 +20,9 @@ export function InsightSelect({ label, value, options, onChange, triggerRef, com
     </Select.Trigger>
     <FilterSelectPopover className="w-72">
       <ListBox aria-label={label}>
-        {options.map(option => <ListBox.Item key={option.id} id={option.id} textValue={option.label} className={compact ? 'text-xs' : undefined}>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{option.label}</span><ListBox.ItemIndicator />
-        </ListBox.Item>)}
+        {options.map(option => <FilterMenuItem key={option.id} id={option.id} textValue={option.label} className={compact ? 'text-xs' : undefined}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{option.label}</span>
+        </FilterMenuItem>)}
       </ListBox>
     </FilterSelectPopover>
   </Select>;

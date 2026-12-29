@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agentSelection, clearPageFilters, selectFilterTime, type FilterTime } from './page-filters.ts';
+import { agentSelection, clearPageFilters, modelFilterOptions, projectFilterOptions, selectFilterTime, type FilterTime } from './page-filters.ts';
 import { insightFilterPatch, insightRangeControl } from './insight-range.ts';
 import { createSessionPageSearch, parseSessionPageSearch, selectSessionPageRange, sessionTimeRangeControl } from './session-page.ts';
 import { createTaskSearch, parseTaskSearch, taskQuery } from './task-page.ts';
@@ -8,6 +8,26 @@ import { createPerformanceSearch, parsePerformanceSearch, performanceQuery } fro
 
 const custom = { start: '2026-11-07', end: '2026-11-09' };
 const range = { value: 'last-30-days', customRange: null } satisfies FilterTime;
+
+test('all project menus rank by complete counts, then by name without changing the response', () => {
+  const values = Object.freeze(['Beta', 'Alpha', 'Zeta', 'Empty']);
+  const counts = { Beta: 3, Alpha: 3, Zeta: 15, Empty: 0 };
+  const expected = [
+    { value: 'Zeta', count: 15 }, { value: 'Alpha', count: 3 }, { value: 'Beta', count: 3 }, { value: 'Empty', count: 0 },
+  ];
+  assert.deepEqual(projectFilterOptions(values, 'Beta', counts), expected);
+  const sessions = Object.freeze([...expected].reverse());
+  assert.deepEqual(projectFilterOptions(sessions, 'Alpha'), expected);
+});
+
+test('legacy menus retain missing selections without inventing counts or merging distinct raw paths', () => {
+  const values = ['/b/app', '/a/app', '/b/app', 'constructor'];
+  const items = projectFilterOptions(values, 'retained');
+  assert.deepEqual(items.map(item => item.value), ['/a/app', '/b/app', 'constructor', 'retained']);
+  assert.ok(items.every(item => item.count === undefined));
+  assert.deepEqual(projectFilterOptions([], 'retained', {}), [{ value: 'retained', count: 0 }]);
+  assert.deepEqual(modelFilterOptions(['model-z', 'model-a', 'model-z'], 'model-b'), ['model-a', 'model-b', 'model-z']);
+});
 
 test('clearing a custom range restores the previous shortcut on every page, even after editing and reloading', () => {
   for (const preset of ['today', 'last-24-hours', 'last-7-days', 'last-30-days', 'last-90-days'] as const) {

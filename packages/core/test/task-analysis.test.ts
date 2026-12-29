@@ -33,6 +33,21 @@ test('confirmed dispatch and subagent sum each own contribution once; unknown co
   assert.equal(task.elapsedSeconds, null);
   assert.equal(taskPage([task], { q: 'CODEX', page: 3, sort: 'tokens' }).page, 1);
 });
+test('project counts include matching tasks across pages, once per project even for multiple members', () => {
+  const tasks = buildTasks([
+    { ...rows[0], projectLabel: 'second', sessionTitle: 'review' }, ...rows.slice(1),
+    ...Array.from({ length: 13 }, (_, i) => session('claude', 'task-' + i, { sessionTitle: 'review' })),
+    session('claude', 'other', { projectLabel: 'third' }),
+  ], { messages: [], evidence: [link] }, {}, notes);
+  const result = taskPage(tasks, { project: 'repo', q: 'Review', page: 2, sort: 'tokens' });
+  assert.deepEqual(result.projects, ['repo', 'second', 'third']);
+  assert.deepEqual(result.projectCounts, { repo: 14, second: 1, third: 0 });
+  assert.equal(result.total, 14);
+  assert.equal(result.tasks.length, 2);
+  const empty = taskPage(tasks, { project: 'third', q: 'Review', page: 1, sort: 'recent' });
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.projectCounts, result.projectCounts);
+});
 test('ambiguous, inferred, fork and conflict relations cannot silently merge usage', () => {
   const second = session('claude', 'second');
   const result = buildTasks([...rows, second], { messages: [], evidence: [link, { ...link, sessionId: 'second' }] }, {}, notes);

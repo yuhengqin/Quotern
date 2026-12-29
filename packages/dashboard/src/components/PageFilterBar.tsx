@@ -30,7 +30,7 @@ function useAgentOptions(range: AgentRange | undefined, open: boolean) {
   const data = useMemo(() => {
     if (!currentData) return;
     const facets = 'facets' in currentData ? currentData.facets
-      : sessionActivityFacets(currentData.sessions, search.q, [], search.project);
+      : sessionActivityFacets(currentData.sessions, search.q, [], search.project, search.model);
     return facets.sources.map(({ value, count }) => ({ source: value, count: sessionFilters ? count : undefined }));
   }, [currentData, search, sessionFilters]);
   return { data, loading, error, retry };

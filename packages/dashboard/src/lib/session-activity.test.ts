@@ -25,6 +25,26 @@ test('session name search includes trusted summary identities and legacy insight
   assert.deepEqual(filterSessionActivity(rows, 'reviewer', 'all'), [rows[1]]);
 });
 
+test('local filtering and counts include model names without usage details', () => {
+  const base: SessionActivity = {
+    source: 'antigravity', sessionId: 'a', projectLabel: 'A', model: 'unknown', models: [], lastActivityAt: '2026-10-19T01:00Z',
+    tokens: null, costUsd: null, sharePercent: null, context: null, costKind: 'unknown',
+    billing: { service: 'unknown', mode: 'unknown', accountRef: null, evidence: 'unknown' },
+  };
+  const rows = [
+    { ...base, modelNames: ['model-a', 'model-b'] },
+    { ...base, sessionId: 'b', projectLabel: 'B', modelNames: [] },
+    { ...base, sessionId: 'c', source: 'pi', projectLabel: 'B', model: 'model-a' },
+  ];
+  assert.deepEqual(filterSessionActivity(rows, 'MODEL-B', []), [rows[0]]);
+  assert.deepEqual(filterSessionActivity(rows, '', [], '', 'model-b'), [rows[0]]);
+  assert.deepEqual(activity.sessionActivityFacets(rows, '', [], '', 'model-b'), {
+    sources: [{ value: 'antigravity', count: 1 }], projects: [{ value: 'A', count: 1 }],
+  });
+  assert.deepEqual(activity.sessionModelNames(rows[1]), []);
+  assert.deepEqual(activity.sessionModelNames(rows[2]), ['model-a']);
+});
+
 test('session browser filters projects and sorts known costs ahead of unknown without mutating input', () => {
   const rows = [{ source: 'claude', sessionId: 'a', projectLabel: 'A', model: 'one', lastActivityAt: '2026-10-18T01:00Z', costUsd: null }, { source: 'codex', sessionId: 'b', projectLabel: 'B', model: 'two', lastActivityAt: '2026-10-18T00:00Z', costUsd: 0 }] as SessionActivity[];
   const filtered = (filterSessionActivity as any)(rows, '', 'all', 'B');

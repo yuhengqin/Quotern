@@ -13,7 +13,7 @@ import { useSessionActivity } from '../hooks/useSessionActivity';
 import { sourceLabel } from '../lib/tokens';
 import { isCliBackend } from '@/lib/api';
 import { ProviderIcon } from './ProviderIcon';
-import { filterSessionActivity, relatedSessionActivity, sessionActivityPage, sortSessionActivity, type SessionSort } from '../lib/session-activity';
+import { filterSessionActivity, relatedSessionActivity, sessionActivityPage, sessionModelNames, sortSessionActivity, type SessionSort } from '../lib/session-activity';
 import { FilterSelectPopover } from './FilterMenu';
 import { createSessionPageSearch, sessionAttributionKey, type SessionPageSearch, type SessionScope } from '../lib/session-page';
 import { getDashboardReturnState, rememberDashboardSessionView } from '../lib/dashboard-return-state';
@@ -127,8 +127,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
   const { t, i18n } = useTranslation();
   const { sort, direction } = value;
   const filtered = useMemo(() => pageData ? rows : sortSessionActivity(
-    filterSessionActivity(rows, applied.q, applied.sources, applied.project)
-      .filter(row => !applied.model || row.model === applied.model || row.models?.some(model => model.model === applied.model)),
+    filterSessionActivity(rows, applied.q, applied.sources, applied.project, applied.model),
     applied.sort, applied.direction,
   ), [pageData, rows, applied]);
   const threads=useMemo(()=>sessionThreads(filtered),[filtered]);
@@ -270,7 +269,7 @@ function SessionRow({ row, availableSessions, childrenByParent, showTokenShare, 
   const [open, setOpen] = useState(false), [model, setModel] = useState('all');
   const childrenId = useId();
   const children = childrenByParent?.get(sessionIdentity(row)) ?? [];
-  const models = [...new Set(sessionBranchRows(children, childrenByParent ?? new Map()).flatMap(child => child.modelNames ?? child.models?.map(usage => usage.model) ?? [child.model]))].sort();
+  const models = [...new Set(sessionBranchRows(children, childrenByParent ?? new Map()).flatMap(sessionModelNames))].sort();
   const visible = filterSessionBranches(children, childrenByParent ?? new Map(), model);
   const title = sessionDisplayTitle(row, t('usage.activity.untitledSession'));
   const identity = sessionDisplayIdentity(row, t('usage.activity.untitledSession'));

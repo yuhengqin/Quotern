@@ -2,7 +2,8 @@ import { replayKey, inheritedPrefix, releaseReplayKey } from './parsers/codex-re
 import { codexEventKey, codexTokenParts, codexUsageSnapshot, normalizeCacheWriteAlias, pickCodexDelta, type TokenUsage } from './parsers/codex-usage.js';
 import { modelFromRolloutEvent, readModel } from './parsers/rollout-model.js';
 import { createHash } from 'node:crypto';
-import { computeRowCost, isModelPriced, explainRowCost, getModelPricingRates } from './pricing/index.js';
+import { computeRowCost, computeTokens, isModelPriced, explainRowCost, getModelPricingRates } from './pricing/index.js';
+import type { SessionUsageRow } from './server/state.js';
 import { claudeMessageDedupKey, claudeRequestPricingFact, claudeSnapshot, claudeStreamModel, normalizeClaudeUsage } from './parsers/claude.js';
 import { serviceTierFromEvent, TOKEN_FIELDS, type RequestPricingFact, type TokenParts, type TokenCostItem } from './pricing/request-pricing.js';
 import { localDateAndHour } from './timezone.js';
@@ -361,6 +362,7 @@ export function extractSessionObservation(source: string, record: Obj, context: 
 export interface SessionActivity {
   /** Explicit transport completeness; accounting detailsComplete has a different meaning. */
   detailLevel?: 'summary' | 'full';
+  /** Filterable model identities. A known model need not have per-session accounting in models. */
   modelNames?: string[];
   relation?: { parentId: string | null; relationKind: import('./session-insights.js').SessionRelationKind; relationConflict: boolean;
     /** Trusted naming metadata, available without full detail enrichment. Optional for older runtimes. */
@@ -490,7 +492,32 @@ export function prepareSessionObservations(events: readonly SessionObservation[]
   return { events: unique, missingSources: [...missingParents] };
 }
 
-export function aggregateSessionActivity(events: readonly SessionObservation[], messages: readonly SessionMessage[], options: SessionMetricOptions & { totalTokens: number; now?: number; prepared?: PreparedSessionObservations; modelDetails?: boolean }): SessionActivitySnapshot {
+export function summarizeSessionUsage(rows: readonly SessionUsageRow[], options: SessionMetricOptions) {
+  const sources = new Set<string>();
+  const antigravityModels = new Map<string, Set<string>>();
+  let totalTokens = 0;
+  for (const row of rows) {
+    if (options.sources?.length && !options.sources.includes(row.source)) continue;
+    const date = localDateAndHour(row.hour_start, options.timeZone).date;
+    if ((options.fromDate && date < options.fromDate) || (options.toDate && date > options.toDate) || !inTimeBounds(row.hour_start, options)) continue;
+    sources.add(row.source);
+    const tokens = computeTokens(row);
+    totalTokens += tokens;
+    // antigravityProjectFromPath stores the conversation ID. Other projects can span many sessions.
+    if (row.source !== 'antigravity' || tokens <= 0 || !row.project || row.project === 'unknown') continue;
+    const model = typeof row.model === 'string' ? row.model.trim() : '';
+    if (!model || model === 'unknown' || model === 'antigravity-unknown') continue;
+    const models = antigravityModels.get(row.project) ?? new Set<string>();
+    models.add(model);
+    antigravityModels.set(row.project, models);
+  }
+  return { usageSources: [...sources].sort(), totalTokens, antigravityModels };
+}
+
+export function aggregateSessionActivity(events: readonly SessionObservation[], messages: readonly SessionMessage[], options: SessionMetricOptions & {
+  totalTokens: number; now?: number; prepared?: PreparedSessionObservations; modelDetails?: boolean;
+  antigravityModels?: ReadonlyMap<string, ReadonlySet<string>>;
+}): SessionActivitySnapshot {
   const inRange = (source: string, stamp: string, usageBucket = false) => {
     if (options.sources?.length && !options.sources.includes(source)) return false;
     if (!Number.isFinite(Date.parse(stamp))) return false;
@@ -559,7 +586,12 @@ export function aggregateSessionActivity(events: readonly SessionObservation[], 
     if (costs.some(event => event.costIncomplete || event.costUsd === null && event.tokens > 0)) row.costIncomplete = true;
     if (costs.some(event => event.costIncomplete)) kinds.add('unknown');
     row.costKind = kinds.size === 1 ? [...kinds][0]! : kinds.size > 1 ? 'mixed' : 'unknown';
-    row.modelNames = [...new Set(calls.map(event => event.model))];
+    const names = new Set(calls.map(event => event.model));
+    if (row.model !== 'unknown') names.add(row.model);
+    if (row.source === 'antigravity') for (const model of options.antigravityModels?.get(row.sessionId) ?? []) names.add(model);
+    row.modelNames = [...names];
+    // Multiple models in one bucket have no reliable order. Keep them all searchable without guessing the last.
+    if (row.model === 'unknown' && row.modelNames.length === 1) row.model = row.modelNames[0]!;
     if (options.modelDetails !== false) row.models = summarizeSessionModels(calls);
     row.detailsComplete = calls.length > 0 && calls.every(event => event.tokenParts && TOKEN_FIELDS.reduce((sum, key) => sum + event.tokenParts![key], 0) === event.tokens);
     row.unallocatedCostUsd = totals.length ? row.costUsd : null;

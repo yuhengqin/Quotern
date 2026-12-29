@@ -12,6 +12,8 @@ export interface SessionListPage extends SessionActivitySnapshot {
 export interface SessionDetailResponse { session: SessionActivity | null; range: SessionActivitySnapshot['range'] }
 export const sessionKey = (row: Pick<SessionActivity, 'source' | 'sessionId'>): string => JSON.stringify([row.source, row.sessionId]);
 const modelNames = (row: SessionActivity) => row.modelNames ?? row.models?.map(model => model.model) ?? [row.model];
+export const matchesSessionModel = (row: SessionActivity, model?: string) =>
+  !model || row.model === model || modelNames(row).includes(model);
 
 export function sessionTree(rows: readonly SessionActivity[]) {
   const children = new Map<string, SessionActivity[]>(), roots: SessionActivity[] = [];
@@ -47,7 +49,7 @@ export function selectSessionList(snapshot: SessionActivitySnapshot, query: Sess
   const matches = (row: SessionActivity, ignore?: 'source' | 'project') =>
     (ignore === 'source' || !query.filterSources?.length || query.filterSources.includes(row.source)) &&
     (ignore === 'project' || !query.project || row.projectLabel === query.project) &&
-    (!query.model || row.model === query.model || modelNames(row).includes(query.model)) &&
+    matchesSessionModel(row, query.model) &&
     (!needle || [row.sessionTitle, row.relation?.agentNickname ?? row.insights?.agentNickname, row.relation?.agentRole ?? row.insights?.agentRole, row.projectLabel, row.source, row.sessionId, row.model, ...modelNames(row)].some(value => value?.toLocaleLowerCase().includes(needle)));
   const options = (key: 'source' | 'projectLabel', selected: readonly string[], ignore: 'source' | 'project') => {
     const counts = new Map<string, number>();

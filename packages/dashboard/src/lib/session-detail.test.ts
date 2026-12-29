@@ -103,6 +103,12 @@ test('pricing navigation follows scope and preserves source-specific model ident
   assert.deepEqual(buildSessionDetail(sample, 'thread').pricingModels, [{ source: 'codex', model: 'model-a' }, { source: 'claude', model: 'model-a' }]);
   sample.models = [];
   assert.deepEqual(buildSessionDetail(sample, 'own').pricingModels, [{ source: 'codex', model: 'model-a' }]);
+  sample.model = 'unknown';
+  sample.modelNames = ['model-a', 'model-b'];
+  const detail = buildSessionDetail(sample, 'own');
+  assert.deepEqual(detail.modelsWithoutUsage, ['model-a', 'model-b']);
+  assert.deepEqual(detail.pricingModels.map(item => item.model), ['model-a', 'model-b']);
+  assert.deepEqual(detail.usage.models, []);
 });
 
 test('model expansion aggregates matching rates while preserving unknown old-runtime category costs', () => {

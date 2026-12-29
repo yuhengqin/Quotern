@@ -34,8 +34,7 @@ export function useSessionList(search: SessionPageSearch, range: DashboardDateRa
     } catch (error) {
       if (!isMissingSessionEndpoint(error)) throw error;
       const snapshot = state.data && !('pagination' in state.data) ? state.data : await request<SessionActivitySnapshot>(fallbackQuery, { signal: AbortSignal.timeout(30_000) });
-      const rows = filterSessionActivity(sessionPageRows(snapshot, search.group), search.q, search.sources, search.project)
-        .filter(row => !search.model || row.model === search.model || row.models?.some(model => model.model === search.model));
+      const rows = filterSessionActivity(sessionPageRows(snapshot, search.group), search.q, search.sources, search.project, search.model);
       return sessionCsv(sortSessionActivity(rows, search.sort, search.direction));
     }
   };

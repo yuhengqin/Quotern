@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { syncSessionSource, readSessionHistory, isSessionHistoryCurrent } from '../src/session-collector.js';
@@ -9,6 +9,7 @@ import { BucketStore } from '../src/server/state.js';
 import type { TudConfig } from '../src/types.js';
 import { applyPricingSnapshot, getPricingSnapshot, getModelPricing } from '../src/pricing/index.js';
 import { SessionQueryService } from '../src/session-query.js';
+import { readSessionReport } from '../src/session-report.js';
 
 async function fixture(t: TestContext) {
   const dataDir = await mkdtemp(join(tmpdir(), 'quotern-session-pages-'));
@@ -26,6 +27,63 @@ async function fixture(t: TestContext) {
   return { dataDir, input, discovered, bucketStore, app, events };
 }
 const scope = 'fromDate=2026-10-16&toDate=2026-10-16';
+
+test('Antigravity models match only existing sessions in the same window without assigning estimated usage', async t => {
+  const { app, bucketStore, dataDir } = await fixture(t);
+  const source = 'antigravity', timestamp = '2026-10-16T04:02:00Z';
+  const files = Object.fromEntries(['s00', 'unknown-model', 'multiple'].map(sessionId => [sessionId, {
+    context: { sessionId }, complete: true, messages: { m: { source, sessionId, timestamp, id: 'm', role: 'assistant' } },
+  }]));
+  await writeFile(join(dataDir, 'sessions/antigravity.json'), JSON.stringify({ version: 13, source, complete: true, files }));
+  const bucket = (project: string, model: string, hour_start = '2026-10-16T04:00:00Z', tokens = 10) => ({
+    source, project, model, hour_start, input_tokens: tokens, output_tokens: 0, cached_input_tokens: 0,
+    cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: tokens, conversation_count: 1,
+  });
+  const rows = [
+    bucket('s00', 'gemini-neon'), bucket('unknown-model', 'antigravity-unknown'), bucket('missing', 'unmatched'),
+    bucket('multiple', 'gemini-neon'), bucket('multiple', 'other-model'), bucket('s00', 'gemini-neon', '2026-10-16T04:30:00Z'),
+    bucket('s00', 'outside', '2026-10-15T04:00:00Z'), bucket('unknown-model', 'withdrawn', undefined, 0),
+    { ...bucket('unknown-model', 'other-source'), source: 'claude' },
+  ];
+  bucketStore.apply(rows);
+  const get = async (route: string) => {
+    const response = await app.request('/functions/tud-session-' + route);
+    assert.equal(response.status, 200);
+    return (await response.json()).data;
+  };
+  const list = 'list?' + scope;
+  const all = await get(list);
+  assert.deepEqual(all.facets.models, ['gemini-neon', 'model-a', 'model-b', 'other-model']);
+  const agent = await get(list + '&sources=antigravity');
+  assert.deepEqual(agent.facets.models, ['gemini-neon', 'other-model']);
+  assert.equal(agent.pagination.totalSessions, 3);
+  assert.equal(agent.totalTokens, 60);
+  assert.equal(agent.attributedTokens, 0);
+  assert.ok(agent.sessions.every((row: { tokens: number | null; costUsd: number | null }) => row.tokens === null && row.costUsd === null));
+  const selected = await get(list + '&model=gemini-neon');
+  assert.deepEqual(selected.facets.sources, [{ value: source, count: 2 }]);
+  assert.equal((await get(list + '&q=GEMINI-NEON')).pagination.totalSessions, 2);
+  const detail = (await get('detail?' + scope + '&source=antigravity&sessionId=s00')).session;
+  assert.equal(detail.model, 'gemini-neon');
+  assert.deepEqual(detail.modelNames, ['gemini-neon']);
+  assert.deepEqual(detail.models, []);
+  assert.equal((await get(list + '&q=unknown-model')).sessions[0].model, 'unknown');
+  const csv = (await get(list + '&model=other-model&format=export')).csv;
+  assert.match(csv, /"antigravity","multiple"/);
+  assert.equal(csv.trim().split('\r\n').length, 2);
+  assert.equal((await get('activity?' + scope + '&model=other-model')).sessions.length, 1);
+  const partial = await get('list?fromTime=2026-10-16T04:01:00Z&toTime=2026-10-16T04:30:00Z&sources=antigravity');
+  assert.equal(partial.pagination.totalSessions, 3);
+  assert.deepEqual(partial.facets.models, []);
+
+  await mkdir(join(dataDir, 'queue'), { recursive: true });
+  await writeFile(join(dataDir, 'config.json'), JSON.stringify({ statsSince: '2026-01-01T00:00:00Z' }));
+  await writeFile(join(dataDir, 'queue/2026-10.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const report = await readSessionReport(dataDir, { fromDate: '2026-10-16', toDate: '2026-10-16', model: 'other-model' });
+  assert.deepEqual(report.sessions.map(row => row.sessionId), ['multiple']);
+  bucketStore.apply([bucket('unknown-model', 'new-model')]);
+  assert.equal((await get(list + '&model=new-model')).pagination.totalSessions, 1);
+});
 
 test('repeated accounting reuses model matching and an updated pricing snapshot invalidates it', () => {
   const original = getPricingSnapshot();

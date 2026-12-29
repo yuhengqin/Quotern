@@ -29,9 +29,9 @@ import {
   type SyncResult,
 } from '../sync/index.js';
 
-/** Session routes derive usage from source and time only. Per-request costs come from session observations. */
+/** Only Antigravity uses the bucket project as a session ID. Per-request costs still come from session observations. */
 export type SessionUsageRow = Pick<QueueBucket, 'source' | 'hour_start' | 'total_tokens' | 'conversation_count'
-  | keyof import('../pricing/request-pricing.js').TokenParts>;
+  | keyof import('../pricing/request-pricing.js').TokenParts> & Partial<Pick<QueueBucket, 'project' | 'model'>>;
 
 export class BucketStore {
   /**

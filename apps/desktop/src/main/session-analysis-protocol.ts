@@ -39,11 +39,15 @@ export async function sessionUsageRows(rows: readonly QueueBucket[], stillActive
       slots = new Map();
       sources.set(row.source, slots);
     }
-    let slot = slots.get(row.hour_start);
+    // Antigravity transcript buckets identify the conversation and model even when the message index doesn't.
+    const bySession = row.source === 'antigravity';
+    const key = bySession ? JSON.stringify([row.hour_start, row.project, row.model]) : row.hour_start;
+    let slot = slots.get(key);
     if (!slot) {
       slot = { source: row.source, hour_start: row.hour_start, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0,
         cache_creation_input_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0, conversation_count: 0 };
-      slots.set(row.hour_start, slot);
+      if (bySession) { slot.project = row.project; slot.model = row.model; }
+      slots.set(key, slot);
       result.push(slot);
     }
     // Match computeTokens for older records before summing across projects.

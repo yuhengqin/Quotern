@@ -141,6 +141,7 @@ Claude 和 Codex 的文件快照用 `usageRevision` 单独记录会话计量规�
 - 从 Schema 9 起，Claude 的 `custom-title` 优先于 `ai-title`。查询时另读 Codex 的 `session_index.jsonl` 中的 `thread_name`、最新 state 数据库的 `threads.name` 和 OpenCode 的 `session.title`。Codex 的 `title` 和 `first_user_message` 可能包含提示词，不作为标题。
 - pi 采用最后一条 `session_info.name`，空名称清除旧标题。DeepSeek Harness 的普通及压缩日志均读取 `session/title` 的 `data.title`，手动命名优先于模型标题，排除继承前缀和可能包含原始提示词的 `fallback`。子会话的 `subagent/descriptor` 中的 `data.label` 作为昵称。这两类文件用 `titleRevision` 记录是否已扫描命名事件，旧文件在升级后首次同步时补读一次。暂时离线的文件保留快照，重新发现后再补读。
 - Antigravity 的应用、IDE 和 CLI 分别读取各自的 `conversation_summaries.db`。按会话 ID 匹配 `conversation_summaries.title` 和 `agent_name`，主表缺行时才使用 `conversations_fts` 中 `chunk_index = -1` 的标题。不读取预览或正文列。每次同步独立检查索引，单独改名或清空标题无需追加会话消息，索引或记录暂不可用时保留上次取得的名称。
+- Antigravity 的会话索引可能只有消息和时间。[用量采集](../packages/core/src/parsers/antigravity.ts) 把会话 ID 存在用量桶的 `project` 字段中。会话查询只用所选范围内有正用量的 Antigravity 桶为同 ID 的已有会话补充模型名，跳过未知标记。多个已知模型都可搜索、筛选和匹配导出，不推断最后使用的模型。估算用量不写入会话 Token、费用或请求明细。其他 Agent 的项目名不参与这项匹配。
 
 `GET /functions/tud-session-activity` 使用与主面板相同的日期及 Agent 筛选，返回最近活动、上下文、逐会话 Token 与按事件计费归属。上下文容量只采用来源明确记录的数字，最近请求输入标为估计；Claude 压缩后采用 postTokens，没有该数字时清除旧占用，显示压缩后用量未知。最近活动不证明 Agent 正在执行。贡献名为“本机 Token 消耗占比”，保留未归属 Token；会话与桶口径不一致时明确标记并用两者较大的总量作为分母。
 

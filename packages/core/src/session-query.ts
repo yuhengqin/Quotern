@@ -3,8 +3,8 @@ import { buildTasks, taskPage, type DevelopmentTask, type TaskFilter, type TaskR
 import { resolveAggregateWindow } from './aggregate.js';
 import { resolveLocalCollectSince } from './config.js';
 import type { LocalApiDeps } from './server/state.js';
-import { computeTokens, getPricingFingerprint, getPricingSnapshot } from './pricing/index.js';
-import { aggregateSessionActivity, prepareSessionObservations, type PreparedSessionObservations, type SessionActivity, type SessionActivitySnapshot, type SessionObservation } from './session-observation.js';
+import { getPricingFingerprint, getPricingSnapshot } from './pricing/index.js';
+import { aggregateSessionActivity, prepareSessionObservations, summarizeSessionUsage, type PreparedSessionObservations, type SessionActivity, type SessionActivitySnapshot, type SessionObservation } from './session-observation.js';
 import { readSessionHistory, isSessionHistoryCurrent, canCacheSessionHistory, type SessionHistory } from './session-collector.js';
 import type { SessionMetricOptions, SessionMessage } from './session-metrics.js';
 import { aggregateTaskTiming, attributeTaskTimingEvents, type SessionTimingEvent } from './task-timing.js';
@@ -19,6 +19,7 @@ import { HTTPException } from 'hono/http-exception';
 export interface SessionRangeQuery { days: number; bounds?: UsageBounds; sources?: string[]; collected?: boolean }
 interface RangeState {
   history: SessionHistory; prepared: PreparedSessionObservations; options: SessionMetricOptions; snapshot: SessionActivitySnapshot;
+  usage: ReturnType<typeof summarizeSessionUsage>;
   modelRows: Map<string, SessionActivity>; clocks?: { messages: Map<string, SessionMessage[]>; timings: Map<string, SessionTimingEvent[]> };
   durations: Map<string, ReturnType<typeof aggregateTaskTiming>>;
   tasks?: { revision: number; rows: DevelopmentTask[] };
@@ -46,7 +47,7 @@ function markRelationCycles(rows: SessionActivity[]): void {
 /** Per-runtime caches. Page numbers never duplicate the expensive range snapshot. */
 export class SessionQueryService {
   private readonly ranges = new Map<string, RangeState>();
-  private readonly usage = new Map<string, { usageSources: string[]; totalTokens: number }>();
+  private readonly usage = new Map<string, RangeState['usage']>();
   private readonly historyIds = new WeakMap<SessionObservation[], number>();
   private nextHistoryId = 0;
   private prepared = new WeakMap<SessionObservation[], PreparedSessionObservations>();
@@ -71,16 +72,7 @@ export class SessionQueryService {
     const key = JSON.stringify([options.fromDate, options.toDate, options.fromTime, options.toTime, options.sources]);
     const cached = this.usage.get(key);
     if (cached) return cached;
-    const sources = new Set<string>();
-    let totalTokens = 0;
-    for (const row of this.deps.bucketStore.getSessionRows()) {
-      if (options.sources && !options.sources.includes(row.source)) continue;
-      const date = localDateAndHour(row.hour_start).date;
-      if (date < options.fromDate || date > options.toDate || !inTimeBounds(row.hour_start, options)) continue;
-      sources.add(row.source);
-      totalTokens += computeTokens(row);
-    }
-    const summary = { usageSources: [...sources].sort(), totalTokens };
+    const summary = summarizeSessionUsage(this.deps.bucketStore.getSessionRows(), options);
     this.usage.set(key, summary);
     if (this.usage.size > 12) this.usage.delete(this.usage.keys().next().value!);
     return summary;
@@ -105,7 +97,8 @@ export class SessionQueryService {
     const window = resolveAggregateWindow(query.days, this.deps.bucketStore.reportSince(resolveLocalCollectSince(this.deps.getConfig())), undefined, query.bounds);
     const fromDate = query.collected ? window.statsSinceDate : window.fromDate > window.statsSinceDate ? window.fromDate : window.statsSinceDate;
     const options = { ...query.bounds, fromDate, toDate: window.toDate, ...(query.sources?.length ? { sources: [...new Set(query.sources)].sort() } : {}) };
-    const { usageSources, totalTokens } = this.summarizeUsage(options);
+    const usage = this.summarizeUsage(options);
+    const { usageSources } = usage;
     const history = await this.readHistory(this.deps.dataDir, usageSources, options);
     if (this.refreshCaches() !== revision || !isSessionHistoryCurrent(history)) continue;
     let historyId = this.historyIds.get(history.observations);
@@ -118,7 +111,7 @@ export class SessionQueryService {
     const observed = new Set(history.observations.filter(event => event.usageKnown).map(event => event.source));
     const missingSources = [...new Set([...history.missingSources, ...usageSources.filter(source => !observed.has(source))])];
     const snapshot = aggregateSessionActivity([], history.messages, { ...options, prepared, modelDetails: false, missingSources,
-      totalTokens, now: this.deps.demo ? Date.parse(this.deps.demo.referenceTime) : undefined });
+      ...usage, now: this.deps.demo ? Date.parse(this.deps.demo.referenceTime) : undefined });
     snapshot.range = { fromDate, toDate: window.toDate, ...(query.bounds?.fromTime ? { fromTime: query.bounds.fromTime } : {}), ...(query.bounds?.toTime ? { toTime: query.bounds.toTime } : {}), kind: query.collected ? 'collected' : 'selected' };
     const metadata = new Map<string, SessionEvidence[]>();
     for (const event of history.evidence) if (event.kind === 'metadata') {
@@ -133,7 +126,7 @@ export class SessionQueryService {
         agentRole: [...events].reverse().find(event => event.agentRole?.trim())?.agentRole ?? null };
     }
     markRelationCycles(snapshot.sessions);
-    const state: RangeState = { history, prepared, options, snapshot, modelRows: new Map(), durations: new Map(), hydrations: new Map() };
+    const state: RangeState = { history, prepared, options, usage, snapshot, modelRows: new Map(), durations: new Map(), hydrations: new Map() };
     if (canCacheSessionHistory(history)) this.ranges.set(key, state);
     while (this.ranges.size > 12) this.ranges.delete(this.ranges.keys().next().value!);
     return state;
@@ -254,7 +247,9 @@ export class SessionQueryService {
     const missing = new Set(selected.filter(row => !state.modelRows.has(sessionKey(row))).map(sessionKey));
     if (missing.size) {
       const prepared = { ...state.prepared, events: state.prepared.events.filter(event => missing.has(sessionKey(event))) };
-      const full = aggregateSessionActivity([], state.history.messages.filter(message => missing.has(sessionKey(message))), { ...state.options, prepared, totalTokens: state.snapshot.totalTokens });
+      const full = aggregateSessionActivity([], state.history.messages.filter(message => missing.has(sessionKey(message))), {
+        ...state.options, prepared, totalTokens: state.snapshot.totalTokens, antigravityModels: state.usage.antigravityModels,
+      });
       for (const row of full.sessions) state.modelRows.set(sessionKey(row), row);
     }
     const result = await this.titled(state, structuredClone(selected.map(row => state.modelRows.get(sessionKey(row))!)));

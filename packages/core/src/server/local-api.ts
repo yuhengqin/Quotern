@@ -13,7 +13,7 @@ import { registerAccountLaunchApi } from './account-launch-api.js';
 import { registerBillingApi } from './billing-api.js';
 import { join } from 'node:path';
 import { SessionQueryService, type SessionRangeQuery } from '../session-query.js';
-import type { SessionListQuery } from '../session-list.js';
+import { matchesSessionModel, type SessionListQuery } from '../session-list.js';
 import { sessionsToCsv } from '../session-csv.js';
 
 import type { LocalApiDeps } from './state.js';
@@ -291,9 +291,9 @@ export function createLocalApiApp(deps: LocalApiDeps): Hono {
     c.header('Cache-Control', 'no-store');
     const snapshot = await sessionQueries.full({ days, bounds, sources: sources as string[] | undefined, collected: targeted });
     const model = c.req.query('model');
-    const previewSessions = preview ? snapshot.sessions.filter(s => !model || s.models?.some(m => m.model === model) || s.model === model).sort((a,b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0,6) : undefined;
+    const previewSessions = preview ? snapshot.sessions.filter(s => matchesSessionModel(s, model)).sort((a,b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0,6) : undefined;
     if (targeted) snapshot.sessions = snapshot.sessions.filter(session => session.source === targetSource && session.sessionId === targetId);
-    if(model)snapshot.sessions=snapshot.sessions.filter(s=>s.models?.some(m=>m.model===model)||s.model===model);
+    if (model) snapshot.sessions = snapshot.sessions.filter(s => matchesSessionModel(s, model));
     if(c.req.query('format')==='csv') {
       c.header('Content-Type','text/csv; charset=utf-8');c.header('Content-Disposition','attachment; filename="quotern-sessions.csv"');
       return c.body(sessionsToCsv(snapshot.sessions));

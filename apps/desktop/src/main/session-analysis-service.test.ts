@@ -58,13 +58,21 @@ test('analysis uses current buckets and layered pricing while preserving validat
   const current = { ...warm, snapshot: { ...warm.snapshot, pricingFingerprint: 'second' } };
   const base = { source: 'claude', project: 'project-a', model: 'fixture', hour_start: '2026-10-16T04:00:00.000Z',
     input_tokens: 900, output_tokens: 100, cached_input_tokens: 5, cache_creation_input_tokens: 2, reasoning_output_tokens: 3, total_tokens: 1010, conversation_count: 1 };
+  const source = 'antigravity';
+  const files = Object.fromEntries(['a', 'b'].map(sessionId => [sessionId, { complete: true, context: { sessionId },
+    messages: { m: { source, sessionId, id: 'm', timestamp: base.hour_start, role: 'assistant' } },
+  }]));
+  await writeFile(join(directory, 'sessions/antigravity.json'), JSON.stringify({ version: 13, source, complete: true, files }));
   const rows = [base, { ...base, project: 'other' }, { ...base, model: 'another' },
     { ...base, hour_start: '2026-10-16T04:30:00.000Z' }, { ...base, source: 'codex' },
+    { ...base, source, project: 'a', model: 'gemini-neon' }, { ...base, source, project: 'b', model: 'antigravity-unknown' },
+    { ...base, source, project: 'a', model: 'second-model' },
     { ...base, hour_start: '2026-10-18T04:00:00.000Z' }];
   const full = new core.BucketStore();
   full.replace(rows, [], request.snapshot.collectSince);
   const direct = core.createLocalApiApp({ dataDir: directory, sessionActionsIpc: true, getConfig: () => request.snapshot.config, bucketStore: full });
   const compact = { ...current, snapshot: { ...current.snapshot, bucketRevision: 2, rows: await sessionUsageRows(rows) } };
+  assert.ok(compact.snapshot.rows!.filter(row => row.source !== source).every(row => !('model' in row) && !('project' in row)));
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12) });
   const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions', 'tasks', 'subscription-usage'];
   for (const [index, route] of routes.entries()) {
@@ -75,6 +83,9 @@ test('analysis uses current buckets and layered pricing while preserving validat
     assert.equal(actual.status, expected.status, route);
     assert.deepEqual(actual.body, await expected.json(), route);
   }
+  const filtered = await service.request({ ...compact, url: url.replace('session-activity', 'session-list') + '&model=second-model' });
+  const matches = (filtered.body as { data: { sessions: { sessionId: string }[] } }).data.sessions;
+  assert.deepEqual(matches.map(row => row.sessionId), ['a']);
   assert.equal((await service.request({ ...compact, url: url.replace('activity', 'detail') + '&source=claude' })).status, 400);
   assert.equal((await service.request({ ...compact, init: { headers: { Origin: 'https://evil.example' } } })).status, 403);
   await assert.rejects(service.request({ ...compact, init: { method: 'POST' } }), /invalid/);

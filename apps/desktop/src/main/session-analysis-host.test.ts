@@ -141,7 +141,7 @@ test('concurrent replacements cannot send another data directory to a newly star
   }
 });
 
-test('analysis receives only source and time totals once per revision, including empty and legacy rows', async t => {
+test('Claude and Codex send only source and time totals once per revision, including empty and legacy rows', async t => {
   const { host, children } = loadHost(t);
   const state = context();
   const base = { source: 'claude', project: 'private-project', model: 'private-model', hour_start: '2026-10-16T04:00:00Z',

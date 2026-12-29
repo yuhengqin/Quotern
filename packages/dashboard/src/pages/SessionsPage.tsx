@@ -6,7 +6,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'quotern-i18n/react';
 import { PageFilterBar } from '../components/PageFilterBar';
 import { usePageFilters } from '../hooks/usePageFilters';
-import { sessionActivityFacets } from '../lib/session-activity';
+import { sessionActivityFacets, sessionModelNames } from '../lib/session-activity';
 import { HelpPopover } from '../components/HelpPopover';
 import { FocusedSession, SessionAttributionSummary, SessionBrowser, SessionCoverageNote } from '../components/SessionActivityPanel';
 import { useSessionActivity } from '../hooks/useSessionActivity';
@@ -78,12 +78,11 @@ export function SessionsPage() {
     ...fields, ...(time ? sessionTimePatch(time) : {}),
     ...(sources ? (editableScope ? { scopeSources: sources } : { sources }) : {}),
   }));
-  const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, search.q, search.sources, search.project),
-    [pageData, rows, search.q, search.sources, search.project]);
+  const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, search.q, search.sources, search.project, search.model),
+    [pageData, rows, search.q, search.sources, search.project, search.model]);
   const projects = useMemo(() => [...facets.projects].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)),
     [facets.projects]);
-  const models = useMemo(() => pageData?.facets.models ?? [...new Set(rows.flatMap(row =>
-    row.modelNames ?? row.models?.map(model => model.model) ?? [row.model]))].filter(model => model !== 'unknown').sort(), [pageData, rows]);
+  const models = useMemo(() => pageData?.facets.models ?? [...new Set(rows.flatMap(sessionModelNames))].filter(model => model !== 'unknown').sort(), [pageData, rows]);
 
   useSectionVisit('/sessions', search, Boolean(list.currentData) && !list.loading);
   // Desktop notifications may focus a session without resetting the router scroll.

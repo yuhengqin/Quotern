@@ -1,4 +1,5 @@
 import type { SessionActivity, SessionActivitySnapshot, SessionModelCostItem } from 'quotern-core';
+import { sessionModelNames } from './session-activity.ts';
 
 export type DetailScope = 'own' | 'thread';
 export type DetailRange = SessionActivitySnapshot['range'];
@@ -121,12 +122,13 @@ export function buildSessionDetail(row: SessionActivity, requestedScope: DetailS
     const item = { source: member.source, model: model.model };
     pricingModels.set(JSON.stringify(item), item);
   }
-  if (!own.models?.length && row.model && row.model !== 'unknown') {
-    const item = { source: row.source, model: row.model };
+  const modelsWithoutUsage = own.models?.length ? [] : sessionModelNames(row).filter(model => model !== 'unknown');
+  for (const model of modelsWithoutUsage) {
+    const item = { source: row.source, model };
     pricingModels.set(JSON.stringify(item), item);
   }
   return {
-    scope, threadAvailable, hasDescendants: count > 0, groups,
+    scope, threadAvailable, hasDescendants: count > 0, groups, modelsWithoutUsage,
     pricingModels: [...pricingModels.values()], usage: summarizeDetailUsage(selectedMembers),
     legacyCombined: !threadAvailable && row.insights ? { tokens: row.insights.combinedTokens, costUsd: row.insights.combinedCostUsd, knownCostUsd: row.insights.combinedKnownCostUsd, subagentTokens: row.insights.subagentTokens, subagentCostUsd: row.insights.subagentCostUsd } : null,
   };

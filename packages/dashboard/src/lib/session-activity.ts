@@ -6,10 +6,19 @@ export function relatedSessionActivity(rows: SessionActivity[], group: Pick<Sess
 }
 
 export const SESSION_PAGE_SIZE = 12;
-export function filterSessionActivity(rows: SessionActivity[], query: string, source: string | readonly string[], project = ''): SessionActivity[] {
+export function sessionModelNames(row: SessionActivity): string[] {
+  if (row.modelNames?.length) return row.modelNames;
+  if (row.models?.length) return row.models.map(usage => usage.model);
+  return row.model && row.model !== 'unknown' ? [row.model] : [];
+}
+
+export function filterSessionActivity(rows: SessionActivity[], query: string, source: string | readonly string[], project = '', model = ''): SessionActivity[] {
   const needle = query.trim().toLocaleLowerCase();
   const sources = typeof source === 'string' ? source === 'all' ? [] : [source] : source;
-  return rows.filter(row => (!sources.length || sources.includes(row.source)) && (!project || row.projectLabel === project) && (!needle || [row.sessionTitle, row.relation?.agentNickname ?? row.insights?.agentNickname, row.relation?.agentRole ?? row.insights?.agentRole, row.projectLabel, row.model, row.source, row.sessionId, ...(row.models?.map(model => model.model) ?? [])].some(value => value?.toLocaleLowerCase().includes(needle))));
+  return rows.filter(row => (!sources.length || sources.includes(row.source)) && (!project || row.projectLabel === project)
+    && (!model || row.model === model || sessionModelNames(row).includes(model))
+    && (!needle || [row.sessionTitle, row.relation?.agentNickname ?? row.insights?.agentNickname, row.relation?.agentRole ?? row.insights?.agentRole,
+      row.projectLabel, row.model, row.source, row.sessionId, ...sessionModelNames(row)].some(value => value?.toLocaleLowerCase().includes(needle))));
 }
 
 function sessionFilterOptions(rows: SessionActivity[], key: 'source' | 'projectLabel', selected: string | readonly string[]) {
@@ -21,11 +30,11 @@ function sessionFilterOptions(rows: SessionActivity[], key: 'source' | 'projectL
   return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, count }));
 }
 
-export function sessionActivityFacets(rows: SessionActivity[], query: string, source: string | readonly string[], project: string) {
+export function sessionActivityFacets(rows: SessionActivity[], query: string, source: string | readonly string[], project: string, model = '') {
   // Ignore a facet's own selection so users can switch to its other matching options.
   return {
-    sources: sessionFilterOptions(filterSessionActivity(rows, query, 'all', project), 'source', source === 'all' ? '' : source),
-    projects: sessionFilterOptions(filterSessionActivity(rows, query, source), 'projectLabel', project),
+    sources: sessionFilterOptions(filterSessionActivity(rows, query, 'all', project, model), 'source', source === 'all' ? '' : source),
+    projects: sessionFilterOptions(filterSessionActivity(rows, query, source, '', model), 'projectLabel', project),
   };
 }
 

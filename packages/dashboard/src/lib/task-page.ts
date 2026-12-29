@@ -1,19 +1,18 @@
 import type { TaskFilter } from 'quotern-core';
-import { appendDashboardRangeQuery, type DashboardDateRange } from 'quotern-core/dashboard-range';
+import { appendDashboardRangeQuery } from 'quotern-core/dashboard-range';
+import type { InsightRange } from './insight-range.ts';
 import { createPerformanceSearch, parsePerformanceSearch } from './performance-page.ts';
 import type { SessionScope } from './session-page.ts';
 
-export interface TaskSearch extends TaskFilter {
-  days: number;
-  period?: DashboardDateRange;
+export interface TaskSearch extends TaskFilter, InsightRange {
   source: string;
   open?: string;
 }
 
 export function parseTaskSearch(raw: Record<string, unknown>): TaskSearch {
-  const { days, period, source, project } = parsePerformanceSearch(raw);
+  const { days, range, period, source, project } = parsePerformanceSearch(raw);
   const page = Number(raw.page);
-  return { days, period, source, project, q: typeof raw.q === 'string' ? raw.q.slice(0, 256) : '',
+  return { days, range, period, source, project, q: typeof raw.q === 'string' ? raw.q.slice(0, 256) : '',
     sort: ['cost', 'tokens', 'duration'].includes(String(raw.sort)) ? raw.sort as TaskFilter['sort'] : 'recent',
     page: Number.isSafeInteger(page) && page > 0 && page < 1e9 ? page : 1,
     ...(typeof raw.open === 'string' && raw.open.length <= 128 ? { open: raw.open } : {}) };

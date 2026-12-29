@@ -8,6 +8,11 @@ import { formatDashboardDateRange } from 'quotern-core/dashboard-range';
 import { sourceLabel } from '../lib/tokens';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { DashboardRangeSyncOverlay } from '../components/DashboardRangeSyncOverlay';
+import { InsightFilters } from '../components/InsightFilters';
+import { ProjectFilter } from '../components/ProjectFilter';
+import { sessionProjectDisplay } from '../lib/session-list-display';
+import { useRollingDayRange } from '@/hooks/useRollingDayRange';
+import { insightQuery } from '../lib/insight-range';
 import { InsightSelect } from '../components/InsightSelect';
 import { HelpPopover } from '../components/HelpPopover';
 import { PerformanceTrend } from '../components/PerformanceTrend';
@@ -22,13 +27,14 @@ export function PerformancePage() {
   const navigate = useNavigate();
   const raw = useSearch({ strict: false });
   const search = useMemo(() => parsePerformanceSearch(raw), [raw]);
-  const query = performanceQuery(search);
+  const rolling = useRollingDayRange(!search.period && search.range === 'last-24-hours');
+  const { key, query } = insightQuery(search, rolling, performanceQuery);
   const load = useCallback(() => loadPerformanceReport(query, url => request<PerformanceReport>(url, { signal: AbortSignal.timeout(30_000) })), [query]);
-  const { data, error, loading, retry } = useCachedRangeQuery(query, query, load, true);
-  const sampleQuery = performanceQuery(search, true);
+  const { data, error, loading, retry } = useCachedRangeQuery(key, query, load, true);
+  const { key: sampleKey, query: sampleQuery } = insightQuery(search, rolling, filters => performanceQuery(filters, true));
   const loadSamples = useCallback(() => request<PerformanceReport>(sampleQuery, { signal: AbortSignal.timeout(30_000) }), [sampleQuery]);
   const drilled = Boolean(search.sample && sampleQuery !== query);
-  const sampleState = useCachedRangeQuery(sampleQuery, sampleQuery, loadSamples, Boolean(data) && drilled);
+  const sampleState = useCachedRangeQuery(sampleKey, sampleQuery, loadSamples, Boolean(data) && drilled);
   const samples = data && drilled ? sampleState.data : data;
   const [retained, setRetained] = useState<{ search: PerformanceSearch; report: NonNullable<typeof data> }>();
   useEffect(() => {
@@ -59,25 +65,29 @@ export function PerformancePage() {
   const latency = (value: number | null) => value === null ? '—' : t('insights.seconds', { value: number(value / 1000) });
   const speed = (value: number | null) => value === null ? '—' : t('insights.tps', { value: number(value) });
   const name = (value: string) => value === 'unknown' ? t('insights.unknown') : value;
-  const facets = (values: string[], format: (v: string) => string = name) => [{ id: '', label: t('insights.all') }, ...values.map(value => ({ id: value, label: format(value) }))];
+  const facetValues = (values: string[] = [], selected: string) => selected && !values.includes(selected) ? [...values, selected] : values;
   const groupLabel = (group: PerformanceGroup) => t(`insights.${group === 'source' ? 'agent' : group}`);
   const count = (n: number) => t('insights.samples', { count: n });
-  const periodLabel = (value: PerformanceSearch) => value.period
-    ? value.period.fromTime ? t('usage.range.last24Hours') : formatDashboardDateRange(value.period)
-    : t('usage.range.lastDays', { count: value.days });
+  const periodLabel = ({ period, range, days }: PerformanceSearch) => {
+    if (period && !period.fromTime) return formatDashboardDateRange(period);
+    if (period?.fromTime || range === 'last-24-hours') return t('usage.range.last24Hours');
+    return days === 1 ? t('usage.range.today') : t('usage.range.lastDays', { count: days });
+  };
   const agentLabel = (value: string) => value.split(',').map(sourceLabel).join(', ');
   const agentOptions = [...new Set([...(displayData?.facets.sources ?? []), ...search.source.split(','), search.source].filter(Boolean))];
   const previousScope = [periodLabel(applied), applied.source && agentLabel(applied.source), applied.model, applied.project, ...applied.compare].filter(Boolean).join(' · ');
   return <div className="min-w-0 space-y-5 pb-6">
-    <div className="flex flex-wrap items-end gap-3">
-      <h1 className="sr-only">{t('insights.performance')}</h1>
-      <InsightSelect label={t('insights.period')} value={search.period ? 'period' : String(search.days)} options={[...(search.period ? [{ id: 'period', label: periodLabel(search) }] : []), ...[1, 7, 30, 90].map(days => ({ id: String(days), label: periodLabel({ ...search, days, period: undefined }) }))]} onChange={days => { if (days !== 'period') update({ days: Number(days), period: undefined }); }} />
-      <InsightSelect label={t('insights.agent')} value={search.source} options={facets(agentOptions, agentLabel)} onChange={source => update({ source })} />
-      <InsightSelect label={t('insights.model')} value={search.model} options={facets(displayData?.facets.models ?? (search.model ? [search.model] : []))} onChange={model => update({ model })} />
-      <InsightSelect label={t('insights.project')} value={search.project} options={facets(displayData?.facets.projects ?? (search.project ? [search.project] : []))} onChange={project => update({ project })} />
-      {(search.source || search.model || search.project) && <Button variant="tertiary" size="sm" className="pressable-control" onPress={() => update({ source: '', model: '', project: '' })}>{t('insights.clear')}</Button>}
-      <div className="flex h-9 items-center"><HelpPopover title={t('insights.basis')} showTitle><p>{t('insights.performanceHelp')}</p></HelpPopover></div>
-    </div>
+    <InsightFilters title={t('insights.performance')} help={t('insights.performanceHelp')} search={search} onRangeChange={update}>
+      <InsightSelect compact label={t('insights.agent')} value={search.source} onChange={source => update({ source })}
+        options={[{ id: '', label: t('usage.filter.allAgents') }, ...agentOptions.map(id => ({ id, label: agentLabel(id) }))]} />
+      <ProjectFilter project={search.project} onChange={project => update({ project })}
+        display={value => value === 'unknown' ? name(value) : sessionProjectDisplay(value)}
+        options={facetValues(displayData?.facets.projects, search.project).map(value => ({ value }))} />
+      <InsightSelect compact label={t('insights.model')} value={search.model} onChange={model => update({ model })}
+        options={[{ id: '', label: t('usage.insights.modelAll') }, ...facetValues(displayData?.facets.models, search.model).map(id => ({ id, label: name(id) }))]} />
+      {(search.source || search.model || search.project) && <Button variant="tertiary" size="sm" className="pressable-control !text-xs"
+        onPress={() => update({ source: '', model: '', project: '' })}>{t('insights.clear')}</Button>}
+    </InsightFilters>
     {error && <div className="panel-arrival flex items-center gap-3" role="status"><p className="text-sm text-danger">{t('insights.error')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('insights.retry')}</Button></div>}
     {stale && <p role="status" className="text-sm text-warning">{t('usage.activity.staleReading')} {previousScope}</p>}
     {loading && !displayData && <div role="status" aria-label={t('insights.loading')} className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Skeleton className="h-28 rounded-2xl sm:col-span-2" /><Skeleton className="h-28 rounded-2xl" /><Skeleton className="h-28 rounded-2xl" /></div><div className="grid min-w-0 gap-4 lg:grid-cols-2"><Skeleton className="h-64 rounded-2xl" /><Skeleton className="h-64 rounded-2xl" /></div><Skeleton className="h-72 rounded-2xl" /></div>}

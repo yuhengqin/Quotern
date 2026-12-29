@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
 import { dashboardNow } from '../lib/demo-runtime';
 import { Link } from '@tanstack/react-router';
-import { Autocomplete, Button, Card, Label, ListBox, SearchField, Select, Table, Tabs, useFilter } from '@heroui/react';
+import { Button, Card, Label, ListBox, Select, Table, Tabs } from '@heroui/react';
 import { Tooltip } from '@/components/Tooltip';
 import { HelpPopover } from './HelpPopover';
 import { ArrowUp, ChevronRight, ChevronUp, Download, X } from 'lucide-react';
@@ -15,7 +15,9 @@ import { isCliBackend } from '@/lib/api';
 import type { DashboardDateRange } from 'quotern-core/dashboard-range';
 import { ProviderIcon } from './ProviderIcon';
 import { filterSessionActivity, relatedSessionActivity, sessionActivityFacets, sessionActivityPage, sortSessionActivity, type SessionSort } from '../lib/session-activity';
-import { FilterAutocompletePopover, FilterSelectPopover } from './FilterMenu';
+import { FilterSelectPopover } from './FilterMenu';
+import { FilterSearch, useFilterSearch } from './FilterSearch';
+import { ProjectFilter } from './ProjectFilter';
 import { createSessionPageSearch, sessionAttributionKey, type SessionPageSearch, type SessionScope } from '../lib/session-page';
 import { getDashboardReturnState, rememberDashboardSessionView } from '../lib/dashboard-return-state';
 import { sessionThreads, sessionGroups, sessionIdentity, sessionCsv, sessionBranchRows, filterSessionBranches } from '../lib/session-insights';
@@ -127,72 +129,9 @@ function SessionList({ rows, total, scope, range }: { rows: SessionActivity[]; t
 export function SessionBrowser({ rows, availableSessions = rows, usage, value, applied = value, stale = false, exportDisabled = false, onChange, range, pageData, loading = false, onExport, onNormalizePage }: { rows: SessionActivity[]; availableSessions?: SessionActivity[]; usage?: SessionUsage; value: SessionPageSearch; applied?: SessionPageSearch; stale?: boolean; exportDisabled?: boolean; onChange(patch: Partial<SessionPageSearch>): void; range?: DetailRange; pageData?: SessionListPage; loading?: boolean; onExport?(): Promise<string>; onNormalizePage?(page: number): void }) {
   const { t, i18n } = useTranslation();
   const { q: query, sources, project, sort, direction } = value;
-  // Router navigation is asynchronous; acknowledge edits before it updates the URL.
-  const [searchQuery, setSearchQuery] = useState(query);
-  const composingSearch = useRef(false), clearingSearch = useRef(false), submittedSearch = useRef(query);
-  const clearPointer = useRef<AbortController | null>(null);
-  const searchTimer = useRef<number | null>(null);
-  useEffect(() => () => {
-    clearPointer.current?.abort();
-    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
-  }, []);
-  useEffect(() => {
-    submittedSearch.current = query;
-    if (!composingSearch.current && !clearingSearch.current) setSearchQuery(query);
-  }, [query]);
-  const cancelSearchTimer = () => {
-    if (searchTimer.current !== null) {
-      window.clearTimeout(searchTimer.current);
-      searchTimer.current = null;
-    }
-  };
-  const changeSearch = (q: string, immediate = false) => {
-    setSearchQuery(q);
-    if (composingSearch.current || clearingSearch.current) return;
-    cancelSearchTimer();
-    if (q === submittedSearch.current) return;
-    if (immediate) {
-      submittedSearch.current = q;
-      onChange({ q });
-      return;
-    }
-    searchTimer.current = window.setTimeout(() => {
-      searchTimer.current = null;
-      if (!composingSearch.current && !clearingSearch.current && q !== submittedSearch.current) {
-        submittedSearch.current = q;
-        onChange({ q });
-      }
-    }, 160);
-  };
-  const clearSearch = () => { clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; changeSearch('', true); };
-  const searchInput = useRef<HTMLInputElement>(null), sourceTrigger = useRef<HTMLButtonElement>(null), modelTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
-  const searchClearPress: Pick<ComponentProps<typeof Button>, 'onPointerDownCapture'> = {
-    onPointerDownCapture: event => {
-      if (event.button !== 0 || !composingSearch.current) return;
-      // Pointer-down can end composition before clearing; wait for the final release.
-      clearingSearch.current = true;
-      clearPointer.current?.abort();
-      const controller = new AbortController(), button = event.currentTarget, pointerId = event.pointerId;
-      clearPointer.current = controller;
-      const finish = (canceled: boolean) => {
-        controller.abort();
-        if (clearPointer.current !== controller) return;
-        clearPointer.current = null;
-        if (canceled) {
-          clearingSearch.current = false;
-          if (searchInput.current) changeSearch(searchInput.current.value);
-        }
-      };
-      const release = (pointer: PointerEvent) => {
-        if (pointer.pointerId !== pointerId || (pointer.type === 'pointerup' && pointer.button !== 0)) return;
-        finish(pointer.type === 'pointercancel' || !button.contains(pointer.target as Node));
-      };
-      button.ownerDocument.addEventListener('pointerup', release, { capture: true, signal: controller.signal });
-      button.ownerDocument.addEventListener('pointercancel', release, { capture: true, signal: controller.signal });
-      button.ownerDocument.defaultView?.addEventListener('blur', () => finish(true), { signal: controller.signal });
-    },
-  };
-  const { contains } = useFilter({ sensitivity: 'base' });
+  const search = useFilterSearch(query, q => onChange({ q }));
+  const { searchInput, searchQuery, searchClearPress, clearSearch } = search;
+  const sourceTrigger = useRef<HTMLButtonElement>(null), modelTrigger = useRef<HTMLButtonElement>(null), projectTrigger = useRef<HTMLDivElement>(null);
   const facets = useMemo(() => pageData?.facets ?? sessionActivityFacets(rows, query, sources, project), [pageData, rows, query, sources, project]);
   const filtered = useMemo(() => pageData ? rows : sortSessionActivity(
     filterSessionActivity(rows, applied.q, applied.sources, applied.project)
@@ -234,21 +173,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
     <div className="flex flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       <div role="group" aria-label={t('usage.activity.filters')} className="flex min-w-0 w-full max-w-full flex-wrap items-center gap-2 @3xl/session-browser:w-auto @3xl/session-browser:flex-none">
-        <SearchField aria-label={t('usage.activity.search')} variant="secondary" className="min-w-0 w-full @3xl/session-browser:w-56" value={searchQuery} onChange={next => changeSearch(next)} onClear={clearSearch}>
-          <Label className="sr-only">{t('usage.activity.search')}</Label>
-          <SearchField.Group className="!h-8 !min-h-8"><SearchField.SearchIcon /><SearchField.Input ref={searchInput} className="!text-xs" placeholder={t('usage.activity.searchPlaceholder')}
-            onCompositionStart={() => { cancelSearchTimer(); composingSearch.current = true; }}
-            onCompositionEnd={event => { composingSearch.current = false; changeSearch(event.currentTarget.value, true); }}
-            onKeyDownCapture={event => {
-              // Keep SearchField's key handlers out of IME confirmation/cancellation.
-              if ((event.key === 'Enter' || event.key === 'Escape') && (composingSearch.current || event.nativeEvent.isComposing || event.keyCode === 229)) {
-                event.stopPropagation();
-                return;
-              }
-              if (event.key === 'Enter') changeSearch(event.currentTarget.value, true);
-            }}
-          /><SearchField.ClearButton {...searchClearPress} /></SearchField.Group>
-        </SearchField>
+        <FilterSearch search={search} label={t('usage.activity.search')} placeholder={t('usage.activity.searchPlaceholder')} className="min-w-0 w-full @3xl/session-browser:w-56" />
         {value.scopeSources.length === 1 && !sources.length ? <Button ref={sourceTrigger} size="sm" variant="secondary" className="max-w-full text-xs" aria-label={t('usage.filter.clearAgents')} onPress={() => { onChange({ scopeSources: [], sources: [] }); searchInput.current?.focus(); }}>
           <span className="truncate">{t('usage.activity.overviewScope', { sources: agentScope })}</span> ×
         </Button> : <Select aria-label="Agent" selectionMode="multiple" value={sources.length ? sources : ['all']} onChange={keys => {
@@ -262,20 +187,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
             {facets.sources.map(({ value, count }) => <ListBox.Item id={value} key={value} textValue={sourceLabel(value)} className="gap-2 pe-8! text-xs"><span className="flex size-6 shrink-0 items-center justify-center"><ProviderIcon provider={value} size={18} /></span><span className="min-w-0 flex-1 truncate" title={sourceLabel(value)}>{sourceLabel(value)}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{t('usage.activity.sessionCount', { count })}</span><ListBox.ItemIndicator /></ListBox.Item>)}
           </ListBox></FilterSelectPopover>
         </Select>}
-        <Autocomplete aria-label={t('usage.explorer.project')} selectionMode="single" value={project ? `project:${project}` : 'all'} onChange={key => { if (typeof key === 'string') onChange({ project: key === 'all' ? '' : key.slice('project:'.length) }); }} variant="secondary" className="min-w-0 max-w-56">
-          <Label className="sr-only">{t('usage.explorer.project')}</Label>
-          <Autocomplete.Trigger ref={projectTrigger} className="!h-8 !min-h-8 !w-fit max-w-full !items-center !py-0 !text-xs [&>button]:absolute [&>button]:inset-0 [&>button]:w-full [&>button]:rounded-[inherit]"><Autocomplete.Value className="truncate !text-xs !leading-4">{() => <span title={project || undefined}>{project ? sessionProjectDisplay(project) : t('usage.explorer.allProjects')}</span>}</Autocomplete.Value><Autocomplete.Indicator /></Autocomplete.Trigger>
-          <FilterAutocompletePopover className="w-72 max-w-[calc(100vw-2rem)]">
-            <Autocomplete.Filter filter={contains}>
-              <SearchField aria-label={t('usage.activity.searchProjects')} autoFocus variant="secondary"><SearchField.Group className="!h-8 !min-h-8"><SearchField.SearchIcon /><SearchField.Input className="!text-xs" placeholder={t('usage.activity.searchProjects')} /><SearchField.ClearButton /></SearchField.Group></SearchField>
-              <ListBox aria-label={t('usage.explorer.project')} renderEmptyState={() => <p className="p-3 text-xs text-muted">{t('usage.activity.noMatchingProjects')}</p>}>
-            <ListBox.Item id="all" textValue={t('usage.explorer.allProjects')} className="text-xs">{t('usage.explorer.allProjects')}<ListBox.ItemIndicator /></ListBox.Item>
-            {facets.projects.map(({ value, count }) => <ListBox.Item id={`project:${value}`} key={value} textValue={value} className="text-xs"><span className="min-w-0 truncate" title={value}>{sessionProjectDisplay(value)}</span><span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted">{t('usage.activity.sessionCount', { count })}</span><ListBox.ItemIndicator /></ListBox.Item>)}
-              </ListBox>
-            </Autocomplete.Filter>
-            {project && <Button slot={null} size="sm" variant="tertiary" className="mt-1 w-full shrink-0 !text-xs" onPress={() => onChange({ project: '' })}>{t('usage.activity.clearProject')}</Button>}
-          </FilterAutocompletePopover>
-        </Autocomplete>
+        <ProjectFilter project={project} options={facets.projects} triggerRef={projectTrigger} onChange={project => onChange({ project })} />
         <Select aria-label={t('usage.common.model')} value={value.model??'all'} onChange={key=>onChange({model:key==='all'?undefined:String(key)})} variant="secondary" className="min-w-0 max-w-60"><Label className="sr-only">{t('usage.common.model')}</Label><Select.Trigger ref={modelTrigger} className="!h-8 !min-h-8 !items-center !py-0 !text-xs"><Select.Value className="truncate !text-xs !leading-4"/><Select.Indicator/></Select.Trigger><FilterSelectPopover><ListBox><ListBox.Item id="all" textValue={t('usage.insights.modelAll')}>{t('usage.insights.modelAll')}<ListBox.ItemIndicator/></ListBox.Item>{models.map(model=><ListBox.Item key={model} id={model} textValue={model}><span className="truncate" title={model}>{model}</span><ListBox.ItemIndicator/></ListBox.Item>)}</ListBox></FilterSelectPopover></Select>
       </div>
       <div role="group" aria-label={t('usage.activity.viewOptions')} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
@@ -291,7 +203,7 @@ export function SessionBrowser({ rows, availableSessions = rows, usage, value, a
         {sources.map(source => <SessionFilterChip key={source} label={`Agent: ${sourceLabel(source)}`} onRemove={() => { onChange({ sources: sources.filter(value => value !== source) }); sourceTrigger.current?.focus(); }} />)}
         {project && <SessionFilterChip label={`${t('usage.explorer.project')}: ${project}`} onRemove={() => { onChange({ project: '' }); projectTrigger.current?.querySelector<HTMLButtonElement>('button')?.focus(); }} />}
         {value.model&&<SessionFilterChip label={value.model} onRemove={() => { onChange({ model: undefined }); modelTrigger.current?.focus(); }}/>}
-        <Button {...searchClearPress} variant="tertiary" size="sm" className="pressable-control !h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { cancelSearchTimer(); clearPointer.current?.abort(); clearPointer.current = null; clearingSearch.current = false; composingSearch.current = false; submittedSearch.current = ''; setSearchQuery(''); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
+        <Button {...searchClearPress} variant="tertiary" size="sm" className="pressable-control !h-6 !min-h-6 !px-2 !text-[11px]" onPress={() => { search.resetSearch(); onChange({ q: '', sources: [], project: '', model: undefined }); searchInput.current?.focus(); }}>{t('usage.activity.clearFilters')}</Button>
       </div>}
       <div ref={resultTop} className="min-w-0 scroll-mt-4">
         <p role="status" data-session-count className="text-xs tabular-nums text-muted">

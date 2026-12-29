@@ -4,10 +4,13 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Button, Checkbox, Input, Skeleton } from '@heroui/react';
 import { ChevronDown } from 'lucide-react';
 import type { DevelopmentTask, TaskMember, TaskReport, TaskReview } from 'quotern-core';
-import { formatDashboardDateRange } from 'quotern-core/dashboard-range';
 import { useTranslation } from 'quotern-i18n/react';
 import { request } from '@/lib/api';
-import { HelpPopover } from '../components/HelpPopover';
+import { FilterSearch, useFilterSearch } from '../components/FilterSearch';
+import { InsightFilters } from '../components/InsightFilters';
+import { ProjectFilter } from '../components/ProjectFilter';
+import { useRollingDayRange } from '@/hooks/useRollingDayRange';
+import { insightQuery } from '../lib/insight-range';
 import { InsightSelect } from '../components/InsightSelect';
 import { useCachedRangeQuery } from '../hooks/useCachedRangeQuery';
 import { useTokenUnitMode } from '../hooks/useTokenUnitMode';
@@ -175,9 +178,11 @@ export function TasksPage() {
   const navigate = useNavigate();
   const raw = useSearch({ strict: false });
   const search = useMemo(() => parseTaskSearch(raw), [raw]);
-  const query = taskQuery(search);
+  const rolling = useRollingDayRange(!search.period && search.range === 'last-24-hours');
+  const { key, query } = insightQuery(search, rolling, taskQuery);
+  const filterSearch = useFilterSearch(search.q ?? '', q => update({ q }));
   const load = useCallback(() => request<TaskReport>(query, { signal: AbortSignal.timeout(30_000) }), [query]);
-  const { data, error, loading, retry } = useCachedRangeQuery(query, query, load, true);
+  const { data, error, loading, retry } = useCachedRangeQuery(key, query, load, true);
   useSectionVisit('/tasks', search, Boolean(data) && !loading);
   const [selection, setSelection] = useState<Edit>();
   const [edit, setEdit] = useState<Edit>();
@@ -188,30 +193,30 @@ export function TasksPage() {
   function update(change: Partial<TaskSearch>) {
     if (!('open' in change || 'page' in change || 'sort' in change)) setSelection(undefined);
     setSaved(false);
-    void navigate({ to: '/tasks', search: parseTaskSearch({ ...search, open: undefined, page: 'open' in change ? search.page : 1, ...change }),
-      resetScroll: 'page' in change, replace: !('page' in change) });
+    void navigate({
+      to: '/tasks',
+      search: previous => parseTaskSearch({ ...previous, open: undefined, page: 'open' in change ? previous.page : 1, ...change }),
+      resetScroll: 'page' in change, replace: !('page' in change),
+    });
   }
   const options = (keys: string[]) => keys.map(id => ({ id, label: t('analysis.' + id) }));
   const projects = distinct([...(data?.projects ?? []), ...(search.project ? [search.project] : [])]);
-  const period = search.period;
   return <div className="min-w-0 space-y-5 pb-6">
-    <div className="flex flex-wrap items-end gap-3">
-      <h1 className="sr-only">{t('analysis.tasks')}</h1>
-      <InsightSelect label={t('insights.period')} value={period ? 'period' : String(search.days)}
-        options={[...(period ? [{ id: 'period', label: period.fromTime ? t('usage.range.last24Hours') : formatDashboardDateRange(period) }] : []),
-          ...[1,7,30,90].map(days => ({ id: String(days), label: t('usage.range.lastDays', { count: days }) }))]}
-        onChange={id => { if (id !== 'period') update({ days: Number(id), period: undefined }); }} />
-      <InsightSelect label={t('insights.project')} value={search.project ?? ''} options={[{ id: '', label: t('insights.all') }, ...projects.map(id => ({ id, label: id }))]} onChange={project => update({ project })} />
-      <InsightSelect label={t('analysis.sort')} value={search.sort} options={options(['recent', 'tokens', 'cost', 'duration'])} onChange={sort => update({ sort: sort as TaskSearch['sort'] })} />
-      <form key={search.q} className="flex min-w-0 flex-[1_1_16rem] items-end gap-2" onSubmit={e => { e.preventDefault(); update({ q: String(new FormData(e.currentTarget).get('q') ?? '').trim() }); }}>
-        <label className="grid min-w-36 flex-1 gap-1 text-xs text-muted">{t('analysis.searchHint')}<Input className="h-9 w-full" type="search" name="q" maxLength={256} defaultValue={search.q} /></label>
-        <Button size="sm" type="submit" className="pressable-control h-9" variant="secondary">{t('analysis.search')}</Button>
-      </form>
-      <div className="flex h-9 items-center"><HelpPopover title={t('insights.basis')} showTitle><p>{t('analysis.taskHelp')}</p></HelpPopover></div>
-    </div>
-    {(search.source || search.project || search.q) && <div className="flex flex-wrap items-center gap-2 text-sm">{search.source && search.source.split(',').map(sourceLabel).join(', ')}
-      <Button variant="tertiary" size="sm" className="pressable-control" onPress={() => update({ source: '', project: '', q: '' })}>{t('insights.clear')}</Button>
-    </div>}
+    <InsightFilters title={t('analysis.tasks')} help={t('analysis.taskHelp')} search={search} onRangeChange={update}>
+      <FilterSearch search={filterSearch} label={t('analysis.searchHint')} placeholder={t('analysis.searchHint')}
+        maxLength={256} submitLabel={t('analysis.search')}
+        className="min-w-0 w-full @3xl/insights:w-56 @3xl/insights:[&:is(:lang(en),:lang(ja))]:w-68 [&[data-empty]_[data-slot=search-field-clear-button]]:hidden" />
+      <ProjectFilter project={search.project ?? ''} options={projects.map(value => ({ value }))} onChange={project => update({ project })} />
+      <InsightSelect compact label={t('analysis.sort')} value={search.sort} options={options(['recent', 'tokens', 'cost', 'duration'])}
+        onChange={sort => update({ sort: sort as TaskSearch['sort'] })} />
+      {search.source && <span className="min-w-0 text-xs text-muted [overflow-wrap:anywhere]">{search.source.split(',').map(sourceLabel).join(', ')}</span>}
+      {(search.source || search.project || search.q) && <Button {...filterSearch.searchClearPress} variant="tertiary" size="sm" className="pressable-control !text-xs"
+        onPress={() => {
+          filterSearch.resetSearch();
+          update({ source: '', project: '', q: '' });
+          filterSearch.searchInput.current?.focus();
+        }}>{t('insights.clear')}</Button>}
+    </InsightFilters>
     {error && <div className="flex items-center gap-3" role="alert"><p className="text-sm text-danger">{t('insights.error')}</p><Button size="sm" variant="secondary" className="pressable-control" onPress={retry}>{t('insights.retry')}</Button></div>}
     {saved && <p role="status" className="text-sm text-success">{t('analysis.saved')}</p>}
     {edit ? <TaskEditor edit={edit} cancel={() => setEdit(undefined)} saved={() => { setEdit(undefined); setSelection(undefined); setSaved(true); retry(); }} />

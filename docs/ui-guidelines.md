@@ -162,10 +162,13 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 | 能力 | 入口与使用点 | 适用边界及共享方式 |
 | --- | --- | --- |
-| 开发任务 | [TasksPage](../packages/dashboard/src/pages/TasksPage.tsx)，两端共用 `/tasks` 与顶栏入口 | 复用 InsightSelect，勾选最多 4 项对比或手动归组。详情保留来源、范围、覆盖状态及回到单个会话的入口。缺少记录显示破折号，部分汇总标下界 |
+| 开发任务 | [TasksPage](../packages/dashboard/src/pages/TasksPage.tsx)，两端共用 `/tasks` 与顶栏入口 | 筛选栏支持即时搜索、项目选择和排序。回车或点击放大镜可立即搜索。勾选最多 4 项对比或手动归组。详情保留来源、范围、覆盖状态及回到单个会话的入口。缺少记录显示破折号，部分汇总标下界 |
 | 额度规划 | [SubscriptionInsightsPage](../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx)，两端共用 `/subscriptions` 与顶栏入口 | 各端通过自身的 useQuotaState 读取额度，月费和观测费用分列。按账号下钻到会话，周期末采样放入同一窗口的展开区。仅本机显示这两项导航 |
-| 性能分析 | [PerformancePage](../packages/dashboard/src/pages/PerformancePage.tsx) 与 [PerformanceTrend](../packages/dashboard/src/components/PerformanceTrend.tsx)，两端 `/performance` 与顶栏入口 | 原始样本的首字时间 P50/P95、估算速度、样本数、每日趋势；图例使用业务名称，图面标单位，提示显示对应当天样本数。比较表可排序，未知值始终排末尾；最多四个模型用完整样本同图比较。筛选、比较模型、维度与排序写入 URL；名称筛选对应样本，样本会话有“返回性能分析”并恢复筛选及滚动。未知指标保持 `—`，没有完整分母时不展示成功率 |
-| 诊断单选 | [InsightSelect](../packages/dashboard/src/components/InsightSelect.tsx)，性能页使用 | HeroUI Select + FilterSelectPopover 的有标签单选组合；空值由调用者解释，继承公共键盘、焦点、尺寸和滚动约束 |
+| 性能分析 | [PerformancePage](../packages/dashboard/src/pages/PerformancePage.tsx) 与 [PerformanceTrend](../packages/dashboard/src/components/PerformanceTrend.tsx)，两端 `/performance` 与顶栏入口 | 按 Agent、项目和模型筛选，保留总览带入的多来源范围和单选切换。展示原始样本的首字时间 P50/P95、估算速度、样本数、每日趋势；图例使用业务名称，图面标单位，提示显示对应当天样本数。比较表可排序，未知值始终排末尾；最多四个模型用完整样本同图比较。筛选、比较模型、维度与排序写入 URL；名称筛选对应样本，样本会话有“返回性能分析”并恢复筛选及滚动。未知指标保持 `—`，没有完整分母时不展示成功率 |
+| 分析页筛选栏 | [InsightFilters](../packages/dashboard/src/components/InsightFilters.tsx)，开发任务与性能分析使用 | 两端共用时间控件、可换行布局和口径帮助。业务页负责筛选、清除和查询。Desktop 在 `index.css` 登记共享组件 |
+| 分析页单选 | [InsightSelect](../packages/dashboard/src/components/InsightSelect.tsx)，两端开发任务和性能分析使用 | HeroUI Select + FilterSelectPopover。工具栏使用 `compact`，32px 高，隐藏视觉标签并保留可访问名称，默认值标明筛选维度。任务编辑和样本比较仍显示标签 |
+| 列表搜索 | [FilterSearch / useFilterSearch](../packages/dashboard/src/components/FilterSearch.tsx)，会话与开发任务使用 | 两端共享输入草稿、组字、回车及清除逻辑。宽屏默认 224px，任务搜索为英文和日文提示留出 272px，窄屏独占一行。调用方负责搜索范围、字数限制和页码 |
+| 项目筛选 | [ProjectFilter](../packages/dashboard/src/components/ProjectFilter.tsx)，会话、开发任务和性能分析使用 | 两端共用可搜索单选菜单，按原始项目值筛选。只有会话提供项目计数，性能分析沿用未识别项目的本地化名称 |
 | 用户价格 | [ManualPricingEditor](../packages/dashboard/src/components/ManualPricingEditor.tsx)，PricingPage 工具栏及 API 模型行使用 | 行入口预填精确 ID；ComboBox 支持名称/ID 搜索与自定义 ID，复用 FilterComboBoxPopover。USD / 1M 四项输入，留空继承、0 为零价；参考价、当前和修改后基础单价复用 PricingRate，预览遵守价格页 USD/CNY 设置。字段错误关联对应输入；冲突重新读取保留草稿。保存与历史更新分开报告，后台任务失败可单独重试，不重复保存价格；显示有数据的历史日期范围。旧 runtime 保留同步保存契约，失败不伪装成后台任务。完成后焦点回到保存按钮，关闭恢复入口；演示隐藏 |
 | 本地备份 | [LocalBackupPanel](../packages/dashboard/src/components/LocalBackupPanel.tsx)，两端「数据与备份」使用 | 恢复写入新目录。用户可以关闭设置并在同一窗口返回查看进度、错误或结果路径；运行中防止重复恢复。保留文件大小限制，演示隐藏。 |
 | 账号启动与默认账号 | [AccountLaunchControls](../packages/dashboard/src/components/AccountLaunchControls.tsx)，QuotaProfilesManager 的每个账号行与自动换号设置 | 绑定已监测配置目录打开新终端；默认仅影响 Quotern 启动入口。失败就近反馈，自动换号默认关闭，未知身份不允许开启；Desktop 经原有 re-export 共享并登记 CSS `@source` |
@@ -194,7 +197,7 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 | 总览 Agent 多选 | [DashboardFilter.ToolChannelSelect](../packages/dashboard/src/components/DashboardFilter.tsx)，总览、托盘及分享使用 | 空数组表示全部。切换时间后保留已选来源，即使该期间没有记录，用户仍可取消选择。两端共享多选控件。 |
 | 热力图 Agent 多选 | [PlatformFilterSelect](../packages/dashboard/src/components/PlatformFilterSelect.tsx)，Dashboard 与 Desktop 总览的 ActivityHeatmap 使用 | 局部选项取自总览 Agent 筛选后的来源。`value` 是具体选中集合，`[]` 表示无结果，全选由 `applyPlatformFilterChange` 折叠成 `null`。Desktop re-export 共享控件并登记 CSS `@source` |
 | 用量日期范围 | [DashboardDateRangePicker](../packages/dashboard/src/components/DashboardDateRangePicker.tsx)，DashboardTimeRangeControl 使用 | 以日历图标打开自定义日期，保留本地化可访问名称、Tooltip 和选中态；已选日期范围显示在时间控件旁。绑定统计时区、DashboardDateRange 和回看天数限制；Desktop 直接 re-export |
-| 时间范围快捷选择 | [DashboardTimeRangeControl](../packages/dashboard/src/components/DashboardTimeRangeControl.tsx)，DashboardFilter 与 SessionsPage 使用 | “今天 / 1D / 7D / 30D / 90D / 日历图标”的共享外观、选中态与日期选择器；调用者负责查询范围。会话页显式选择 1D 后复用滚动时间 hook，切换时间保留列表筛选并重置页码；两端直接引用同一组件，Desktop 登记 CSS `@source` |
+| 时间范围快捷选择 | [DashboardTimeRangeControl](../packages/dashboard/src/components/DashboardTimeRangeControl.tsx)，DashboardFilter、SessionsPage 与 InsightFilters 使用 | “今天 / 1D / 7D / 30D / 90D / 日历图标”的共享外观、选中态与日期选择器；调用者负责查询范围。“今天”按统计时区自然日查询。会话、开发任务和性能分析保留总览带入的精确边界，主动选择 1D 后由 [useRollingDayRange](../packages/dashboard/src/hooks/useRollingDayRange.ts) 滚动最近 24 小时。分析页通过 `last24HoursHint` 只解释时间，不附加总览的 Token 归集说明。切换时间保留其他筛选，分页回到第一页。Desktop 复用同一组件和 hook，登记 CSS `@source` |
 | 初次加载/范围刷新 | [DashboardLoadingSkeleton](../packages/dashboard/src/components/DashboardLoadingSkeleton.tsx)、[DashboardRangeSyncOverlay](../packages/dashboard/src/components/DashboardRangeSyncOverlay.tsx)，DashboardPage 使用 | 初次读取显示匹配槽位的骨架。刷新保留已读内容，定位父级顶部的细线提示进度并允许继续操作。读取失败就近重试。Desktop 和托盘共享提示组件。 |
 | 来源占比条 | [SourceProgress](../packages/dashboard/src/components/SourceProgress.tsx)，AgentShareCard 使用 | 来源品牌色及百分比语义，两端直接引用同一组件，Desktop 登记 CSS `@source` |
 | 会话预览与归属 | [SessionActivityPanel](../packages/dashboard/src/components/SessionActivityPanel.tsx)，DashboardPage 使用 | 总览预览最近 6 条和用量归属；“查看全部”及关联入口带入当前范围，进入会话页；Desktop 直接 re-export |
@@ -207,7 +210,7 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 | 价格筛选与比较 | [PricingTools](../packages/dashboard/src/components/PricingTools.tsx)、[PricingMoreFilters](../packages/dashboard/src/components/PricingMoreFilters.tsx)、[PricingComparison](../packages/dashboard/src/components/PricingComparison.tsx) | 厂商、上下文、日期、汇率、渠道及估算场景属于价格业务；共享 PricingPage 的 loadCatalog 读取 runtime 生效表，Desktop 注入 IPC 价格与用量读取；runtime 不可用时回退内置目录；两端价格路由共用 parsePricingSearch，models 参数携带来源/模型集合，按保守身份解析筛选同一模型的渠道分组，保留清除入口及未匹配提示。PricingDetails 的现有渠道详情展示逐调用 ID 的价格来源、核实日期与旧价状态，正常 current 状态不加标签；PricingPage 数据帮助保留来源与检查摘要，旧 runtime 无此元数据时保持未记录，不使用加载时间伪造核实日期 |
 | 用量分享 | [ShareActivityModal](../packages/dashboard/src/components/ShareActivityModal.tsx)、[ShareBackgroundPicker](../packages/dashboard/src/components/ShareBackgroundPicker.tsx)、[ShareCardCarousel](../packages/dashboard/src/components/ShareCardCarousel.tsx)、[ShareCardActions](../packages/dashboard/src/components/ShareCardActions.tsx) | 绑定分享快照、背景库和海报导出；Desktop 分享弹窗 re-export Dashboard。组件不作为任意轮播或上传器 |
 
-切换筛选或最近 24 小时的时间边界后，旧会话行只供参考，暂时禁止打开和导出。显示上次范围和重试入口，当前结果到达后恢复操作。会话搜索由共享 `SessionBrowser` 同步维护输入草稿，URL `q` 表示已应用查询。输入法组字期间保留已应用筛选、计数与结果；结束后读取完整输入值并去重更新，取消且原文未变时不重复查询。组字期间的 Enter / Escape 交给输入法；搜索框清除、移除搜索条件和清除全部均不查询被丢弃的拼音，取消清除按压仍保留已编辑文字。英文即时搜索、分页及历史恢复保持原行为。`test:session-pagination-ui` 通过真实浏览器组合输入事件核对 HTTP / IPC 请求，系统输入法候选与键盘行为另做实测。
+切换筛选或最近 24 小时的时间边界后，旧会话行只供参考，暂时禁止打开和导出。显示上次范围和重试入口，当前结果到达后恢复操作。会话和开发任务由 `useFilterSearch` 同步维护输入草稿，URL `q` 表示已应用查询。输入法组字期间保留已应用筛选、计数与结果；结束后读取完整输入值并去重更新，取消且原文未变时不重复查询。组字期间的 Enter / Escape 交给输入法；搜索框清除、移除搜索条件和清除全部均不查询被丢弃的拼音，取消清除按压仍保留已编辑文字。英文即时搜索、分页及历史恢复保持原行为。`test:session-pagination-ui` 通过真实浏览器组合输入事件核对 HTTP / IPC 请求，系统输入法候选与键盘行为另做实测。
 
 两端总览热力图右上的局部来源入口显示当前 Agent 选择，触发器和浮层保留「热力图来源」的无障碍名称。菜单中的「全部」恢复顶部筛选范围内的全部来源，「清空」只清空热力图并提示至少选择一个 Agent。按 Escape 关闭局部菜单后，焦点返回热力图来源入口。圆环图隐藏分项后，以「显示项合计」说明分母并提供「恢复全部」。Token 数量格式保存后通过 i18n 的展示偏好事件更新已挂载组件，不刷新文档、不重置弹层和页面状态；两端独立存储入口均通知同一共享 i18n 实例，跨窗口 storage 变化也触发更新。
 
@@ -217,7 +220,7 @@ Windows 横幅超时不等于用户已处理：保留通知中心条目的点击
 
 三页的补充交互约定：
 
-- 会话项目筛选通过 `Autocomplete` 与 `FilterAutocompletePopover` 提供可见搜索、无匹配结果、全部项目和清除项目筛选；计数与 URL 筛选键保持原始项目身份。关闭菜单或移除页内条件后恢复触发按钮焦点；菜单内清除项目后保持打开，焦点回到搜索框。关联详情标题、读取占位和可访问名称复用 `sessionDisplayIdentity` 的标题、昵称、角色及未命名顺序；旧运行端缺少身份时保留进入时的名称，不重新暴露完整会话 ID。
+- 项目筛选通过 `Autocomplete` 与 `FilterAutocompletePopover` 提供可见搜索、无匹配结果、全部项目和清除项目筛选；计数与 URL 筛选键保持原始项目身份。关闭菜单或移除页内条件后恢复触发按钮焦点；菜单内清除项目后保持打开，焦点回到搜索框。关联详情标题、读取占位和可访问名称复用 `sessionDisplayIdentity` 的标题、昵称、角色及未命名顺序；旧运行端缺少身份时保留进入时的名称，不重新暴露完整会话 ID。
 - 模型搜索即时同步到 URL，筛选列表可稍后更新，输入后立刻刷新也能恢复关键词。价格比较的复选框持续可见，工具栏按选择状态显示数量和可移除的模型；价格单位和模型数与结果相邻，来源、日期和价格符号的口径从帮助查看。比较表在自身纵横滚动区内固定模型表头和指标列，试算假设从计算器旁的帮助查看。更多筛选即时应用并保持外层打开，自定义日期确认/取消返回筛选层，完成或外层 Escape 关闭。
 - 成就的周期可达成性依据统计日期和当前采集的活跃日；今天尚未结束时允许当天继续达成，历史漏采可在补采后更新。当前记录下已无法完成的周期不进入首页推荐，历史记录不删除；详情明确已结束或本期无法达成，进度仍可查看。
 - 上下文审计保留已发现内容估算与实际加载量未知的区别。异常正文显示跳过文件/目录及读取/解析异常数量，位置、原因和影响按需展开；未扫描目录内的文件数未知。诊断最多展示前 100 项，汇总仍计入其余已记录问题；旧运行端没有明细时明确提示。路径为扫描根相对路径，多个用户根以序号区分，不返回内容、密钥或错误原文。失败可在弹窗内重试。
@@ -300,7 +303,7 @@ Desktop「订阅」设置中的服务故障/恢复提醒默认开启，已有明
 4. 执行相关类型检查和测试。菜单公共入口策略由 [ui-menu-contracts.test.ts](../packages/dashboard/src/lib/ui-menu-contracts.test.ts) 检查两个 renderer 的直接 Select/Autocomplete 浮层用法（含命名导入别名）；它随 Dashboard 现有测试进入 CI。该检查不能代替视觉、滚动和键盘验收，自定义 Popover 的语义及复用由代码审查核对。
 5. 按本节信息呈现矩阵验收默认界面和按需展开后的界面。单/多模型、完整/部分归属、standard/非默认档位、说明隐藏与打开、价格筛选/清除/未匹配都要检查；不能只测“字段存在”。[session-detail-presentation.test.ts](../packages/dashboard/src/lib/session-detail-presentation.test.ts) 和 [pricing-selection.test.ts](../packages/dashboard/src/lib/pricing-selection.test.ts) 随 Dashboard 测试进入三平台 CI；两端构建后运行 `corepack pnpm test:session-detail-ui`，由 [session-detail-smoke.mjs](../apps/desktop/scripts/session-detail-smoke.mjs) 实测 DOM、键盘、Popover 和窄屏。Windows CI 自动执行同一界面脚本。查看截图确认表头圆角、合计行与信息层级；自动断言不能替代视觉判断。
 6. 调整紧凑筛选尺寸后，两端构建并运行 `corepack pnpm test:session-pagination-ui`；[session-pagination-smoke.mjs](../apps/desktop/scripts/session-pagination-smoke.mjs) 同时检查会话列表与总览、分享、价格页的文本可见高度、长模型名称、Agent 图标、厂商选择/清除及焦点返回，覆盖 HTTP / IPC 与宽窄布局。核对生成的截图，不能仅凭字号类名断言文字完整。
-7. 调整开发任务、额度规划、性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Chromium 窗口、真实 Core API 与模拟原生桥接，验证任务对比与归组、月费保存、筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture。人工核对输出截图，系统文件选择器及真实账号另行验收。Windows 实机的任务归组、会话返回和月费保存另用 [WebView2 原生验收](runtime-notes.md#卡顿排查与回归验收) 核对。
+7. 调整开发任务、额度规划、性能分析、用户价格或本地备份流程后，构建并运行 `corepack pnpm test:keeper-insights-ui`；[keeper-insights-smoke.mjs](../apps/desktop/scripts/keeper-insights-smoke.mjs) 使用独立 Chromium 窗口、真实 Core API 与模拟原生桥接，核对 Web 和 Desktop 在快捷时间、自定义日期、项目、搜索、排序、模型和清除筛选时的查询及 320px 布局。另验证任务对比与归组、月费保存、筛选/会话跳转、价格校验/保存/恢复/焦点、备份下载/文件校验/目标冲突/真实恢复，以及 Token 单位和四语言。原生偏好为合成 fixture。人工核对输出截图，系统文件选择器及真实账号另行验收。Windows 实机的任务归组、会话返回和月费保存另用 [WebView2 原生验收](runtime-notes.md#卡顿排查与回归验收) 核对。
 8. 调整额度关注、提醒定位、托盘摘要、总览展示或分享编辑后，构建并运行 `corepack pnpm test:island-ux-ui`。独立合成数据覆盖 HTTP/IPC 保存失败与重试后的焦点、正常服务折叠、旧快速查看偏好不隐藏完整分析且无模式切换、详细分享卡片的四种画幅、PNG 下载与图片复制、快照稳定、键盘、窄屏与四语言，以及 Windows 托盘的通知目标、换号撤销、固定摘要、忽略旧偏好、打开主窗口和 Esc。通知定位使用合成目标。
 
 ```bash

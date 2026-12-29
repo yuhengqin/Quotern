@@ -1,24 +1,14 @@
 import type { PerformanceGroup, PerformanceReport } from 'quotern-core';
 
-import { appendDashboardRangeQuery, dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
-import { isCalendarDate } from 'quotern-core/timezone';
+import { appendDashboardRangeQuery } from 'quotern-core/dashboard-range';
+import { parseInsightRange, type InsightRange } from './insight-range.ts';
 import type { SessionScope } from './session-page.ts';
 
 export type PerformanceSort = 'label' | 'ttftP50Ms' | 'ttftP95Ms' | 'tokensPerSecond';
-export interface PerformanceSearch { days: number; period?: DashboardDateRange; sample?: string; source: string; model: string; project: string; groupBy: PerformanceGroup; sort: PerformanceSort; direction: 'ascending' | 'descending'; compare: string[] }
+export interface PerformanceSearch extends InsightRange { sample?: string; source: string; model: string; project: string; groupBy: PerformanceGroup; sort: PerformanceSort; direction: 'ascending' | 'descending'; compare: string[] }
 export function parsePerformanceSearch(raw: Record<string, unknown>): PerformanceSearch {
   const text = (key: string) => typeof raw[key] === 'string' ? (raw[key] as string).slice(0, 1024) : '';
-  const range = raw.period as Partial<DashboardDateRange> | undefined;
-  let period: DashboardDateRange | undefined;
-  if (range && isCalendarDate(range.start) && isCalendarDate(range.end) && range.start <= range.end) {
-    const { start, end, fromTime, toTime } = range;
-    if (fromTime === undefined && toTime === undefined) period = { start, end };
-    else if (typeof fromTime === 'string' && typeof toTime === 'string' && Date.parse(fromTime) < Date.parse(toTime)) {
-      period = { start, end, fromTime, toTime };
-    }
-  }
-  return { ...(period && dateRangeDays(period) <= 365 ? { period } : {}), ...(text('sample') ? { sample: text('sample') } : {}),
-    days: [1, 7, 30, 90].includes(Number(raw.days)) ? Number(raw.days) : 7,
+  return { ...parseInsightRange(raw), ...(text('sample') ? { sample: text('sample') } : {}),
     source: text('source'), model: text('model'), project: text('project'),
     groupBy: ['source', 'model', 'project'].includes(String(raw.groupBy)) ? raw.groupBy as PerformanceGroup : 'model',
     sort: ['label', 'ttftP50Ms', 'ttftP95Ms', 'tokensPerSecond'].includes(String(raw.sort)) ? raw.sort as PerformanceSort : 'label',

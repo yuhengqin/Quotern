@@ -16,12 +16,13 @@ const RANGE_OPTIONS: readonly { id: DashboardRange; label: string }[] = [
 ];
 
 /** Shared calendar presets and custom picker; the caller owns query scope. */
-export function DashboardTimeRangeControl({ value, onChange, customRange = null, onCustomRangeChange, disabled = false }: {
+export function DashboardTimeRangeControl({ value, onChange, customRange = null, onCustomRangeChange, disabled = false, last24HoursHint }: {
   value: DashboardRange;
   onChange: (value: DashboardRange) => void;
   customRange?: DashboardDateRange | null;
   onCustomRangeChange: (range: DashboardDateRange) => void;
   disabled?: boolean;
+  last24HoursHint?: string;
 }) {
   const { t } = useTranslation();
   const [selectedRange, setSelectedRange] = useOptimistic(value);
@@ -138,7 +139,7 @@ export function DashboardTimeRangeControl({ value, onChange, customRange = null,
           return (
             <Tooltip key={option.id} isDisabled={disabled}>
               {button}
-              <Tooltip.Content placement="bottom">{t('usage.range.last24HoursHint')}</Tooltip.Content>
+              <Tooltip.Content placement="bottom">{last24HoursHint ?? t('usage.range.last24HoursHint')}</Tooltip.Content>
             </Tooltip>
           );
         }

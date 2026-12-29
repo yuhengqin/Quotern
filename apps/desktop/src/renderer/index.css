@@ -49,6 +49,9 @@
 @source "../../../../packages/dashboard/src/pages/SubscriptionInsightsPage.tsx";
 @source "../../../../packages/dashboard/src/pages/PerformancePage.tsx";
 @source "../../../../packages/dashboard/src/components/InsightSelect.tsx";
+@source "../../../../packages/dashboard/src/components/InsightFilters.tsx";
+@source "../../../../packages/dashboard/src/components/FilterSearch.tsx";
+@source "../../../../packages/dashboard/src/components/ProjectFilter.tsx";
 @source "../../../../packages/dashboard/src/components/ShareCardActions.tsx";
 @source "../../../../packages/dashboard/src/components/ShareCardCarousel.tsx";
 @source "../../../../packages/dashboard/src/components/ShareBackgroundPicker.tsx";

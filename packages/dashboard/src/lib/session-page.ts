@@ -2,7 +2,7 @@ import { dashboardNow } from './demo-runtime.ts';
 import type { SessionActivitySnapshot } from 'quotern-core';
 import { dateRangeDays, type DashboardDateRange } from 'quotern-core/dashboard-range';
 import { isCalendarDate } from 'quotern-core/timezone';
-import { DASHBOARD_RANGE_DAYS, isDashboardRange, type DashboardRange } from './dashboard-range.ts';
+import { calendarPreset, DASHBOARD_RANGE_DAYS, isDashboardRange, type DashboardRange } from './dashboard-range.ts';
 import { localDateDaysAgo, localDateNow } from './stats-timezone.ts';
 import { relatedSessionActivity, type SessionSort, type SessionSortDirection } from './session-activity.ts';
 import { parseTaskSearch, type TaskSearch } from './task-page.ts';
@@ -112,7 +112,7 @@ export function sessionTimeRangeControl(search: SessionPageSearch, now = dashboa
   if (search.range && search.range !== 'custom') return { value: search.range, customRange: null };
   if (search.fromTime && search.toTime) return { value: 'last-24-hours', customRange: null };
   const calendar = search.start && search.end ? { start: search.start, end: search.end } : null;
-  const preset = (['today', 'last-7-days', 'last-30-days', 'last-90-days'] as const).find(value => DASHBOARD_RANGE_DAYS[value] === search.days);
+  const preset = calendarPreset(search.days);
   if (search.range !== 'custom' && preset && (!calendar || calendar.start === localDateDaysAgo(search.days, undefined, now) && calendar.end === localDateNow(undefined, now))) {
     return { value: preset, customRange: null };
   }

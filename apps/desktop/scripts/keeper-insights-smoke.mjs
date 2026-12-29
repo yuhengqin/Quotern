@@ -1,4 +1,4 @@
-// Built Desktop renderer + real Core API; only native preferences/quotas are fixtures.
+// Built Dashboard and Desktop renderer + real Core API with synthetic data and host preferences.
 // This creates its own window and profile. It never attaches to a running app.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -80,6 +80,59 @@ async function seed() {
   return { dataDir, api, quota, failPriceUpdate: () => { failNextPriceUpdate = true; } };
 }
 
+async function checkInsightFilters(page, mode, open, requests) {
+  page.setDefaultTimeout(6000);
+  const bar = page.getByRole('group', { name: '筛选条件', exact: true });
+  const preset = key => bar.locator(`[data-range-key="${key}"]`);
+  for (const section of ['tasks', 'performance']) {
+    await open('/' + section);
+    const queries = () => requests.filter(call => call.route.startsWith('/functions/tud-' + section + '?'));
+    const last = () => new URL(queries().at(-1)?.route ?? '/', 'http://local').searchParams;
+    await page.getByRole('heading', { name: section === 'tasks' ? '开发任务' : '性能分析', level: 1 }).waitFor();
+    await until(() => last().get('days') === '7', mode + ' initial ' + section);
+    assert.equal(await preset('last-7-days').getAttribute('aria-pressed'), 'true');
+    await preset('last-24-hours').click();
+    await until(() => Date.parse(last().get('toTime')) - Date.parse(last().get('fromTime')) === 86400000, mode + ' rolling ' + section);
+    await preset('today').click();
+    await until(() => last().get('days') === '1' && !last().has('fromTime'), mode + ' today ' + section);
+    assert.equal(queries().filter(call => call.route.includes('fromTime=')).length, 1, mode + ' uses one fresh 1D window');
+    await preset('last-30-days').click();
+    await until(() => last().get('days') === '30', mode + ' monthly ' + section);
+    await preset('custom').click();
+    await page.getByRole('button', { name: '确定', exact: true }).click();
+    await until(() => last().has('fromDate') && last().has('toDate') && !last().has('fromTime'), mode + ' calendar ' + section);
+    await bar.getByRole('button', { name: '清除日期范围' }).click();
+    await until(() => last().get('days') === '30' && !last().has('fromDate'), mode + ' clear calendar ' + section);
+    await bar.locator('.autocomplete__trigger button').click();
+    const projects = page.getByPlaceholder('搜索项目');
+    await projects.fill('Alpha');
+    await page.getByRole('option', { name: '合成验收 Alpha' }).click();
+    await until(() => last().get('project') === '合成验收 Alpha', mode + ' project ' + section);
+    if (section === 'tasks') {
+      const input = bar.locator('input[name=q]');
+      await input.fill('Alpha 1');
+      await until(() => last().get('q') === 'Alpha 1' && last().has('project'), mode + ' live search');
+      await page.locator('article').filter({ hasText: 'Alpha 1' }).waitFor();
+      assert.equal(await page.locator('article').count(), 1);
+      await bar.locator('.select__trigger').click();
+      await page.getByRole('option', { name: '用量费用' }).click();
+      await until(() => last().get('sort') === 'cost' && last().get('q') === 'Alpha 1', mode + ' sort after search');
+    } else {
+      await bar.getByText('全部模型', { exact: true }).filter({ visible: true }).click();
+      await page.getByRole('option', { name: 'openai/gpt-6.1-sol' }).click();
+      await until(() => last().get('model') === 'openai/gpt-6.1-sol' && last().has('project'), mode + ' model');
+    }
+    await page.getByRole('listbox', { includeHidden: true }).waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 320, height: 760 });
+    await until(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), mode + ' 320px ' + section);
+    await page.screenshot({ path: path.join(output, mode + '-' + section + '-filters-320.png') });
+    await bar.getByRole('button', { name: '清除筛选' }).click();
+    await until(() => !last().has('q') && !last().has('model') && !last().has('project') && last().get('days') === '30', mode + ' clear filters ' + section);
+    await page.setViewportSize({ width: 1100, height: 920 });
+  }
+  checks.push(mode + '-insights-presets-calendar-project-search-sort-model-clear');
+}
+
 async function main() {
   const { dataDir, api, quota, failPriceUpdate } = await seed();
   let missingPriceJob = false;
@@ -112,6 +165,22 @@ async function main() {
   ipcMain.handle('quota:refresh', () => quota);
   window = new BrowserWindow({ width: 1100, height: 920, show: true, desktop: true, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   window.webContents.session.on('will-download', (_event, item) => { const file = path.join(output, 'downloaded-backup.json'); item.setSavePath(file); item.once('done', (_event, state) => { if (state === 'completed') downloaded = file; }); });
+  const { createHttpServer, listenServer } = await import('../../../packages/core/dist/index.js');
+  const server = createHttpServer({ honoApp: api, staticDir: path.join(workspace, 'packages/dashboard/dist'), port: 0 });
+  const { port: webPort } = await listenServer(server, '127.0.0.1', 0);
+  const web = new BrowserWindow({ width: 1100, height: 920 });
+  const webCalls = [];
+  server.on('request', request => webCalls.push({ route: request.url }));
+  try {
+    await web.loadURL('about:blank');
+    await web.page.addInitScript(() => localStorage.setItem('quotern.locale.preference', 'zh-CN'));
+    await checkInsightFilters(web.page, 'web', path => web.loadURL('http://127.0.0.1:' + webPort + path), webCalls);
+  } finally {
+    web.destroy();
+    server.close();
+  }
+  await window.loadURL('about:blank');
+  await checkInsightFilters(window.page, 'desktop', route, calls);
   await route('/performance');
   let target;
   await until(async () => { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(page => page.type === 'page' && page.url === window.webContents.getURL()); return target; }, 'renderer debugger');

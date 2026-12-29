@@ -16,7 +16,7 @@ async function createService(core: typeof import('quotern-core')) {
 }
 
 test('analysis only accepts exact read-only routes', () => {
-  assert.equal(isSessionAnalysisRequest('/functions/tud-subscription-usage'), true);
+  assert.equal(isSessionAnalysisRequest('/functions/tud-subscription-usage'), false);
   assert.equal(isSessionAnalysisRequest('/functions/tud-tasks?page=1'), true);
   assert.equal(isSessionAnalysisRequest('/functions/tud-tasks', 'POST'), false);
   assert.equal(isSessionAnalysisRequest('/functions/tud-analysis-notes'), false);
@@ -74,7 +74,7 @@ test('analysis uses current buckets and layered pricing while preserving validat
   const compact = { ...current, snapshot: { ...current.snapshot, bucketRevision: 2, rows: await sessionUsageRows(rows) } };
   assert.ok(compact.snapshot.rows!.filter(row => row.source !== source).every(row => !('model' in row) && !('project' in row)));
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 12) });
-  const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions', 'tasks', 'subscription-usage'];
+  const routes = ['session-activity', 'session-list', 'session-detail', 'performance', 'usage-sessions', 'tasks'];
   for (const [index, route] of routes.entries()) {
     const endpoint = url.replace('session-activity', route) + (route === 'session-detail' ? '&source=claude&sessionId=one' : '');
     const expected = await direct.request(endpoint);

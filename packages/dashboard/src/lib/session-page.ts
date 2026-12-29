@@ -41,7 +41,6 @@ export interface SessionPageSearch {
   sessionId?: string;
   sessionFocus?: string;
   sessionPeriod?: 'selected';
-  subscriptionReturn?: boolean;
   taskReturn?: TaskSearch;
   performanceReturn?: PerformanceSearch;
 }
@@ -74,7 +73,6 @@ export function parseSessionPageSearch(raw: Record<string, unknown>, { firstPage
     page: !firstPageOnly && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: !firstPageOnly && [12, 24, 48].includes(Number(raw.pageSize)) ? Number(raw.pageSize) : 12,
     ...(target ? { sessionSource: String(raw.sessionSource), sessionId: raw.sessionId as string, ...(typeof raw.sessionFocus === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(raw.sessionFocus) ? { sessionFocus: raw.sessionFocus } : {}), ...(raw.sessionPeriod === 'selected' && calendar ? { sessionPeriod: 'selected' as const } : {}) } : {}),
-    ...(raw.subscriptionReturn === true ? { subscriptionReturn: true } : {}),
     ...(raw.taskReturn && typeof raw.taskReturn === 'object' && !Array.isArray(raw.taskReturn) ? { taskReturn: parseTaskSearch(raw.taskReturn as Record<string, unknown>) } : {}),
     ...(raw.performanceReturn && typeof raw.performanceReturn === 'object' && !Array.isArray(raw.performanceReturn) ? { performanceReturn: parsePerformanceSearch(raw.performanceReturn as Record<string, unknown>) } : {}),
   };

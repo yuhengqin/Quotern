@@ -27,7 +27,6 @@ function SessionBackLink({ search }: { search: SessionPageSearch }) {
   const { t } = useTranslation();
   const arrow = <ArrowLeft size={14} aria-hidden />;
   if (search.taskReturn) return <Link to="/tasks" search={search.taskReturn} resetScroll={false} className={backClass}>{arrow}{t('analysis.back')}</Link>;
-  if (search.subscriptionReturn) return <Link to="/subscriptions" resetScroll={false} className={backClass}>{arrow}{t('analysis.backQuota')}</Link>;
   if (search.performanceReturn) return <Link to="/performance" search={search.performanceReturn} resetScroll={false} className={backClass}>{arrow}{t('insights.backToPerformance')}</Link>;
   return null;
 }

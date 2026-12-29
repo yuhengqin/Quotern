@@ -184,13 +184,6 @@ export class SessionQueryService {
     return page;
   }
 
-  async subscriptionUsage() {
-    const { snapshot } = await this.range({ days: 30 });
-    return { range: snapshot.range, usage: snapshot.billing.flatMap(row =>
-      row.mode === 'subscription' && row.accountRef ? [{ accountRef: row.accountRef, service: row.service,
-        tokens: row.tokens, costUsd: row.costUsd, costKind: row.costKind, sessions: row.sessionRefs?.length ?? null }] : []) };
-  }
-
   async tasks(query: SessionRangeQuery, filter: TaskFilter): Promise<TaskReport> {
     const [state, notes] = await Promise.all([this.range(query), readAnalysisNotes(this.deps.dataDir)]);
     if (state.tasks?.revision !== notes.revision) {

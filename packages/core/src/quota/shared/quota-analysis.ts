@@ -146,13 +146,8 @@ export function analyzeQuota(window: QuotaWindow, history: QuotaSample[], now: n
       if (weights) {
         const total = weightedSeconds(reset - duration, reset, weights, zone);
         if (total > 0) {
-          const elapsedWeight = weightedSeconds(reset - duration, now, weights, zone);
-          expected = elapsedWeight / total;
+          expected = weightedSeconds(reset - duration, now, weights, zone) / total;
           result.paceBasis = model;
-          if (reset - now > DAY && total > elapsedWeight) {
-            const fraction = weightedSeconds(now, now + DAY, weights, zone) / (total - elapsedWeight);
-            result.nextDayBudget = Math.min(1, fraction) * (100 - window.usedPercent);
-          }
         }
       }
     }

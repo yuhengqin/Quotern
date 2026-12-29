@@ -19,12 +19,12 @@ export interface AnalysisNotes {
   version: 1;
   revision: number;
   tasks: TaskReview[];
+  /** v1 文件和备份的必填字段。编辑任务时原样保留，接口不再读写月费。 */
   monthlyUsd: Record<string, number>;
 }
 export type AnalysisChange =
   | { revision: number; action: 'task'; review: TaskReview }
-  | { revision: number; action: 'ungroup'; id: string }
-  | { revision: number; action: 'price'; account: string; usd: number | null };
+  | { revision: number; action: 'ungroup'; id: string };
 
 const validId = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value);
 const validAccount = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9_-]{1,64}:[0-9a-f]{64}$/.test(value);
@@ -80,11 +80,7 @@ export async function changeAnalysisNotes(dir: string, input: unknown) {
     const doc = await readAnalysisNotes(dir);
     if (!object(input) || !Number.isSafeInteger(input.revision)) throw new Error('ANALYSIS_INVALID_CHANGE');
     if (doc.revision !== input.revision) throw new Error('ANALYSIS_CONFLICT');
-    if (input.action === 'price' && exact(input, ['revision', 'action', 'account', 'usd']) && validAccount(input.account)
-      && (input.usd === null || validPrice(input.usd))) {
-      if (input.usd === null) delete doc.monthlyUsd[input.account];
-      else doc.monthlyUsd[input.account] = input.usd;
-    } else if (input.action === 'task' && exact(input, ['revision', 'action', 'review']) && object(input.review)) {
+    if (input.action === 'task' && exact(input, ['revision', 'action', 'review']) && object(input.review)) {
       const review = { ...input.review, id: input.review.id === '' ? randomUUID() : input.review.id };
       if (!validReview(review)) throw new Error('ANALYSIS_INVALID_CHANGE');
       const index = doc.tasks.findIndex(row => row.id === review.id);

@@ -69,16 +69,13 @@ export function DashboardNavigation({ children }: { children: ReactNode }) {
   const [scope, setScope] = useState<SessionScope>({ days: 7, selectedDate: null, dateRange: null, sources: [] });
   const local = isCliBackend();
   const desktop = 'tud' in window;
-  const analysis = local && !isDemoMode()
+  const showTasks = local && !isDemoMode()
     && (['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) || desktop);
   const { visits } = history;
   const links = [
     { to: '/dashboard' },
     ...(local ? [{ to: '/sessions', search: visits['/sessions']?.search ?? createSessionPageSearch(scope) }] as const : []),
-    ...(analysis ? [
-      { to: '/tasks', search: visits['/tasks']?.search ?? createTaskSearch(scope) },
-      { to: '/subscriptions' },
-    ] as const : []),
+    ...(showTasks ? [{ to: '/tasks', search: visits['/tasks']?.search ?? createTaskSearch(scope) }] as const : []),
     ...(local ? [{ to: '/performance', search: visits['/performance']?.search ?? createPerformanceSearch(scope) }] as const : []),
     { to: '/pricing', search: visits['/pricing']?.search ?? { q: '' } },
     { to: '/achievements' },

@@ -11,7 +11,6 @@ interface Searches {
   '/tasks': TaskSearch;
   '/performance': PerformanceSearch;
   '/pricing': PricingSearch;
-  '/subscriptions': undefined;
   '/achievements': undefined;
 }
 type Section = keyof Searches;
@@ -64,8 +63,7 @@ export function useSectionVisit<K extends Section>(section: K, search: Searches[
         const session = search as SessionPageSearch;
         if (session.taskReturn && toLocation.pathname === '/tasks') history.resume = '/tasks';
         if (session.performanceReturn && toLocation.pathname === '/performance') history.resume = '/performance';
-        if (session.subscriptionReturn && toLocation.pathname === '/subscriptions') history.resume = '/subscriptions';
-        if (session.group || session.sessionId || session.taskReturn || session.performanceReturn || session.subscriptionReturn) return;
+        if (session.group || session.sessionId || session.taskReturn || session.performanceReturn) return;
       }
       // A loading skeleton has no useful list position if the user switches again.
       const last = history.visits[section];

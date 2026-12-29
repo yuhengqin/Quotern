@@ -97,7 +97,6 @@ async function measure(endpoint, observeDashboard, measureForeground) {
     }, body: JSON.stringify({ action: 'task', revision: notes.revision, review }) });
     const edited = await api('/functions/tud-tasks?days=100&sources=claude&q=WebView');
     if (edited.total !== 1 || edited.tasks[0].review?.name !== review.name) throw Error('Task review did not refresh');
-    await api('/functions/tud-subscription-usage');
     await post({ phase: 'interrupt-analysis' });
     const retry = now();
     const recovered = await api(list);
